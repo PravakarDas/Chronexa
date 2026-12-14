@@ -1,21 +1,23 @@
 echo "Running pre push..."
 
-echo "Running typescript types..."
-pnpm run lint
+echo "Running lint..."
+if ! pnpm run lint; then
+    echo "❌ Lint failed! Push aborted."
+    exit 1
+fi
 
-if [ $? -ne 0 ]; then
+echo "Running TypeScript type check..."
+if ! pnpm run typecheck; then
     echo "❌ Type checking failed! Push aborted."
     echo "Please fix the TypeScript errors before pushing."
     exit 1
 fi
 
-echo "Running build tests..."
-pnpm run build
-
-if [ $? -ne 0 ]; then
-    echo "❌ Build tests failed! Push aborted."
+echo "Running build..."
+if ! pnpm run build; then
+    echo "❌ Build failed! Push aborted."
     echo "Please fix the build errors before pushing."
     exit 1
 fi
 
-echo "✅ Build tests passed! Continuing with push..."
+echo "✅ Lint, type check and build passed! Continuing with push..."

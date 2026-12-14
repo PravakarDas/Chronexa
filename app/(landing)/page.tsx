@@ -9,7 +9,7 @@ import { WorkflowSection } from "@/features/landing/components/workflow-section"
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Shadcn Admin - The free Next.js admin dashboard starter",
+  title: "Chronexa",
   description:
     "An open-source admin dashboard starter with 20+ working pages, built on Next.js 16, React 19, Tailwind CSS v4 and shadcn/ui. Auth, data tables, charts and theming included. MIT licensed.",
 };

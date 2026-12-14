@@ -28,7 +28,7 @@ export function MockDashboardUI({ children }: { children: ReactNode }) {
             <Command className="size-3.5" />
           </span>
           <span className="text-[13px] font-semibold tracking-tight">
-            Shadcn Admin
+            Chronexa
           </span>
         </div>
 

@@ -20,7 +20,7 @@ export function LandingNavbar() {
             <Command className="size-4" />
           </span>
           <span className="text-[15px] font-semibold tracking-tight">
-            Shadcn Admin
+            Chronexa
           </span>
         </Link>
 

@@ -1,98 +1,80 @@
-# Shadcn Admin
+# Chronexa
 
-Production-ready admin dashboard powered by Next.js, Shadcn/UI and Better-Auth. Includes authentication flows, interactive charts, data tables, and a distinctive gradient-accented design system.
+Internal, self-hosted project operations system (PSA) for a single Zoho services company. Built with Next.js (App Router), TypeScript, shadcn/ui, Tailwind CSS, PostgreSQL, Drizzle ORM and Better Auth.
 
-<img width="1440" height="812" alt="Image" src="https://github.com/user-attachments/assets/63c9b66e-9b66-4a98-96b0-76a65d44e781" />
+Chronexa is based on the MIT-licensed [shadcn-admin](https://github.com/itsnyein/shadcn-admin) starter by Nyein Phyo Aung. The original licence is kept in `LICENSE.md` and the upstream Git history is preserved.
 
-## Getting Started
+Project requirements and engineering rules live in `docs/` and `AGENTS.md`.
 
-### 1. Clone the repository
+## Local development
 
-```bash
-git clone https://github.com/itsnyein/shadcn-admin.git
-cd shadcn-admin
-```
+Requirements: Node.js, pnpm (version pinned in `package.json`), Docker with Compose.
 
-### 2. Install dependencies
+### 1. Install dependencies
 
 ```bash
 pnpm install
 ```
 
-### 3. Set up environment variables
+### 2. Configure the environment
 
 ```bash
 cp .env.example .env
 ```
 
-Then update `.env` with your values.
+Edit `.env` and set at least:
 
-### 4. Set up database
+- `POSTGRES_PASSWORD` and the matching password inside `DATABASE_URL`
+- `BETTER_AUTH_SECRET` (for example `openssl rand -base64 32`)
+- `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` (12+ characters) for the local admin login
+
+OAuth providers (GitHub/Google) are optional and stay disabled unless both their client ID and secret are set. Never commit `.env`.
+
+### 3. Start local PostgreSQL
 
 ```bash
-pnpm db:generate
-pnpm db:migrate
+docker compose -f compose.dev.yml up -d
 ```
 
-### 5. Seed the database
+PostgreSQL 17 listens on `127.0.0.1:5433` only (loopback), with data in the `chronexa_pgdata` volume.
+
+### 4. Apply migrations and seed the local admin
 
 ```bash
+pnpm db:migrate
 pnpm db:seed
 ```
 
-### 6. Run the development server
+The seed is development-only: it refuses to run when `NODE_ENV=production` or when `DATABASE_URL` is not a loopback host, and it never prints credentials. Use `pnpm db:seed -- --force` to recreate the local admin.
+
+### 5. Run the app
 
 ```bash
 pnpm dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open <http://localhost:3000> and sign in with the `SEED_ADMIN_*` values from your `.env`.
 
-## Test Credentials
+## Checks
 
-After seeding the database, you can sign in with:
+| Command          | Description        |
+| ---------------- | ------------------ |
+| `pnpm lint`      | ESLint             |
+| `pnpm typecheck` | TypeScript (`tsc`) |
+| `pnpm build`     | Production build   |
 
-- **Email:** admin@example.com
-- **Password:** Admin123!@#
+## Database commands
 
-## Docker Setup
+| Command                   | Description                      |
+| ------------------------- | -------------------------------- |
+| `pnpm db:generate`        | Generate migrations from schema  |
+| `pnpm db:migrate`         | Apply migrations                 |
+| `pnpm db:studio`          | Open Drizzle Studio              |
+| `pnpm db:seed`            | Seed local development admin     |
+| `pnpm db:seed -- --force` | Recreate local development admin |
 
-### 1. Set up environment variables
+Use migrations (`db:generate` + `db:migrate`) rather than `db:push` for schema changes.
 
-```bash
-cp .env.example .env
-```
+## Docker (app image)
 
-Then update `.env` with your values.
-
-### 2. Build and run with Docker Compose
-
-```bash
-docker compose up --build
-```
-
-This will build the production image and start the app at [http://localhost:3000](http://localhost:3000).
-
-### 3. Or build and run manually
-
-```bash
-docker build -t shadcn-admin .
-docker run -p 3000:3000 --env-file .env shadcn-admin
-```
-
-### Stop the container
-
-```bash
-docker compose down
-```
-
-## Database Commands
-
-| Command                   | Description             |
-| ------------------------- | ----------------------- |
-| `pnpm db:push`            | Push schema to database |
-| `pnpm db:studio`          | Open Drizzle Studio     |
-| `pnpm db:generate`        | Generate migrations     |
-| `pnpm db:migrate`         | Run migrations          |
-| `pnpm db:seed`            | Seed test user          |
-| `pnpm db:seed -- --force` | Recreate test user      |
+The existing `Dockerfile`/`docker-compose.yml` from the starter still pass secrets as build arguments; this will be reworked before any production use (runtime secrets only). Do not use them for production deployments yet.
