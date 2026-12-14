@@ -1,4 +1,257 @@
 # Progress log
-Status: not started. User created `/home/pdbit/AdminKid/Chronexa` on Linux Mint. Starter and tools not yet verified locally.
 
 For each session record: date, phase, changed files, migrations, tests actually run and outcomes, remaining work, open decisions, commit SHA (if committed). No secrets or customer data.
+
+## 2026-12-14 — Day 1: foundation and local PostgreSQL
+
+Branch `chore/chronexa-foundation`, base commit `5330b70`. Not committed yet (pending `/chronexa-review`). Nothing pushed or deployed.
+
+### Environment
+
+Linux Mint, Node v24.24.0 (local), pnpm 11.22.0, Docker 29.1.3, Compose 2.40.3. Local PostgreSQL 17 via `compose.dev.yml` (container `chronexa-db`, `127.0.0.1:5433`, volume `chronexa_pgdata`). Versions: next 16.2.2, better-auth 1.5.6, drizzle-orm 0.44.7, drizzle-kit 0.31.10, typescript 5.9.3.
+
+### Baseline (before changes)
+
+- `pnpm lint`: pass, 0 problems.
+- `tsc --noEmit`: pass.
+- `pnpm build`: pass; Better Auth warned that the GitHub/Google providers had no client ID/secret.
+
+### Changes
+
+- Branding: visible name changed to Chronexa in `app/layout.tsx` metadata, `config/sidebar.ts`, auth pages and components (`app/(auth)/sign-in*/page.tsx`, `app/(auth)/sign-up-2/page.tsx`, `features/auth/components/{sign-in,sign-in-brand-panel,reset-password-1,reset-password-2}.tsx`), landing navbar/footer/title, `mock-dashboard-ui.tsx`. Package renamed to `chronexa` with `"private": true`. Demo content (Discord page, landing sample data, calendar sample event, `lib/github.ts`, `CONTRIBUTING.md`) left unchanged. `LICENSE.md` untouched.
+- Database: `db/index.ts` now uses `drizzle-orm/node-postgres` with one shared `pg` Pool (cached on `globalThis` outside production) and the schema attached. Exports `db` and `pool`.
+- Seed: `scripts/seed-user.ts` uses the shared pool and closes it in `finally`; reads `SEED_ADMIN_NAME/EMAIL/PASSWORD`; refuses `NODE_ENV=production`, non-loopback `DATABASE_URL` hosts, and passwords under 12 characters; `--force` delete and re-insert run in one transaction; credentials are never printed. Hardcoded demo credentials removed from code, README and the sign-in form placeholders.
+- Auth: new `lib/auth-providers.ts`; `lib/auth.ts` only registers an OAuth provider when both client ID and secret are set (not blank or `your-` placeholders). The sign-in page passes enabled providers to `features/auth/components/sign-in.tsx`, which hides the social buttons and divider when none are enabled. Email/password unchanged.
+- Dependencies: removed `@neondatabase/serverless`; added `pg` 8.23.1 (MIT) and dev `@types/pg` 8.23.1 (MIT). New transitive packages: pg-pool, pg-protocol (1.13.0 to 1.16.1, required by pg), pg-connection-string, pg-cloudflare, pgpass, split2 (MIT/ISC). No other resolved versions changed. `@neondatabase/serverless` still appears in `pnpm-lock.yaml` only as an auto-installed optional peer of drizzle-orm; it is not imported anywhere.
+- Tooling: `typecheck` script (`tsc --noEmit`); `.husky/pre-push` now runs lint, then typecheck, then build.
+- Config/docs: `.env.example` (safe placeholders, OAuth blank, `POSTGRES_PASSWORD`, `SEED_ADMIN_*`), `compose.dev.yml` now tracked, `README.md` rewritten for Chronexa local setup with upstream attribution.
+- Local `.env` (gitignored, not committed): `SEED_ADMIN_*` added with a randomly generated password.
+
+### Migrations
+
+No new migrations. Existing `0000_sparkling_ken_ellis` applied to the local dev database only (`user`, `session`, `account`, `verification`; one row in `drizzle.__drizzle_migrations`). Re-running `pnpm db:migrate` made no changes.
+
+### Verification (after changes, actually run)
+
+- `pnpm lint`: pass, 0 problems.
+- `pnpm typecheck`: pass.
+- `pnpm build`: pass, no warnings (OAuth warnings gone).
+- Seed: first run created the admin; second run skipped; `--force` recreated it. Guards failed as expected: `NODE_ENV=production`, non-local `DATABASE_URL`, missing password, short password. The DB holds 1 user with a credential account and hashed password.
+- HTTP smoke test against `pnpm start`:
+  - unauthenticated `/dashboard`: 307 redirect to `/sign-in`
+  - sign-in page renders no social buttons
+  - wrong password: 401
+  - correct password: 200, valid session
+  - authenticated `/dashboard`: 200
+  - `sign-in/social` (github): 404 `PROVIDER_NOT_FOUND`
+  - sign-out: 200, then `/dashboard` redirects again
+- No browser (UI) login test was run; the auth endpoints and pages were tested over HTTP.
+- `pnpm audit --prod`: 74 advisories (7 critical, 39 high, 22 moderate, 6 low), all in packages that came with the starter. Main ones: next (fixed at >=16.3.6/16.4.5), better-auth (>=1.6.13), drizzle-orm (>=0.45.2), nanoid, zod, sharp, postcss, kysely. None come from `pg`. Not upgraded; this needs an approved upgrade task.
+- No automated tests exist yet (no test framework).
+
+### Remaining issues / known gaps (not fixed today)
+
+- Security (Day 2–3):
+  - public email/password sign-up is still enabled (`/api/auth/sign-up/email`, `/sign-up-*` pages)
+  - no 2FA, no auth rate-limit configuration
+  - default 7-day sessions
+  - no roles or authorization (`auth-context` hardcodes `role: "user"`)
+  - demo pages still reachable
+- Dependency advisories above: an upgrade plan is needed (Next 16.2 to 16.4.x, Better Auth 1.5 to 1.6.x, Drizzle 0.44 to 0.45.x).
+- `Dockerfile`/`docker-compose.yml` still pass secrets as build args; not changed today.
+- `db/index.ts` throws at import if `DATABASE_URL` is unset, so builds need `DATABASE_URL` present (as before).
+- Sign-in page is statically prerendered, so enabled OAuth buttons are fixed at build time.
+- Node mismatch: local v24 vs Docker `node:22-alpine`. `eslint-config-next` 16.0.7 vs `next` 16.2.2.
+- Existing auth tables use `timestamp` without timezone; new tables should use `timestamptz` (decide on converting the auth tables later).
+- `.github/workflows/claude-review.yml` conventions conflict with Chronexa rules.
+- Demo team switcher still lists "Acme Inc"/"Acme Corp." placeholder teams.
+
+### Open decisions
+
+- Staff and client identity: shared Better Auth `user` table with an account type, or separate tables.
+- Server module location (proposed `server/core`, `server/modules`; UI in `features/`).
+- Test framework (Vitest/Playwright) approval.
+- Node version standard (22 vs 24).
+- Demo page removal vs hiding.
+- Dependency security upgrade approval.
+- Business decisions 1–9 in `docs/BUSINESS_RULES.md`.
+
+## 2026-12-14 — Day 1 (cont.): sign-in fix, open redirect, registration disabled
+
+Same branch, not committed, nothing pushed.
+
+### Root causes
+
+- Credentials in the URL (`GET /sign-in?email=…&password=…`): the sign-in `<form>` had no `method`, and React never hydrated when the dev server was opened via `127.0.0.1`/LAN IP (Next 16 blocks cross-origin dev resources without `allowedDevOrigins`). The browser then did a native GET submission. On `http://localhost:3000` hydration works. The typed credentials (`admin@example.com`) were also the removed upstream demo account, which does not exist; the real login is `SEED_ADMIN_*` in `.env`.
+- Open redirect: `callbackUrl` was passed to `router.push` unvalidated.
+- Public registration: Better Auth `sign-up/email` was enabled and mock sign-up pages were public.
+
+### Changes
+
+- `features/auth/components/sign-in.tsx`: `method="post"` fallback; submit button disabled until hydration (server HTML renders it `disabled`, which also blocks Enter-key implicit submission); inline `role="alert"` error plus toast; loading state kept until navigation; `autoComplete` hints; password toggle `aria-label`; `callbackUrl` validated once and used for both email and social sign-in; "Forgot password?" link (no working flow) replaced with "contact your administrator" text.
+- `lib/safe-redirect.ts` (new): `getSafeCallbackUrl` accepts only root-relative same-origin paths; rejects absolute, protocol-relative (`//x`), backslash, control-character, `/sign-in*` and `/api/*` targets; default `/dashboard`.
+- `lib/auth.ts`: `emailAndPassword.disableSignUp: true` (server returns 400 `EMAIL_PASSWORD_SIGN_UP_DISABLED`). Sign-in unchanged. `trustedOrigins` unchanged (localhost only).
+- `lib/auth-providers.ts`: OAuth providers get `disableSignUp: true` (not `disableImplicitSignUp`, which clients can bypass with `requestSignUp`).
+- `proxy.ts`: deny by default; public pages are exact `/` and `/sign-in`; `/api/auth/*` passes through without a session lookup; `callbackUrl` now keeps the query string. Previously `startsWith("/sign-in")` also made `/sign-in-1` and `/sign-in-2` public.
+- Removed mock auth pages (fake `setTimeout` submits that `console.log`ged passwords; no backend): `app/(auth)/{sign-in-1,sign-in-2,sign-up-1,sign-up-2,reset-password-1,reset-password-2}/page.tsx`, their components in `features/auth/components/` and their schemas in `features/auth/schemas/`. Recoverable from git history.
+- `next.config.ts`: temporary (307) redirects to `/sign-in` for `/sign-up`, `/sign-up-1`, `/sign-up-2`, `/forgot-password`, `/reset-password`, `/reset-password-1`, `/reset-password-2`, `/sign-in-1`, `/sign-in-2`.
+- `config/sidebar.ts`, `components/layout/command-search.tsx`: removed "Auth" demo page links.
+
+### Verification (actually run, against `pnpm dev` on localhost:3000)
+
+- `pnpm lint`: pass, 0 problems. `pnpm typecheck`: pass (after the build regenerated `.next/types`; it first failed on stale generated types for the deleted pages). `pnpm build`: pass.
+- `getSafeCallbackUrl`: 19/19 cases (scratch script, not a committed test).
+- HTTP (28/28 pass): unauthenticated `/dashboard`, `/users`, `/settings/account`, `/payment-transactions`, unknown path → 307 to `/sign-in?callbackUrl=…`; `/` and `/sign-in` public; all 9 removed URLs → 307 `/sign-in`; `POST /api/auth/sign-up/email` → 400 `EMAIL_PASSWORD_SIGN_UP_DISABLED` (403 with a foreign Origin), no user created; social sign-in → 404; wrong password → 401 with no cookie; `GET /api/auth/sign-in/email` → 404; valid seed login → 200 with `better-auth.session_token` (HttpOnly, SameSite, Path, Max-Age; no Secure because http); session returned on repeated requests; authenticated `/dashboard` 200 and `/sign-in` → `/dashboard`; sign-out 200 clears cookie; old cookie then invalid and `/dashboard` redirects.
+- Server-rendered sign-in HTML: `<form method="post">` and submit `<button disabled>`.
+- Browser (Chrome, already signed in by the user): authenticated `/sign-in?callbackUrl=//evil.example` went to `/dashboard`; session persisted across reload; session cookie not readable from page JS. The UI sign-in, invalid-credential error and UI logout were not run in the browser (the user's session was left intact and credentials were not typed by the agent).
+- Database: before and after, `user` 1, `account` 1, `session` 1, `verification` 0; seed admin id, `created_at` and password-hash fingerprint unchanged. No migrations, resets or deletions.
+
+### Remaining
+
+- No auth rate-limit config (Better Auth's limiter is memory-only and production-only by default); no `Secure` cookie until `BETTER_AUTH_URL` is https in production.
+- Better Auth origin check did not reject a cookie-less foreign-Origin `sign-in/email` (401, not 403); low risk without cookies, re-test after the Better Auth upgrade.
+- No automated tests committed (framework not yet approved).
+- Staff invitation / admin-created accounts and client magic links: separate modules (not started).
+
+## 2026-12-14 — Day 2: Dynamic role and permission management (RBAC)
+
+Branch `feature/dynamic-permissions`, base `71b0679`. Not committed, nothing pushed. Plan and decisions approved by the user (Super Admin held only by the seeded account; archive instead of delete; core modules roles/employees/modules/audit/settings; Vitest + `chronexa_test`; `server-only`).
+
+### Phase 1 — schema, migration, registry, bootstrap, test harness (done)
+
+- Dependencies: `server-only` 0.0.1 (MIT), dev `vitest` 4.1.12 (MIT; v5 rejected because Better Auth's optional peer wants ≤4 and v5 wants `@types/node` ≥22). `pnpm peers check`: no issues.
+- Schema: `server/modules/access/schema.ts` (`role`, `role_permission`, `employee`, `module_setting`, enums `access_scope`, `employee_status`), `server/core/audit/schema.ts` (`audit_log`). Better Auth tables untouched; `drizzle.config.ts` and `db/index.ts` load all three schema files.
+- Migration `0001_rbac_access_control.sql`: generated tables/indexes plus hand-written triggers (`audit_log_append_only`, `role_guard`, `role_permission_guard`, `employee_guard`) and seed roles (Super Admin protected; Admin, Manager, Developer presets). Additive only.
+- Registry: `server/core/registry/` (types, validation, enabled-module resolution, modules `roles`, `employees`, `modules`, `audit`, `settings`).
+- Bootstrap: `server/modules/access/bootstrap.ts` + `pnpm access:bootstrap` (local only, idempotent, advisory-locked, audited).
+- `scripts/seed-user.ts --force` now resets the password in place instead of deleting/recreating the user.
+- Test harness: `vitest.config.mts`, `test/` (DB name must be exactly `chronexa_test`, loopback, differs from `DATABASE_URL`; checked again with `current_database()` before any truncate; global setup recreates the test DB, applies all migrations and checks seed roles equal `DEFAULT_ROLES`). `.env` gained `DATABASE_URL_TEST` (local only).
+- Dev database: `pnpm db:migrate` applied 0001; `pnpm access:bootstrap` run twice (created, then "already bootstrapped"). `user`, `account`, `session`, `verification` row hashes identical before and after.
+- Checks: `pnpm test` 60/60, `pnpm lint` clean, `pnpm typecheck` clean.
+
+### Phase 2 — authorization engine and dashboard gate (done)
+
+- `server/core/authz/`: `errors.ts` (typed `AppError` codes → HTTP status), `actor.ts` (`loadActor`: user → employee → role → grants → enabled modules; no cross-request cache), `authorize.ts` (`authorize`/`can`/`grantOf`, fail-closed decision order), `scope.ts` (`scopeWhere`: own / own OR assigned / none), `fields.ts` (`canField`, `maskFields`, `assertWritableFields`, `assertQueryableFields`), `escalation.ts` (`actorHolds`, `grantsBeyondActor`, `grantableKeys`), `current-actor.ts` (`getActor` memoised per request, `requireStaffPage`, `requirePagePermission`), `client-permissions.ts` (UI snapshot). All except `errors.ts` import `server-only`; `errors.ts` only defines error classes and is safe in shared code.
+- `app/(dashboard)/layout.tsx` now requires an active employee with an active role (else `/no-access`, new page with a sign-out button) and provides `contexts/permissions-context.tsx`. `lib/session.ts` removed (only the layout used it). `auth-context` no longer invents `role: "user"`; `lib/types.ts` `User.role` removed and nav items gained an optional `permission`.
+- Tests: `test/test-registry.ts` (test-only module with own/assigned/all scopes, prerequisites, a dependency and financial/internal field groups). `pnpm test` 98/98. Mutation check: disabling the prerequisite and module-disabled rules made 5 tests fail; restored.
+- Dev server smoke (own `pnpm dev`, user's server was stopped): seeded admin signs in, `/dashboard` and `/settings` 200.
+
+### Phase 3 — services, audit, Server Actions (done)
+
+- `server/modules/access/`: `validation.ts` (zod), `grants.ts` (registry validation of a grant set: registered keys, allowed scopes, prerequisites at ≥ scope, field edit replaces read; diff), `repository.ts` (row locks, member counts, unique keys, last-administrator check under an advisory lock), `role-service.ts` (list, get, create, duplicate, update with optimistic version, activate/deactivate, archive/restore), `assignment-service.ts` (list employees within `employees.view` scope, assignable roles, `assignRole`), `module-service.ts` (list, enable/disable; core modules locked), `actions.ts` (Server Actions).
+- `server/modules/audit/`: `service.ts` (list within `audit.view` scope, role history incl. assignments, field masking by entity type, CSV export within `audit.export` scope with formula-injection protection; exports are audited), `actions.ts`.
+- `server/core/action-result.ts` (uniform `ActionResult`, generic message for unexpected errors), `server/core/service-utils.ts` (input parsing, Postgres error translation, audit context).
+- Escalation rules enforced in services: no grants beyond your own (keys or scope), no editing your own role, no editing roles wider than yours, no assigning roles wider than yours, no changing employees whose current role is wider than yours, Super Admin role immutable and unassignable, protected account unchangeable.
+- Tests: 183/183 (`role-service`, `assignment-service`, `module-service`, `audit-service`, `concurrency`, `actions` added). Concurrency: archive or deactivate racing an assignment (25 rounds) never leaves an employee on an archived/inactive role; same-version edits, same-name creates and double assignments each produce exactly one success and one CONFLICT. Mutation check: removing the self-assignment and grant-subset checks failed 4 tests; restored.
+- `pnpm lint` and `pnpm typecheck` clean.
+
+### Phase 4 — admin UI and demo cleanup (done)
+
+- Removed unused starter demo routes and their feature folders: ai-chat, calendar, chats, dashboard2, discord, help-center, kanban, mail, payment pages, pricing, tasks, users, settings/billing, and the internal-server-error and maintenance-error pages. Before removal I checked for cross-references; the only ones were sidebar and command-search entries, which were removed too. These routes now return 404. `/users` redirects to `/admin/employees`.
+- Navigation: `config/sidebar.ts` has the groups Overview, Administration (Roles, Employees, Modules, Audit log, each with its `permission`) and Account. `lib/nav-filter.ts` filters the sidebar, and command search is built from the filtered sidebar. Billing and "New Team" were removed from the profile menu. `/dashboard` is now a welcome page listing the admin areas the user can open.
+- Pages under `app/(dashboard)/admin/`, each checking its own permission on the server:
+  - `roles`: list with Current/Active/Inactive/Archived filters, search, and Duplicate / Activate / Deactivate / Archive / Restore with confirmation.
+  - `roles/new`.
+  - `roles/[roleId]`: tabs Permissions, Members and History.
+  - `employees`: search, pagination, protected badge, Change role dialog.
+  - `modules`: core switches locked; confirmation lists dependent modules.
+  - `audit`: action and UTC date filters, expandable before/after, CSV export.
+- Components are in `features/access/components/` and helpers in `features/access/lib/`. The role editor:
+  - adds missing prerequisites and narrows dependent permissions automatically;
+  - only offers scopes and fields the editor can grant;
+  - shows a change summary before saving;
+  - handles optimistic-version conflicts with a reload prompt.
+    The page derives button states from `roleCapabilities()` / `changeableEmployees()`; these are hints only, and the services re-check every rule.
+- Checks: `pnpm lint` clean, `pnpm build` OK, `pnpm typecheck` clean, `pnpm test` 189/189.
+
+### Phase 5 — verification and docs (done)
+
+- HTTP role checks used a production build on port 3100 pointed at `chronexa_test`, seeded with synthetic users and a random password kept in the scratchpad. The dev database was not used. 59/59 passed:
+  - anonymous → `/sign-in`;
+  - Super Admin and Admin → all admin pages 200;
+  - Manager → roles, employees and audit 200; `roles/new` and `modules` → `/forbidden`; no create or archive controls in the HTML; audit page in "own" mode;
+  - Developer → admin pages `/forbidden`, dashboard and settings 200;
+  - user without an employee record, and inactive employee → `/no-access`;
+  - removed demo routes 404, `/users` redirects, sign-up rejected (400);
+  - unknown or malformed role IDs → 404.
+- Browser check on the same test server as the synthetic Super Admin:
+  - roles list;
+  - role edit: ticking Create auto-ticked View, the summary dialog appeared, and the save was recorded in the role's History tab;
+  - Change role on the employees page (toast, table refreshed; the protected account had no button);
+  - modules page with core switches locked;
+  - audit log with an expanded before/after entry.
+    No console errors.
+- Dev database after all phases: `user` 1, `account` 1, `session` 1, `verification` 0, row hashes identical to the post-migration snapshot. Two migrations applied. No resets, deletions or destructive operations.
+- Docs: `docs/PERMISSIONS.md` (model, catalogue, scopes, decision order, escalation rules, field access, how to add a module). `.env.example` has a `DATABASE_URL_TEST` placeholder.
+- Background servers started for verification (dev on 3000, test server on 3100) were stopped.
+
+### Phase 6 — security hardening after the independent audit (done)
+
+Fixes approved after the audit (findings 2–9, 12, 13):
+
+- **Database runtime privileges (finding 2):**
+  - New [docs/DATABASE.md](DATABASE.md): two roles, `chronexa_owner` for migrations and `chronexa_app` for the running application. Neither is a superuser, and the runtime role owns nothing.
+  - New `db/provisioning/runtime-privileges.sql`: idempotent grants that are never run automatically.
+  - `drizzle.config.ts` uses `DATABASE_MIGRATION_URL` when set and falls back to `DATABASE_URL`, so local development is unchanged.
+  - New variables are documented in `.env.example`. No provisioning commands were run.
+- **TRUNCATE blocked (finding 3):** new additive migration `0002_rbac_hardening.sql` adds statement triggers `*_no_truncate` on `audit_log`, `employee`, `role` and `role_permission`. The existing `UPDATE`/`DELETE` protections are unchanged. Test cleanup now truncates in one transaction with `SET LOCAL session_replication_role = replica`, after checking `current_database()` on that same connection.
+- **Assignment race (finding 4):** `0002` replaces `chronexa_employee_guard()` with the same rules plus `FOR SHARE` on the role lookup. It was proven with two-connection tests in both orders, for both deactivation and archive.
+- **Audit IP (finding 5):** new `server/core/request-ip.ts`. `X-Forwarded-For` is used only when `TRUSTED_PROXY_HOPS` is set, taking the entry that many places from the right and validating it as an IP address. Otherwise no IP is recorded, because Next.js exposes no connection address to Server Components or Server Actions. `X-Real-IP` is no longer used.
+- **HTTP security tests (finding 6):** `pnpm test:http` builds the app and runs `test/http/security.test.ts` against `next start` on `127.0.0.1:3100` with `chronexa_test`. It uses synthetic users and a random in-memory password, refuses a busy port, and checks via a synthetic sign-in that the server is on the test database.
+- **Unregistered grants kept (finding 7):** saving a role keeps stored grants of unregistered modules. Duplicating a role copies registered grants only. The editor's notice was updated.
+- **Escalation checks at save time (finding 8):**
+  - New `lockActor()`: every role and assignment change re-reads the actor inside its transaction, locks their employee row, role row and module switches, and re-checks its own permission.
+  - New or widened grants must belong to an enabled module; existing grants are kept.
+  - `grantableKeys()` skips disabled modules.
+- **Member counts (finding 9):** shown only with `employees.view` at the All scope. That applies to the roles list column, the role page header, the Members tab, and the deactivate/archive conflict message.
+- **Docs (findings 12, 13):** the unused-dependency list is corrected (below). PERMISSIONS.md and DATABASE.md describe what the triggers do and do not protect against (superuser, table owner).
+
+Verification (2026-12-14):
+
+- `pnpm test`: 17 files, 235/235 passed. New tests:
+  - `db-hardening.test.ts`: TRUNCATE blocked on 4 tables; the runtime role allowed only what the app needs (9 operations OK) and denied 12 bypasses with 42501; 4 two-connection races.
+  - `hardening.test.ts`: unregistered grants kept; member-count visibility; stale-actor revocation, scope narrowing, deactivation and assignment; lock held until commit; disabled modules.
+  - `request-ip.test.ts`: header trust, spoofing and normalisation.
+- Mutation check: removing `FOR SHARE` from the trigger and the in-transaction actor reload made 9 of the new tests fail; files were restored byte-for-byte.
+- `pnpm test:http`: 87/87 passed in 28 s:
+  - anonymous visitors (14);
+  - page access for six roles across 8 pages (48);
+  - what each role sees (5);
+  - direct URL access (4);
+  - removed demo routes (9);
+  - public registration (1);
+  - sessions: tampered cookie, sign-out reuse, sign-in redirect (3);
+  - permission changes on the next request: revoked grant, changed role, deactivated employee (3).
+- `pnpm lint` clean, `pnpm typecheck` clean, `pnpm build` OK (same route list; no demo routes), `git diff --check` clean, and no trailing whitespace in new files.
+- Dev database: `session` has one more row than before this pass. It was created by a browser sign-in to the user's own `next dev` server, not by these tests.
+
+Migration 0002 applied to the development database (2026-12-14, approved):
+
+- Backup first: `pg_dump --format=custom` from the `chronexa-db` container, stored outside the repository in a directory with mode `700` and a file with mode `600`. `pg_restore --list` reads it and shows data for all 10 tables.
+- Target verified before migrating: database `chronexa` on `127.0.0.1:5433` (the local container), not `chronexa_test`; `DATABASE_MIGRATION_URL` not set; `NODE_ENV` not production.
+- `pnpm db:migrate` applied 0002. Migrations are now 3, and the stored hash of 0002 matches the file.
+- Catalog check (`pg_trigger`): 8 enabled triggers, namely the 4 row-level guards from 0001 and the statement-level `audit_log_no_truncate`, `employee_no_truncate`, `role_no_truncate` and `role_permission_no_truncate`. Functions: `chronexa_audit_log_append_only`, `chronexa_block_truncate`, `chronexa_employee_guard` (now with `FOR SHARE`), `chronexa_role_guard`, `chronexa_role_permission_guard`.
+- Data preserved. Row counts and row hashes are identical before and after for `user` (1), `account` (1), `session` (2), `verification` (0), `employee` (1), `role` (6), `role_permission` (33), `module_setting` (0) and `audit_log` (5).
+- Running `pnpm db:migrate` a second time changed nothing: the snapshot is identical and there are still 3 migrations.
+- No production provisioning commands were run.
+
+### Remaining (RBAC)
+
+- 2FA step-up for sensitive changes (D13) is not implemented.
+- REST and MCP adapters are not built; they must call the same services.
+- Employee records are only created by the bootstrap. Staff invitation and employee CRUD are a separate module.
+- No display timezone is configured; all times show in UTC.
+- The settings pages (profile, account, appearance, notifications, display) are still the starter's personal-preference forms. They are not connected to `settings.*`, and company settings do not exist yet.
+- `pnpm test` and `pnpm test:http` are not part of `.husky/pre-push` or CI. They need the local test database (and a build), so they are manual steps.
+- Production bootstrap procedure, dependency upgrades (required before deployment or magic links), 2FA, field-level protection in business modules, personal settings and minor helper duplication are separate tasks.
+- Better Auth's own rate limiter and session `ip_address` read client-supplied forwarding headers by default. This is authentication configuration and was not changed here. Configure it together with `TRUSTED_PROXY_HOPS` before deployment.
+- Unused dependencies still in `package.json` (kept for a separate dependency review; not removed in this security patch):
+  - `@dnd-kit/core`, `@dnd-kit/modifiers`, `@dnd-kit/sortable`, `@dnd-kit/utilities`: only used by the removed kanban demo.
+  - `@tanstack/react-table`: only used by the removed demo tables.
+  - `zustand`: only used by removed demo stores.
+  - `nanoid`: only used by removed demo code.
+  - `thinking-orbs`: only used by the removed AI chat demo.
+
+  Starter helpers with no remaining importers: `lib/export-data.ts`, `lib/format-message-time.ts`, `hooks/search-params.ts`, `hooks/use-debounced-callback.ts` and `hooks/use-keyboard-shortcuts.ts`. `recharts` is still used by `components/ui/chart.tsx`. `react-dom` is used implicitly by Next.js.
+
+- RBAC (phases 1–6) approved as final on 2026-12-14. Nothing committed or pushed yet. Employee Management not started.

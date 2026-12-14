@@ -10,6 +10,8 @@ import {
 import React from "react";
 import { sidebarData } from "@/config/sidebar";
 import { useAuth } from "@/contexts/auth-context";
+import { useCan } from "@/contexts/permissions-context";
+import { filterNavGroups } from "@/lib/nav-filter";
 import { useSidebarConfig } from "@/contexts/sidebar-context";
 import { NavGroup } from "@/components/layout/nav-group";
 import { NavUser } from "@/components/layout/nav-user";
@@ -20,6 +22,8 @@ export default function AppSidebar({
 }: React.ComponentProps<typeof UISidebar>) {
   const { user } = useAuth();
   const { config } = useSidebarConfig();
+  const can = useCan();
+  const navGroups = filterNavGroups(sidebarData.navGroups, can);
 
   return (
     <UISidebar
@@ -32,7 +36,7 @@ export default function AppSidebar({
         <TeamSwitcher teams={sidebarData.teams} />
       </SidebarHeader>
       <SidebarContent>
-        {sidebarData.navGroups.map((nav) => (
+        {navGroups.map((nav) => (
           <NavGroup key={nav.title} {...nav} />
         ))}
       </SidebarContent>

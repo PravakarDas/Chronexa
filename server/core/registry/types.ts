@@ -1,0 +1,134 @@
+// Types for the module and permission registry. Pure types and constants:
+// safe to import from client components (no server code, no DB access).
+import type { SQL } from "drizzle-orm";
+
+export const SCOPES = ["own", "assigned", "all"] as const;
+export type Scope = (typeof SCOPES)[number];
+
+/** All > Assigned > Own. A wider scope includes every narrower one. */
+export const SCOPE_RANK: Record<Scope, number> = {
+  own: 1,
+  assigned: 2,
+  all: 3,
+};
+
+export function isScope(value: unknown): value is Scope {
+  return (
+    typeof value === "string" && (SCOPES as readonly string[]).includes(value)
+  );
+}
+
+export function scopeAtLeast(held: Scope, required: Scope): boolean {
+  return SCOPE_RANK[held] >= SCOPE_RANK[required];
+}
+
+export function widestScope(scopes: readonly Scope[]): Scope {
+  return [...scopes].sort((a, b) => SCOPE_RANK[b] - SCOPE_RANK[a])[0];
+}
+
+export type FieldLevel = "read" | "edit";
+export type FieldSensitivity = "financial" | "internal" | "personal";
+
+export interface ActionDef {
+  label: string;
+  description?: string;
+  /** Record scopes this action supports. Omit for unscoped actions. */
+  scopes?: readonly Scope[];
+  /** Other actions of the same module that must also be granted. */
+  requires?: readonly string[];
+}
+
+export interface FieldGroupDef {
+  label: string;
+  sensitivity: FieldSensitivity;
+  /** Record properties belonging to this group (masked when unreadable). */
+  properties: readonly string[];
+}
+
+/** The minimum an actor exposes to a module's scope builders. */
+export interface ScopeSubject {
+  userId: string;
+}
+
+/**
+ * Each module defines what "own" and "assigned" mean for its records. The
+ * engine composes them: own → own; assigned → own OR assigned; all → none.
+ */
+export interface ScopeBuilders {
+  own?: (subject: ScopeSubject) => SQL;
+  assigned?: (subject: ScopeSubject) => SQL;
+}
+
+export interface ModuleDef {
+  key: string;
+  label: string;
+  description: string;
+  /** Core modules cannot be disabled. */
+  core: boolean;
+  /** Used when no module_setting row exists. */
+  defaultEnabled: boolean;
+  dependsOn?: readonly string[];
+  actions: Readonly<Record<string, ActionDef>>;
+  fields?: Readonly<Record<string, FieldGroupDef>>;
+  scope?: ScopeBuilders;
+  /** Audit entity types owned by this module (for audit field masking). */
+  entityTypes?: readonly string[];
+}
+
+export type ParsedPermissionKey =
+  | {
+      kind: "action";
+      key: string;
+      module: ModuleDef;
+      action: string;
+      def: ActionDef;
+    }
+  | {
+      kind: "field";
+      key: string;
+      module: ModuleDef;
+      field: string;
+      level: FieldLevel;
+      def: FieldGroupDef;
+    };
+
+export function actionKey(moduleKey: string, action: string): string {
+  return `${moduleKey}.${action}`;
+}
+
+export function fieldKey(
+  moduleKey: string,
+  field: string,
+  level: FieldLevel,
+): string {
+  return `${moduleKey}.fields.${field}.${level}`;
+}
+
+/**
+ * Plain-data view of the registry for client components (role editor,
+ * sidebar). Contains no functions.
+ */
+export interface RegistryView {
+  modules: {
+    key: string;
+    label: string;
+    description: string;
+    core: boolean;
+    dependsOn: string[];
+    actions: {
+      name: string;
+      key: string;
+      label: string;
+      description?: string;
+      scopes: Scope[] | null;
+      requires: string[];
+    }[];
+    fields: {
+      name: string;
+      label: string;
+      sensitivity: FieldSensitivity;
+      readKey: string;
+      editKey: string;
+    }[];
+  }[];
+}

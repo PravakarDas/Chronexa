@@ -1,0 +1,99 @@
+# Database roles and protections
+
+How the Chronexa database must be set up for production or staging, and what the database does and does not enforce. For local development nothing here is required. One role owns everything there, and that is acceptable only on a developer machine.
+
+## Two roles
+
+| Role             | Used by                                                        | Can do                                                                                                                | Cannot do                                                                                                                                                                                   |
+| ---------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chronexa_owner` | Migrations only (`pnpm db:migrate`), run by the deploy process | Owns the schema and every table; creates and alters tables, functions and triggers                                    | Should not be a superuser                                                                                                                                                                   |
+| `chronexa_app`   | The running application (`DATABASE_URL`)                       | Exactly the table privileges in [`db/provisioning/runtime-privileges.sql`](../db/provisioning/runtime-privileges.sql) | Own tables, alter them, disable triggers, change `session_replication_role`, truncate, update or delete audit entries, delete roles or employees, create tables, read the migration history |
+
+Neither role may be a PostgreSQL superuser. The application never connects as the owner.
+
+## Environment variables
+
+| Variable                 | Value in production                                                                                 | Locally                             |
+| ------------------------ | --------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `DATABASE_URL`           | Connection string for `chronexa_app`                                                                | The single local role               |
+| `DATABASE_MIGRATION_URL` | Connection string for `chronexa_owner`. Read only by `drizzle.config.ts`, so only migrations use it | Leave unset; `DATABASE_URL` is used |
+| `TRUSTED_PROXY_HOPS`     | Number of reverse proxies that append to `X-Forwarded-For` (usually `1`)                            | Leave unset                         |
+
+Keep both connection strings in the deployment's secret store, not in the repository. The migration URL should be available only to the deploy step, not to the running application.
+
+## One-time setup
+
+Run these as a database administrator. Choose the passwords in your secret manager; do not paste them into shell history or files that are kept. These commands are documentation only and are never run by the application or by tests.
+
+```sql
+-- As the cluster administrator:
+CREATE ROLE chronexa_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+CREATE ROLE chronexa_app   LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT;
+\password chronexa_owner
+\password chronexa_app
+
+CREATE DATABASE chronexa OWNER chronexa_owner;
+REVOKE ALL ON DATABASE chronexa FROM PUBLIC;
+GRANT CONNECT ON DATABASE chronexa TO chronexa_owner, chronexa_app;
+
+\connect chronexa
+ALTER SCHEMA public OWNER TO chronexa_owner;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+```
+
+The migrations need no superuser rights. They create no extensions; `gen_random_uuid()` is built into PostgreSQL 13 and later.
+
+## Every deployment
+
+1. Run the migrations as the owner, with `DATABASE_MIGRATION_URL` set: `pnpm db:migrate`.
+2. Apply the runtime privileges as the owner:
+   `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f db/provisioning/runtime-privileges.sql`.
+   The file is idempotent. It revokes everything from `chronexa_app`, then grants only what the application uses.
+3. Start the application with `DATABASE_URL` pointing at `chronexa_app`.
+
+A new module's tables get no runtime access until they are added to `runtime-privileges.sql`, so a missing grant fails closed. When adding a table, grant only the operations its services perform. Append-only tables get `SELECT, INSERT` only.
+
+## Checking a server
+
+Both queries must return no rows:
+
+```sql
+-- The runtime role must not be a superuser.
+SELECT rolname FROM pg_roles WHERE rolname = 'chronexa_app' AND rolsuper;
+-- The runtime role must not own anything in the schema.
+SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tableowner = 'chronexa_app';
+```
+
+The automated test `production runtime role` in [`db-hardening.test.ts`](../server/modules/access/tests/db-hardening.test.ts) applies `runtime-privileges.sql` to a temporary role inside a transaction that is rolled back. It confirms that the role can do what the application needs, and cannot do any of the following:
+
+- update, delete or truncate audit entries;
+- truncate the access tables;
+- delete roles or employees;
+- disable triggers or switch to replica mode;
+- create tables or read the migration history.
+
+## What the database enforces
+
+These rules hold for every connection that is not a superuser and does not own the tables. In production that includes the application role.
+
+| Rule                                                                                                                | Mechanism                                                                                   | Migration                |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------ |
+| Audit entries cannot be updated or deleted                                                                          | Row trigger `audit_log_append_only`; also no `UPDATE`/`DELETE` privilege for `chronexa_app` | 0001                     |
+| `audit_log`, `employee`, `role` and `role_permission` cannot be truncated                                           | Statement triggers `*_no_truncate`; also no `TRUNCATE` privilege                            | 0002                     |
+| The Super Admin role cannot be changed, deleted or given grants, and no other role can become protected             | `role_guard`, `role_permission_guard`, unique partial index                                 | 0001                     |
+| Only the protected account can hold Super Admin; it cannot be reassigned, deactivated or deleted; there is only one | `employee_guard`, unique partial index, foreign key from `employee` to `user`               | 0001                     |
+| Inactive or archived roles cannot be assigned, even when a deactivation or archive happens at the same moment       | `employee_guard` locks the role row (`FOR SHARE`) before checking it                        | 0001, lock added in 0002 |
+| Roles with employees cannot be deactivated or archived                                                              | `role_guard`                                                                                | 0001                     |
+| Roles are not deleted by the application                                                                            | No `DELETE` privilege on `role` for `chronexa_app`                                          | runtime privileges       |
+
+## Limits
+
+Triggers do not give complete protection against everyone:
+
+- A **superuser** can bypass every trigger, for example with `SET session_replication_role = replica`, and can change any privilege.
+- The **table owner** (`chronexa_owner`) can `ALTER TABLE … DISABLE TRIGGER`, drop triggers, or change the trigger functions. Migrations run as the owner, so a malicious or careless migration can remove these protections. Migrations are reviewed before deployment for this reason.
+- Anyone with operating-system or backup access to the database server can change data outside PostgreSQL's controls.
+
+These protections stop application bugs, compromised application credentials and ordinary SQL access through the runtime role. They do not replace restricting who holds the owner and superuser credentials, and they do not replace off-site backups.
+
+Locally, the development and test databases use one superuser role that owns everything. The test cleanup relies on that: it switches to replica mode for one transaction to `TRUNCATE` the test database. Production must never be set up this way.

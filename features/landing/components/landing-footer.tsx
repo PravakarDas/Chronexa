@@ -14,7 +14,7 @@ export function LandingFooter() {
               <Command className="size-4" />
             </span>
             <span className="text-[15px] font-semibold tracking-tight">
-              Shadcn Admin
+              Chronexa
             </span>
           </Link>
 
@@ -59,7 +59,7 @@ export function LandingFooter() {
       </div>
 
       <p className="text-muted-foreground mt-10 border-t border-dashed pt-6 text-xs">
-        © {new Date().getFullYear()} Shadcn Admin. MIT licensed.
+        © {new Date().getFullYear()} Chronexa. Based on the MIT-licensed shadcn-admin starter.
       </p>
     </footer>
   );

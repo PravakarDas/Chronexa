@@ -3,9 +3,16 @@ import { defineConfig } from "drizzle-kit";
 
 export default defineConfig({
   out: "./db/migrations",
-  schema: "./db/schema.ts",
+  schema: [
+    "./db/schema.ts",
+    "./server/modules/access/schema.ts",
+    "./server/core/audit/schema.ts",
+  ],
   dialect: "postgresql",
   dbCredentials: {
-    url: process.env.DATABASE_URL!,
+    // Migrations run as the table owner. In production that is a separate
+    // account from the application's runtime role (docs/DATABASE.md); locally
+    // one role does both, so DATABASE_URL is used when this is not set.
+    url: process.env.DATABASE_MIGRATION_URL || process.env.DATABASE_URL!,
   },
 });

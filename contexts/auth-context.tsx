@@ -39,7 +39,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             name: session.user.name,
             email: session.user.email,
             avatar: session.user.image || "",
-            role: "user",
           });
         }
       } catch (error) {
@@ -68,7 +67,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         name: data.user.name,
         email: data.user.email,
         avatar: data.user.image || "",
-        role: "user",
       });
     }
   };

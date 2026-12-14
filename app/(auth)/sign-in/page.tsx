@@ -1,6 +1,7 @@
 import { Command } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import SignIn from "@/features/auth/components/sign-in";
+import { getEnabledSocialProviders } from "@/lib/auth-providers";
 import { Suspense } from "react";
 
 function SignInFallback() {
@@ -13,7 +14,7 @@ function SignInFallback() {
           </span>
           <span className="flex flex-col gap-1">
             <span className="text-[15px] font-semibold tracking-tight">
-              Shadcn Admin
+              Chronexa
             </span>
             <span className="text-muted-foreground font-mono text-[10px] tracking-[0.14em] uppercase">
               Admin Dashboard
@@ -58,7 +59,7 @@ function SignInFallback() {
 export default function SignInPage() {
   return (
     <Suspense fallback={<SignInFallback />}>
-      <SignIn />
+      <SignIn socialProviders={getEnabledSocialProviders()} />
     </Suspense>
   );
 }

@@ -30,8 +30,8 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "Shadcn Admin",
-  description: "Shadcn Admin Dashboard",
+  title: "Chronexa",
+  description: "Chronexa project operations",
   icons: {
     icon: "/favicon.png",
   },

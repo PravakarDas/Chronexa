@@ -1,9 +1,10 @@
 import AppSidebar from "@/components/layout/app-sidebar";
 import { DashboardHeader } from "@/components/layout/dashboard-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { PermissionsProvider } from "@/contexts/permissions-context";
 import { SidebarConfigProvider } from "@/contexts/sidebar-context";
-import { isAuthenticated } from "@/lib/session";
-import { redirect } from "next/navigation";
+import { buildClientPermissions } from "@/server/core/authz/client-permissions";
+import { requireStaffPage } from "@/server/core/authz/current-actor";
 import { Suspense } from "react";
 
 export const dynamic = "force-dynamic";
@@ -13,23 +14,24 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const authenticated = await isAuthenticated();
-
-  if (!authenticated) {
-    redirect("/sign-in");
-  }
+  // Signed in, active employee, active role; otherwise redirected. Pages
+  // still check their own permission on the server.
+  const actor = await requireStaffPage();
+  const permissions = buildClientPermissions(actor);
 
   return (
-    <SidebarConfigProvider>
-      <SidebarProvider>
-        <AppSidebar />
-        <SidebarInset>
-          <Suspense>
-            <DashboardHeader />
-          </Suspense>
-          <div className="flex flex-1 flex-col gap-4 p-4 pt-0">{children}</div>
-        </SidebarInset>
-      </SidebarProvider>
-    </SidebarConfigProvider>
+    <PermissionsProvider value={permissions}>
+      <SidebarConfigProvider>
+        <SidebarProvider>
+          <AppSidebar />
+          <SidebarInset>
+            <Suspense>
+              <DashboardHeader />
+            </Suspense>
+            <div className="flex flex-1 flex-col gap-4 p-4 pt-0">{children}</div>
+          </SidebarInset>
+        </SidebarProvider>
+      </SidebarConfigProvider>
+    </PermissionsProvider>
   );
 }

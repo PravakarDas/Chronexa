@@ -2,33 +2,38 @@ import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+// Deny by default: every path not listed here requires a session.
+// Exact-match public pages. The landing page and the sign-in page are the
+// only public UI; there is no public sign-up or password-reset flow.
+const PUBLIC_PAGES = new Set(["/", "/sign-in"]);
+// Better Auth's API handles its own authentication per endpoint.
+const PUBLIC_API_PREFIX = "/api/auth/";
+
 export async function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+
+  if (pathname.startsWith(PUBLIC_API_PREFIX)) {
+    return NextResponse.next();
+  }
+
+  // Optimistic check only; protected layouts verify the session again
+  // server-side (see app/(dashboard)/layout.tsx).
   const session = await auth.api.getSession({
     headers: request.headers,
   });
 
-  const { pathname } = request.nextUrl;
+  const isPublicPage = PUBLIC_PAGES.has(pathname);
 
-  // Public routes that don't require authentication
-  const publicRoutes = ["/sign-in", "/api/auth"];
-  const isPublicRoute =
-    pathname === "/" ||
-    publicRoutes.some((route) => pathname.startsWith(route));
-
-  // If accessing a protected route without a session, redirect to sign-in
-  if (!isPublicRoute && !session) {
+  // If accessing a protected route without a session, redirect to sign-in.
+  // The sign-in page validates callbackUrl before using it.
+  if (!isPublicPage && !session) {
     const signInUrl = new URL("/sign-in", request.url);
-    signInUrl.searchParams.set("callbackUrl", pathname);
+    signInUrl.searchParams.set("callbackUrl", `${pathname}${search}`);
     return NextResponse.redirect(signInUrl);
   }
 
-  // If accessing sign-in page while authenticated, redirect to dashboard
-  if (pathname === "/sign-in" && session) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
-  }
-
-  // If accessing root page while authenticated, redirect to dashboard
-  if (pathname === "/" && session) {
+  // Authenticated users have no reason to see the landing or sign-in page.
+  if (isPublicPage && session) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
