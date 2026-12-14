@@ -1,6 +1,10 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import * as schema from "./schema";
+import * as auditSchema from "../server/core/audit/schema";
+import * as accessSchema from "../server/modules/access/schema";
+import * as authSchema from "./schema";
+
+const schema = { ...authSchema, ...accessSchema, ...auditSchema };
 
 function createPool(): Pool {
   const connectionString = process.env.DATABASE_URL;
@@ -23,3 +27,6 @@ if (process.env.NODE_ENV !== "production") {
 export const db = drizzle({ client: pool, schema });
 
 export type Database = typeof db;
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+/** A database handle or an open transaction. */
+export type DbExecutor = Database | Transaction;

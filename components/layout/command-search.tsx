@@ -1,31 +1,6 @@
 "use client";
 
-import {
-  IconArrowsExchange,
-  IconBarrierBlock,
-  IconBrain,
-  IconBrowserCheck,
-  IconCalendar,
-  IconChartBar,
-  IconChecklist,
-  IconCoin,
-  IconColumns,
-  IconCreditCard,
-  IconError404,
-  IconHelp,
-  IconLayoutDashboard,
-  IconLock,
-  IconMessages,
-  IconNotification,
-  IconPalette,
-  IconServerOff,
-  IconTable,
-  IconTool,
-  IconUserCog,
-  IconUserOff,
-  IconUsers,
-} from "@tabler/icons-react";
-import { KanbanIcon, MailIcon, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 
@@ -37,13 +12,15 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { Icons } from "@/features/discord/components/icons";
+import { sidebarData } from "@/config/sidebar";
+import { useCan } from "@/contexts/permissions-context";
+import { filterNavGroups, flattenNav } from "@/lib/nav-filter";
 
 interface SearchItem {
   title: string;
   url: string;
   group: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon?: React.ElementType;
 }
 
 interface CommandSearchProps {
@@ -51,118 +28,11 @@ interface CommandSearchProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const searchItems: SearchItem[] = [
-  {
-    title: "Dashboard",
-    url: "/dashboard",
-    group: "Dashboards",
-    icon: IconLayoutDashboard,
-  },
-  {
-    title: "Business Dashboard",
-    url: "/dashboard2",
-    group: "Dashboards",
-    icon: IconChartBar,
-  },
-  {
-    title: "Payment Dashboard",
-    url: "/payment-dashboard",
-    group: "Dashboards",
-    icon: IconCreditCard,
-  },
-  {
-    title: "Payment Transactions",
-    url: "/payment-transactions",
-    group: "Dashboards",
-    icon: IconArrowsExchange,
-  },
-
-  { title: "Mail", url: "/mail", group: "Apps", icon: MailIcon },
-  { title: "Discord", url: "/discord", group: "Apps", icon: Icons.discord },
-  { title: "Tasks", url: "/tasks", group: "Apps", icon: IconChecklist },
-  { title: "Users", url: "/users", group: "Apps", icon: IconUsers },
-  { title: "Chats", url: "/chats", group: "Apps", icon: IconMessages },
-  { title: "Calendar", url: "/calendar", group: "Apps", icon: IconCalendar },
-  { title: "AI Chat", url: "/ai-chat", group: "Apps", icon: IconBrain },
-  { title: "Kanban", url: "/kanban", group: "Apps", icon: KanbanIcon },
-  {
-    title: "Unauthorized",
-    url: "/unauthorized",
-    group: "Errors",
-    icon: IconLock,
-  },
-  { title: "Forbidden", url: "/forbidden", group: "Errors", icon: IconUserOff },
-  {
-    title: "Not Found",
-    url: "/not-found",
-    group: "Errors",
-    icon: IconError404,
-  },
-  {
-    title: "Internal Server Error",
-    url: "/internal-server-error",
-    group: "Errors",
-    icon: IconServerOff,
-  },
-  {
-    title: "Maintenance",
-    url: "/maintenance-error",
-    group: "Errors",
-    icon: IconBarrierBlock,
-  },
-  {
-    title: "Profile",
-    url: "/settings",
-    group: "Settings",
-    icon: IconUserCog,
-  },
-  {
-    title: "Account",
-    url: "/settings/account",
-    group: "Settings",
-    icon: IconTool,
-  },
-  {
-    title: "Appearance",
-    url: "/settings/appearance",
-    group: "Settings",
-    icon: IconPalette,
-  },
-  {
-    title: "Notifications",
-    url: "/settings/notifications",
-    group: "Settings",
-    icon: IconNotification,
-  },
-  {
-    title: "Display",
-    url: "/settings/display",
-    group: "Settings",
-    icon: IconBrowserCheck,
-  },
-  { title: "Help Center", url: "/help-center", group: "Pages", icon: IconHelp },
-  {
-    title: "Column Pricing",
-    url: "/pricing/column",
-    group: "Pages",
-    icon: IconColumns,
-  },
-  {
-    title: "Table Pricing",
-    url: "/pricing/table",
-    group: "Pages",
-    icon: IconTable,
-  },
-  {
-    title: "Single Pricing",
-    url: "/pricing/single",
-    group: "Pages",
-    icon: IconCoin,
-  },
-];
-
 export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
+  const can = useCan();
   const groupedItems = React.useMemo(() => {
+    // Same navigation as the sidebar, filtered by permission (UI only).
+    const searchItems: SearchItem[] = flattenNav(filterNavGroups(sidebarData.navGroups, can));
     return searchItems.reduce(
       (acc, item) => {
         if (!acc[item.group]) {
@@ -173,7 +43,7 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
       },
       {} as Record<string, SearchItem[]>,
     );
-  }, []);
+  }, [can]);
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
@@ -187,7 +57,7 @@ export function CommandSearch({ open, onOpenChange }: CommandSearchProps) {
               return (
                 <CommandItem key={item.url} asChild>
                   <Link href={item.url} onClick={() => onOpenChange(false)}>
-                    <Icon className="mr-2 size-4 text-muted-foreground" />
+                    {Icon && <Icon className="mr-2 size-4 text-muted-foreground" />}
                     {item.title}
                   </Link>
                 </CommandItem>

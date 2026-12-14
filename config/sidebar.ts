@@ -1,41 +1,17 @@
-import { Icons } from "@/features/discord/components/icons";
 import type { SidebarData } from "@/lib/types";
 import {
-  IconArrowsExchange,
-  IconBarrierBlock,
-  IconBrain,
-  IconBrowserCheck,
-  IconBug,
-  IconCalendar,
-  IconChartBar,
-  IconChecklist,
-  IconCoin,
-  IconColumns,
-  IconCreditCard,
-  IconError404,
-  IconHelp,
+  IconAdjustments,
+  IconHistory,
   IconLayoutDashboard,
-  IconLock,
-  IconMessages,
-  IconNotification,
-  IconPalette,
-  IconReportMoney,
-  IconServerOff,
+  IconPuzzle,
   IconSettings,
-  IconTable,
-  IconTool,
-  IconUserCog,
-  IconUserOff,
+  IconShieldLock,
   IconUsers,
 } from "@tabler/icons-react";
-import {
-  AudioWaveform,
-  Command,
-  GalleryVerticalEnd,
-  KanbanIcon,
-  MailIcon,
-} from "lucide-react";
+import { Command } from "lucide-react";
 
+// Single navigation definition for the sidebar and the command search.
+// `permission` only hides links; every page checks permissions on the server.
 export const sidebarData: SidebarData = {
   teams: [
     {
@@ -43,202 +19,64 @@ export const sidebarData: SidebarData = {
       logo: Command,
       plan: "Project operations",
     },
-    {
-      name: "Acme Inc",
-      logo: GalleryVerticalEnd,
-      plan: "Enterprise",
-    },
-    {
-      name: "Acme Corp.",
-      logo: AudioWaveform,
-      plan: "Startup",
-    },
   ],
   navGroups: [
     {
-      title: "Dashboard",
+      title: "Overview",
       items: [
         {
           title: "Dashboard",
           url: "/dashboard",
           icon: IconLayoutDashboard,
         },
-        {
-          title: "Business Dashboard",
-          url: "/dashboard2",
-          icon: IconChartBar,
-        },
-        {
-          title: "Payment Dashboard",
-          icon: IconReportMoney,
-          items: [
-            {
-              title: "Payment Dashboard",
-              url: "/payment-dashboard",
-              icon: IconCreditCard,
-            },
-            {
-              title: "Payment Transactions",
-              url: "/payment-transactions",
-              icon: IconArrowsExchange,
-            },
-          ],
-        },
       ],
     },
     {
-      title: "General",
+      title: "Administration",
       items: [
         {
-          title: "Mail",
-          url: "/mail",
-          icon: MailIcon,
-          // badge: "Coming Soon",
-          // badge: "New",
-          badgeColor: "green",
+          title: "Roles",
+          url: "/admin/roles",
+          icon: IconShieldLock,
+          permission: "roles.view",
         },
         {
-          title: "Discord",
-          url: "/discord",
-          icon: Icons.discord,
-          // badge: "New",
-          badgeColor: "green",
-        },
-        {
-          title: "Tasks",
-          url: "/tasks",
-          icon: IconChecklist,
-        },
-        {
-          title: "Users",
-          url: "/users",
+          title: "Employees",
+          url: "/admin/employees",
           icon: IconUsers,
+          permission: "employees.view",
         },
         {
-          title: "Chats",
-          url: "/chats",
-          badge: "3",
-          icon: IconMessages,
+          title: "Modules",
+          url: "/admin/modules",
+          icon: IconPuzzle,
+          permission: "modules.view",
         },
         {
-          title: "Calendar",
-          url: "/calendar",
-          icon: IconCalendar,
-        },
-        {
-          title: "AI Chat",
-          url: "/ai-chat",
-          icon: IconBrain,
-          // badge: "New",
-          badgeColor: "green",
-        },
-        {
-          title: "Kanban",
-          url: "/kanban",
-          icon: KanbanIcon,
-          // badge: "New",
-          badgeColor: "green",
+          title: "Audit log",
+          url: "/admin/audit",
+          icon: IconHistory,
+          permission: "audit.view",
         },
       ],
     },
     {
-      title: "Pages",
-      items: [
-        {
-          title: "Pricing",
-          icon: IconCreditCard,
-          // badge: "Coming Soon",
-          items: [
-            {
-              title: "Column Pricing",
-              url: "/pricing/column",
-              icon: IconColumns,
-            },
-            {
-              title: "Table Pricing",
-              url: "/pricing/table",
-              icon: IconTable,
-            },
-            {
-              title: "Single Pricing",
-              url: "/pricing/single",
-              icon: IconCoin,
-            },
-          ],
-        },
-        {
-          title: "Errors",
-          icon: IconBug,
-          items: [
-            {
-              title: "Unauthorized",
-              url: "/unauthorized",
-              icon: IconLock,
-            },
-            {
-              title: "Forbidden",
-              url: "/forbidden",
-              icon: IconUserOff,
-            },
-            {
-              title: "Not Found",
-              url: "/not-found",
-              icon: IconError404,
-            },
-            {
-              title: "Internal Server Error",
-              url: "/internal-server-error",
-              icon: IconServerOff,
-            },
-            {
-              title: "Maintenance Error",
-              url: "/maintenance-error",
-              icon: IconBarrierBlock,
-            },
-          ],
-        },
-      ],
-    },
-    {
-      title: "Other",
+      title: "Account",
       items: [
         {
           title: "Settings",
           icon: IconSettings,
-          // badge: "Coming Soon",
           items: [
-            {
-              title: "Profile",
-              url: "/settings",
-              icon: IconUserCog,
-            },
-            {
-              title: "Account",
-              url: "/settings/account",
-              icon: IconTool,
-            },
-            {
-              title: "Appearance",
-              url: "/settings/appearance",
-              icon: IconPalette,
-            },
-            {
-              title: "Notifications",
-              url: "/settings/notifications",
-              icon: IconNotification,
-            },
+            { title: "Profile", url: "/settings" },
+            { title: "Account", url: "/settings/account" },
+            { title: "Appearance", url: "/settings/appearance" },
+            { title: "Notifications", url: "/settings/notifications" },
             {
               title: "Display",
               url: "/settings/display",
-              icon: IconBrowserCheck,
+              icon: IconAdjustments,
             },
           ],
-        },
-        {
-          title: "Help Center",
-          url: "/help-center",
-          icon: IconHelp,
-          // badge: "Coming Soon",
         },
       ],
     },

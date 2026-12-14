@@ -1,10 +1,11 @@
 // Development-only seed: creates one local admin login for the starter.
+// --force resets that login's password in place (never deletes the user).
 // Credentials come from SEED_ADMIN_* environment variables and are never
 // hardcoded or printed. Refuses to run in production or against a
 // non-loopback database host.
 import "dotenv/config";
 import { hashPassword } from "better-auth/crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, pool } from "../db";
 import { account, user } from "../db/schema";
 
@@ -49,7 +50,7 @@ function readConfig() {
 }
 
 async function seed() {
-  const forceRecreate = process.argv.includes("--force");
+  const resetPassword = process.argv.includes("--force");
   const { name, email, password } = readConfig();
 
   const existing = await db
@@ -58,21 +59,44 @@ async function seed() {
     .where(eq(user.email, email))
     .limit(1);
 
-  if (existing.length > 0 && !forceRecreate) {
+  if (existing.length > 0 && !resetPassword) {
     console.log(
-      "Seed admin already exists; skipping (use --force to recreate).",
+      "Seed admin already exists; skipping (use --force to reset its password).",
     );
     return;
   }
 
   const hashedPassword = await hashPassword(password);
 
-  await db.transaction(async (tx) => {
-    if (existing.length > 0) {
-      // Sessions and accounts cascade on user delete.
-      await tx.delete(user).where(eq(user.email, email));
-    }
+  if (existing.length > 0) {
+    // Reset the password in place. The user row is never deleted, so its ID,
+    // employee record (the protected administrator), sessions and audit
+    // references are preserved.
+    const userId = existing[0].id;
+    await db.transaction(async (tx) => {
+      const updated = await tx
+        .update(account)
+        .set({ password: hashedPassword, updatedAt: new Date() })
+        .where(
+          and(eq(account.userId, userId), eq(account.providerId, "credential")),
+        )
+        .returning({ id: account.id });
+      if (updated.length === 0) {
+        await tx.insert(account).values({
+          userId,
+          accountId: userId,
+          providerId: "credential",
+          password: hashedPassword,
+        });
+      }
+    });
+    console.log(
+      "Seed admin password reset. Sign in with the SEED_ADMIN_* values from .env.",
+    );
+    return;
+  }
 
+  await db.transaction(async (tx) => {
     const [newUser] = await tx
       .insert(user)
       .values({ name, email, emailVerified: true })
@@ -87,9 +111,7 @@ async function seed() {
   });
 
   console.log(
-    existing.length > 0
-      ? "Seed admin recreated. Sign in with the SEED_ADMIN_* values from .env."
-      : "Seed admin created. Sign in with the SEED_ADMIN_* values from .env.",
+    "Seed admin created. Sign in with the SEED_ADMIN_* values from .env, then run pnpm access:bootstrap.",
   );
 }
 

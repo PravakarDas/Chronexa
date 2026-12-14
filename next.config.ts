@@ -17,11 +17,15 @@ const REMOVED_AUTH_PAGES = [
 const nextConfig: NextConfig = {
   output: "standalone",
   async redirects() {
-    return REMOVED_AUTH_PAGES.map((source) => ({
-      source,
-      destination: "/sign-in",
-      permanent: false,
-    }));
+    return [
+      ...REMOVED_AUTH_PAGES.map((source) => ({
+        source,
+        destination: "/sign-in",
+        permanent: false,
+      })),
+      // The starter's mock users page is replaced by employee access management.
+      { source: "/users", destination: "/admin/employees", permanent: false },
+    ];
   },
   images: {
     remotePatterns: [

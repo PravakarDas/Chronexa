@@ -5,7 +5,6 @@ interface User {
   name: string;
   email: string;
   avatar: string;
-  role?: string;
 }
 
 interface Team {
@@ -19,6 +18,11 @@ interface BaseNavItem {
   badge?: string;
   badgeColor?: "violet" | "green";
   icon?: React.ElementType;
+  /**
+   * Permission key required to show this item. UI hint only: the page
+   * itself always checks the permission on the server.
+   */
+  permission?: string;
 }
 
 type NavLink = BaseNavItem & {
