@@ -1,0 +1,4 @@
+# Chronexa — project instructions
+Read `AGENTS.md` for mandatory engineering rules. Read `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/BUSINESS_RULES.md` and the relevant phase in `docs/ROADMAP.md` before changing a business module. Track completed work and blockers in `docs/PROGRESS.md`.
+
+Start with the existing starter layout; inspect the actual files before making assumptions. Use `/chronexa-plan` for planning, `/chronexa-module` for implementation, and `/chronexa-review` before a commit. Do not implement unrelated phases or silently change business rules. Ask for decisions that affect money, access, or data visibility. Never read or print real secrets unless explicitly required and approved; use environment examples and test data. Do not push, deploy, send live email or change production data without explicit approval.
