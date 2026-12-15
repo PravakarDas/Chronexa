@@ -1,4 +1,15 @@
 // Minimal HTTP client for the security tests. Never logs cookies or passwords.
+//
+// The test server runs behind a "trusted proxy" (test/http/server.ts); this
+// client plays that proxy, so every request carries X-Forwarded-For with the
+// simulated client address (TEST-NET-3, 203.0.113.0/24, unless given).
+export const DEFAULT_CLIENT_IP = "203.0.113.1";
+let signInCounter = 0;
+/** A distinct client address per sign-in, so ordinary tests share no rate-limit bucket. */
+function nextSignInIp(): string {
+  signInCounter += 1;
+  return `198.18.${Math.floor(signInCounter / 250)}.${(signInCounter % 250) + 1}`;
+}
 export function baseUrl(): string {
   const base = process.env.HTTP_TEST_BASE_URL;
   if (!base)
@@ -15,7 +26,10 @@ export interface Outcome {
 /** GET without following redirects. */
 export async function get(path: string, cookie = ""): Promise<Response> {
   return fetch(baseUrl() + path, {
-    headers: cookie ? { cookie } : {},
+    headers: {
+      "x-forwarded-for": DEFAULT_CLIENT_IP,
+      ...(cookie ? { cookie } : {}),
+    },
     redirect: "manual",
   });
 }
@@ -48,14 +62,23 @@ export function postJson(
   path: string,
   body: unknown,
   cookie = "",
+  /** Extra headers; X-Forwarded-For defaults to DEFAULT_CLIENT_IP. Null removes a header. */
+  headers: Record<string, string | null> = {},
 ): Promise<Response> {
+  const merged: Record<string, string | null> = {
+    "content-type": "application/json",
+    origin: baseUrl(),
+    "x-forwarded-for": DEFAULT_CLIENT_IP,
+    ...(cookie ? { cookie } : {}),
+    ...headers,
+  };
   return fetch(baseUrl() + path, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      origin: baseUrl(),
-      ...(cookie ? { cookie } : {}),
-    },
+    headers: Object.fromEntries(
+      Object.entries(merged).filter(
+        (e): e is [string, string] => e[1] !== null,
+      ),
+    ),
     body: JSON.stringify(body),
     redirect: "manual",
   });
@@ -68,7 +91,12 @@ export function postJson(
  */
 export async function signIn(email: string, password: string): Promise<string> {
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    const r = await postJson("/api/auth/sign-in/email", { email, password });
+    const r = await postJson(
+      "/api/auth/sign-in/email",
+      { email, password },
+      "",
+      { "x-forwarded-for": nextSignInIp() },
+    );
     if (r.status === 429) {
       const wait = Number(r.headers.get("x-retry-after") ?? "5");
       await r.arrayBuffer();

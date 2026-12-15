@@ -16,7 +16,7 @@ export const getActor = cache(async (): Promise<Actor | null> => {
   if (!session) return null;
   return loadActor(db, session.user.id, {
     via: "session",
-    // Null unless TRUSTED_PROXY_HOPS is configured; see request-ip.ts.
+    // Null unless TRUSTED_PROXY_IPS is configured; see trusted-proxy.ts.
     ip: clientIpFrom(h) ?? undefined,
     userAgent: h.get("user-agent")?.slice(0, 255) ?? undefined,
   });

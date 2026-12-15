@@ -27,12 +27,16 @@ function isWinterSeason(): boolean {
   return month === 11 || month === 0 || month === 1;
 }
 
-export function SnowEffect() {
-  const [isVisible, setIsVisible] = React.useState(false);
+const subscribe = () => () => {};
 
-  React.useEffect(() => {
-    setIsVisible(isWinterSeason());
-  }, []);
+export function SnowEffect() {
+  // The season depends on the visitor's clock, so the server renders nothing
+  // and the client decides after hydration.
+  const isVisible = React.useSyncExternalStore(
+    subscribe,
+    isWinterSeason,
+    () => false,
+  );
 
   if (!isVisible) return null;
 

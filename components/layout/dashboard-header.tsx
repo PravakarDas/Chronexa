@@ -10,6 +10,7 @@ import { ToggleTheme } from "@/components/shared/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { useIsClient } from "@/hooks/use-is-client";
 import { Settings } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
@@ -18,13 +19,9 @@ import { toast } from "sonner";
 export function DashboardHeader() {
   const [themeCustomizerOpen, setThemeCustomizerOpen] = React.useState(false);
   const [commandSearchOpen, setCommandSearchOpen] = React.useState(false);
-  const [mounted, setMounted] = React.useState(false);
+  const mounted = useIsClient();
   const searchParams = useSearchParams();
   const router = useRouter();
-
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
 
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

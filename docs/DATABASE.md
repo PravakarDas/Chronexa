@@ -17,7 +17,7 @@ Neither role may be a PostgreSQL superuser. The application never connects as th
 | ------------------------ | --------------------------------------------------------------------------------------------------- | ----------------------------------- |
 | `DATABASE_URL`           | Connection string for `chronexa_app`                                                                | The single local role               |
 | `DATABASE_MIGRATION_URL` | Connection string for `chronexa_owner`. Read only by `drizzle.config.ts`, so only migrations use it | Leave unset; `DATABASE_URL` is used |
-| `TRUSTED_PROXY_HOPS`     | Number of reverse proxies that append to `X-Forwarded-For` (usually `1`)                            | Leave unset                         |
+| `TRUSTED_PROXY_IPS`      | Addresses or CIDR ranges of the trusted reverse proxies; see [SECURITY.md](SECURITY.md)             | Leave unset                         |
 
 Keep both connection strings in the deployment's secret store, not in the repository. The migration URL should be available only to the deploy step, not to the running application.
 
@@ -85,6 +85,14 @@ These rules hold for every connection that is not a superuser and does not own t
 | Inactive or archived roles cannot be assigned, even when a deactivation or archive happens at the same moment       | `employee_guard` locks the role row (`FOR SHARE`) before checking it                        | 0001, lock added in 0002 |
 | Roles with employees cannot be deactivated or archived                                                              | `role_guard`                                                                                | 0001                     |
 | Roles are not deleted by the application                                                                            | No `DELETE` privilege on `role` for `chronexa_app`                                          | runtime privileges       |
+
+## Authentication rate-limit table
+
+`rate_limit` (migration 0003, additive) holds Better Auth's sign-in rate-limit counters: one row per client IP and auth endpoint (`key` = `<ip>|<path>`), with `count` and `last_request` in epoch milliseconds. It holds no user or e-mail data and is not audited. Better Auth deletes rows older than the longest rate-limit window whenever a window restarts, using the `rate_limit_last_request_idx` index; stale rows can also be deleted by hand at any time (query in [SECURITY.md](SECURITY.md)).
+
+`chronexa_app` has `SELECT, INSERT, UPDATE, DELETE` on `rate_limit` and no `TRUNCATE` or `ALTER`. Re-run `runtime-privileges.sql` after migrating, or sign-in fails because the counters cannot be written. The `production runtime role` test checks these grants.
+
+Migration history: 0000 Better Auth tables; 0001 RBAC tables and triggers; 0002 RBAC hardening; 0003 `rate_limit`. Applied to the local development database on 2026-12-15 after a verified backup.
 
 ## Limits
 

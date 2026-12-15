@@ -124,7 +124,7 @@ No module defines field groups yet, so these helpers are not yet applied to real
 
 ## Audit context
 
-Audit entries record the user agent and, when known, the client IP. The IP comes from `X-Forwarded-For` only when `TRUSTED_PROXY_HOPS` says how many trusted reverse proxies append to that header. Then the entry that many places from the right is used, and anything the client supplied further left is ignored. Without that setting the IP is not recorded, because Next.js does not expose the connection address to Server Components or Server Actions. See `server/core/request-ip.ts`.
+Audit entries record the user agent and, when known, the client IP. The IP comes from `X-Forwarded-For` only when `TRUSTED_PROXY_IPS` lists the trusted reverse proxies. The header is read from the right: entries inside a trusted range are skipped, and the first other address is the client. Anything the client supplied further left is ignored, and a malformed or all-trusted chain gives no IP. Without the setting the IP is not recorded, because Next.js does not expose the connection address to Server Components or Server Actions. Better Auth sessions and sign-in rate limiting use the same rule (`server/core/trusted-proxy.ts`). See `server/core/request-ip.ts` and [SECURITY.md](SECURITY.md).
 
 ## Bootstrap
 

@@ -2,3 +2,10 @@ allowBuilds:
   esbuild: true
   sharp: true
   unrs-resolver: true
+
+# Security overrides (docs/SECURITY.md). Keep this list minimal and remove an
+# entry once every dependent resolves a patched version on its own.
+overrides:
+  # GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g: build-time only (Babel targets,
+  # styled-jsx via next). A lockfile entry pinned 4.28.2; same major.
+  browserslist: ^4.29.6

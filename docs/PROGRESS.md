@@ -243,15 +243,94 @@ Migration 0002 applied to the development database (2026-12-14, approved):
 - No display timezone is configured; all times show in UTC.
 - The settings pages (profile, account, appearance, notifications, display) are still the starter's personal-preference forms. They are not connected to `settings.*`, and company settings do not exist yet.
 - `pnpm test` and `pnpm test:http` are not part of `.husky/pre-push` or CI. They need the local test database (and a build), so they are manual steps.
-- Production bootstrap procedure, dependency upgrades (required before deployment or magic links), 2FA, field-level protection in business modules, personal settings and minor helper duplication are separate tasks.
-- Better Auth's own rate limiter and session `ip_address` read client-supplied forwarding headers by default. This is authentication configuration and was not changed here. Configure it together with `TRUSTED_PROXY_HOPS` before deployment.
+- Production bootstrap procedure, 2FA, field-level protection in business modules, personal settings and minor helper duplication are separate tasks. Dependency upgrades: done in the security upgrade below.
+- ~~Better Auth's own rate limiter and session `ip_address` read client-supplied forwarding headers by default.~~ Resolved in the security upgrade below (`TRUSTED_PROXY_IPS`).
 - Unused dependencies still in `package.json` (kept for a separate dependency review; not removed in this security patch):
   - `@dnd-kit/core`, `@dnd-kit/modifiers`, `@dnd-kit/sortable`, `@dnd-kit/utilities`: only used by the removed kanban demo.
   - `@tanstack/react-table`: only used by the removed demo tables.
   - `zustand`: only used by removed demo stores.
-  - `nanoid`: only used by removed demo code.
+  - `nanoid`: only used by removed demo code (upgraded to 5.1.16 for its advisories, still unused).
+  - `embla-carousel-react`: unused since `components/ui/carousel.tsx` was removed in the security upgrade.
   - `thinking-orbs`: only used by the removed AI chat demo.
 
-  Starter helpers with no remaining importers: `lib/export-data.ts`, `lib/format-message-time.ts`, `hooks/search-params.ts`, `hooks/use-debounced-callback.ts` and `hooks/use-keyboard-shortcuts.ts`. `recharts` is still used by `components/ui/chart.tsx`. `react-dom` is used implicitly by Next.js.
+  Starter helpers with no remaining importers: `lib/export-data.ts`, `lib/format-message-time.ts`, `hooks/search-params.ts` and `hooks/use-keyboard-shortcuts.ts` (`hooks/use-debounced-callback.ts` was removed in the security upgrade). `recharts` is still used by `components/ui/chart.tsx`. `react-dom` is used implicitly by Next.js.
 
 - RBAC (phases 1–6) approved as final on 2026-12-14. Nothing committed or pushed yet. Employee Management not started.
+
+## Dependency security upgrade (branch `fix/security-dependencies`, 2026-12-15)
+
+Approved after a read-only review. Details, audit tables, proxy configuration and limitations: [SECURITY.md](SECURITY.md).
+
+Done:
+
+- **Dependencies:**
+  - next 16.2.2 → 16.4.6 and eslint-config-next 16.0.7 → 16.4.6;
+  - better-auth 1.5.6 → 1.7.30;
+  - drizzle-orm 0.44.7 → 0.45.4 and drizzle-kit 0.31.10 → 0.31.11;
+  - zod 4.3.6 → 4.6.7 and nanoid 5.1.7 → 5.1.16;
+  - tsx 4.21.0 → 4.23.16 (dev).
+  - Transitive packages refreshed within their ranges, plus one `browserslist` override.
+  - React and React DOM stay on 19.2.0. No beta versions and no force fixes.
+  - `pnpm audit`: 97 findings → 1 moderate. `pnpm audit --prod`: 74 → 1 moderate. The remaining one is GHSA-67mh-4wv8-2f99, esbuild via drizzle-kit, development only; accepted until drizzle-kit 1.0 is stable.
+- **Lint (react-hooks 7.1 `set-state-in-effect`):** 8 starter components fixed without disabling the rule. `components/ui/carousel.tsx` and `hooks/use-debounced-callback.ts` removed (no references).
+- **Trusted proxy:** `TRUSTED_PROXY_HOPS` replaced by `TRUSTED_PROXY_IPS`, a validated list of addresses and CIDR ranges.
+  - One rule (`server/core/trusted-proxy.ts`) feeds the audit log, Better Auth session IPs and rate limiting. `X-Forwarded-For` is walked from the right; forwarding headers are ignored when the setting is unset.
+  - The auth route passes the resolved IP in an internal header after deleting any client copy, and returns 403 `CLIENT_IP_UNAVAILABLE` behind a proxy when no IP resolves.
+  - A startup check (`instrumentation.ts` → `server/core/startup-check.ts`) refuses unsafe production configuration.
+- **Rate limiting:** Better Auth's limiter, stored in PostgreSQL, enabled in every environment. Sign-in is limited to 5 per 60 s per IP (`AUTH_SIGN_IN_MAX_ATTEMPTS`, `AUTH_SIGN_IN_WINDOW_SECONDS`).
+  - Additive migration `0003_auth_rate_limit.sql` (`rate_limit` table and index).
+  - Runtime grants added; `test/db.ts` truncates the table.
+- **Auth settings:** sign-up stays disabled; account linking disabled; Secure cookies whenever `BETTER_AUTH_URL` is https; `trustedProxyHeaders` off; social providers unchanged (disabled without credentials). Existing users, password hashes and sessions are compatible.
+- **Docker:**
+  - no secret build arguments; secrets only at runtime (`env_file`);
+  - `.dockerignore` excludes `.env*`, keys, dumps, backups, tests and docs, including nested test files;
+  - compose binds the port to 127.0.0.1 and runs read-only, `cap_drop: ALL`, `no-new-privileges`, on an internal network.
+  - `pnpm build` and the image build need no secrets (`db/index.ts` uses a placeholder pool during `next build`).
+- **Docs:** new `docs/SECURITY.md`; `DATABASE.md`, `PERMISSIONS.md` and `.env.example` updated.
+
+Verification (2026-12-15):
+
+- `pnpm test`: 290/290.
+  - 212 original tests unchanged.
+  - The 23 `request-ip` cases were rewritten for `TRUSTED_PROXY_IPS`, now 32.
+  - 46 new tests in `trusted-proxy` and `auth-config`.
+- `pnpm test:http`: 101/101, the original 87 unchanged plus 14 new in `auth-hardening`:
+  - spoofing and 403 cases;
+  - 401×5 then 429;
+  - per-IP buckets;
+  - persistence across a second server process;
+  - session IP and cookie flags;
+  - social sign-in and sign-up rejected.
+- `pnpm lint`, `pnpm typecheck`, `pnpm build` and `git diff --check` all clean.
+- Headless Chrome against the test server: 40/40 with no console errors.
+- Docker image (classic builder): no secrets, `.env` files or development tooling. It refuses unsafe configuration. Secure cookie, logout, rate limit and container-restart persistence all verified. The temporary image was removed afterwards.
+
+Migration 0003 applied to the development database (2026-12-15, approved):
+
+- **Target confirmed:** database `chronexa` on `127.0.0.1:5433` (the local container), not `chronexa_test`; `DATABASE_MIGRATION_URL` and `NODE_ENV` not set.
+- **Backup:** `pg_dump --format=custom` to `~/chronexa-backups/` (directory mode 700, file mode 600, outside the repository). It was restored into a temporary database; row counts matched the live database and the temporary database was dropped.
+- **Counts before and after, identical:** user 1, account 1, session 2, employee 1, role 8, role_permission 37, audit_log 9, module_setting 0.
+- **Applied:** `pnpm db:migrate` applied 0003, giving 4 migrations. A second run applied nothing. `pnpm db:generate` reports no drift. `rate_limit` exists with its unique key and index.
+- **`.env` compatibility:** no `TRUSTED_PROXY_HOPS` to remove; `TRUSTED_PROXY_IPS` correctly unset locally; `BETTER_AUTH_URL` is loopback http; the secret length meets the production minimum. Nothing in `.env` was changed.
+- **`pnpm dev`, checked with headless Chrome and HTTP:**
+  - the startup log reports local direct mode;
+  - Super Admin signs in through the form and reaches the dashboard;
+  - the roles list, a role's detail page, the new-role form (not submitted), employees and the audit log all load;
+  - logout ends the session;
+  - sign-up is rejected (400);
+  - 401×5 then 429, also for the correct password and with spoofed headers; the counter row is in `rate_limit`;
+  - sign-in works again after the window;
+  - no console errors.
+  - Both pre-existing sessions remain in the database. They were not opened from a browser, because the Chrome extension was not connected.
+
+Pending (not started; separate approval):
+
+- Install Docker Buildx and verify the exact committed `Dockerfile`. This time the image was built with the classic builder from a scratch copy without its BuildKit cache line.
+- Appearance settings form: with the theme on "system", saving fails with "Please select a theme" (pre-existing).
+- Production bootstrap procedure.
+- Two-factor authentication (also the basis for per-account lockout).
+- Unused dependency cleanup (list above, plus `embla-carousel-react`).
+- Field-level permissions in future business modules.
+- Upgrade drizzle-kit to 1.0 once stable to clear the last esbuild advisory.
+
+Nothing committed or pushed. Employee Management not started.

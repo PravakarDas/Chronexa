@@ -1,5 +1,8 @@
 import {
+  bigint,
   boolean,
+  index,
+  integer,
   pgTable,
   text,
   timestamp,
@@ -56,3 +59,21 @@ export const verification = pgTable("verification", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+// Better Auth rate-limit counters (rateLimit.storage = "database", see
+// lib/auth-rate-limit.ts and docs/SECURITY.md). One row per client IP and
+// auth endpoint: key = "<ip>|<path>". Better Auth updates rows atomically and
+// deletes rows older than the longest configured window when a window resets.
+// No personal data beyond the IP; never audited.
+export const rateLimit = pgTable(
+  "rate_limit",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // text: the path part comes from the request URL.
+    key: text("key").notNull().unique(),
+    count: integer("count").notNull(),
+    // Unix time in milliseconds of the last allowed request.
+    lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+  },
+  (t) => [index("rate_limit_last_request_idx").on(t.lastRequest)],
+);

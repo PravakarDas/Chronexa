@@ -9,6 +9,14 @@ const schema = { ...authSchema, ...accessSchema, ...auditSchema };
 function createPool(): Pool {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
+    // `next build` imports route modules to collect page data but never
+    // queries the database, and images are built without secrets
+    // (docs/SECURITY.md). pg connects lazily, so an unconfigured pool is
+    // harmless there; any query would still fail loudly. At runtime a missing
+    // DATABASE_URL is always an error.
+    if (process.env.NEXT_PHASE === "phase-production-build") {
+      return new Pool({ max: 1 });
+    }
     throw new Error("DATABASE_URL is not set.");
   }
   return new Pool({ connectionString, max: 10 });
