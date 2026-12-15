@@ -158,6 +158,20 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
         "insert into module_setting (module_key, enabled) values ('probe', true) on conflict (module_key) do update set enabled = true",
       ),
       advisoryLock: await codeOf(client, "select pg_advisory_xact_lock(1)"),
+      // Better Auth rate limiting (migration 0003).
+      insertRateLimit: await codeOf(
+        client,
+        "insert into rate_limit (key, count, last_request) values ('203.0.113.7|/sign-in/email', 1, 1)",
+      ),
+      updateRateLimit: await codeOf(
+        client,
+        "update rate_limit set count = count + 1, last_request = 2 where key = '203.0.113.7|/sign-in/email' and count < 5",
+      ),
+      selectRateLimit: await codeOf(client, "select count(*) from rate_limit"),
+      pruneRateLimit: await codeOf(
+        client,
+        "delete from rate_limit where last_request < 10",
+      ),
     };
     expect(allowed).toEqual(
       Object.fromEntries(Object.keys(allowed).map((k) => [k, "OK"])),
@@ -184,6 +198,11 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
         "set session_replication_role = replica",
       ),
       createTable: await codeOf(client, "create table public.probe (id int)"),
+      truncateRateLimit: await codeOf(client, "truncate rate_limit"),
+      alterRateLimit: await codeOf(
+        client,
+        "alter table rate_limit add column probe int",
+      ),
       readMigrations: await codeOf(
         client,
         "select * from drizzle.__drizzle_migrations",

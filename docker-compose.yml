@@ -1,24 +1,39 @@
+# Chronexa application container. See docs/SECURITY.md before deploying.
+#
+# Secrets: none at build time. DATABASE_URL, BETTER_AUTH_SECRET and any OAuth
+# keys are read from the runtime env_file (or the platform's secret store);
+# they are never build arguments and never stored in the image.
+#
+# Network: the app must only be reachable through the trusted reverse proxy.
+# The port is published on the host's loopback interface only, so a reverse
+# proxy on the same host (nginx, Caddy) can reach it while other machines
+# cannot. Set TRUSTED_PROXY_IPS to the proxy's address and make the proxy
+# replace X-Forwarded-For with the connecting client address. When the proxy
+# runs as a container instead, remove `ports`, attach the proxy to the
+# `chronexa-internal` network and point it at http://app:3000.
 services:
   app:
     build:
       context: .
       dockerfile: Dockerfile
-      args:
-        - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET}
-        - BETTER_AUTH_URL=${BETTER_AUTH_URL}
-        - DATABASE_URL=${DATABASE_URL}
-        - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID}
-        - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET}
-        - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
-        - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
-    ports:
-      - "3000:3000"
     env_file:
       - .env
+    environment:
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:3000:3000"
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     networks:
-      - app-network
+      - chronexa-internal
 
 networks:
-  app-network:
+  chronexa-internal:
     driver: bridge

@@ -18,11 +18,17 @@ export function ColorPicker({
   value,
   onChange,
 }: ColorPickerProps) {
+  // The parent applies edits directly to the document and does not echo them
+  // back through `value`, so the typed text lives here. When the parent's
+  // value changes (another theme was chosen), the local text follows it. This
+  // adjusts state during render, as React recommends, instead of in an effect:
+  // https://react.dev/learn/you-might-not-need-an-effect#adjusting-some-state-when-a-prop-changes
   const [localValue, setLocalValue] = React.useState(value);
-
-  React.useEffect(() => {
+  const [prevValue, setPrevValue] = React.useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
     setLocalValue(value);
-  }, [value]);
+  }
 
   const handleColorChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newColor = e.target.value;

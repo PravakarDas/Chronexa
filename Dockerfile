@@ -23,14 +23,11 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HUSKY=0
 
-ARG BETTER_AUTH_SECRET
-ARG BETTER_AUTH_URL
-ARG DATABASE_URL
-ARG GITHUB_CLIENT_ID
-ARG GITHUB_CLIENT_SECRET
-ARG GOOGLE_CLIENT_ID
-ARG GOOGLE_CLIENT_SECRET
-
+# No secrets at build time: database credentials, auth secrets and OAuth keys
+# are never build arguments and are never written into an image layer. They
+# are supplied to the running container only (docker-compose.yml env_file or
+# the platform's secret store). .dockerignore keeps .env files out of the
+# build context. See docs/SECURITY.md.
 RUN pnpm run build
 
 # Stage 3: Production runner

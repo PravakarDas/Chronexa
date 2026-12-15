@@ -1,0 +1,210 @@
+# Security
+
+Dependency status, trusted reverse proxy configuration, authentication rate limiting, database accounts, container secrets, verification results and accepted limitations. Last reviewed 2026-12-15 (dependency security upgrade). Update this file whenever a dependency, proxy, cookie or rate-limit setting changes.
+
+## Dependency status
+
+Audited with `pnpm audit` against the GitHub Advisory Database on 2026-12-15.
+
+|                     | Before                                       | After          |
+| ------------------- | -------------------------------------------- | -------------- |
+| `pnpm audit`        | 97 (8 critical, 54 high, 29 moderate, 6 low) | 1 (1 moderate) |
+| `pnpm audit --prod` | 74 (7 critical, 39 high, 22 moderate, 6 low) | 1 (1 moderate) |
+
+Direct upgrades (exact pins stay exact):
+
+| Package              | Before  | After   | Why                                                                                                                                                                                                                     |
+| -------------------- | ------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `next`               | 16.2.2  | 16.4.6  | 42 advisories, including image-optimizer RCE/SSRF (`/_next/image` is public), Server Action DoS and proxy bypasses. 16.4.5 is the first version that fixes all of them.                                                 |
+| `eslint-config-next` | 16.0.7  | 16.4.6  | Matches Next.js; brings eslint-plugin-react-hooks 7.1 (see below)                                                                                                                                                       |
+| `better-auth`        | 1.5.6   | 1.7.30  | 15 advisories. GHSA-965c-763c-88jm (OAuth state accepted as a magic-link token) and GHSA-r4xp-prcw-77qf are fixed only in 1.7.7+, which is required before magic links. No auth table changes between 1.5.6 and 1.7.30. |
+| `drizzle-orm`        | 0.44.7  | 0.45.4  | GHSA-gpj5-g38j-94v9 (identifier escaping); required by Better Auth 1.7 (`^0.45.2`)                                                                                                                                      |
+| `drizzle-kit`        | 0.31.10 | 0.31.11 | Patch release                                                                                                                                                                                                           |
+| `zod`                | 4.3.6   | 4.6.7   | GHSA-mrhx-c7xc-m3w5 (memory exhaustion on large arrays, even with `.max()`)                                                                                                                                             |
+| `nanoid`             | 5.1.7   | 5.1.16  | GHSA-xwg4-73v4-xw9w, GHSA-28wg-ghj8-5hjv                                                                                                                                                                                |
+| `tsx` (dev)          | 4.21.0  | 4.23.16 | Moves esbuild to 0.28.x (GHSA-g7r4-m6w7-qqqr)                                                                                                                                                                           |
+
+React and React DOM stay on 19.2.0 (matching; not affected). Transitive packages (postcss, sharp 0.35.6, kysely 0.29.9, brace-expansion, minimatch, js-yaml, cross-spawn, Babel, typescript-eslint and others) were refreshed within their existing ranges with `pnpm update --depth Infinity <names>`. No `audit --fix` and no force options were used.
+
+One override, in `pnpm-workspace.yaml`:
+
+| Override                | Reason                                                                                                                                                   | Remove when                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `browserslist: ^4.29.6` | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g. A dependent pinned 4.28.2 in the lockfile. Build-time only (Babel targets via styled-jsx). Same major version. | `pnpm why browserslist` shows only patched versions without the override |
+
+### Remaining advisory (accepted temporarily)
+
+| Field                  | Value                                                                                                                                                                                                                                                                                                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Advisory               | GHSA-67mh-4wv8-2f99: esbuild's development server accepts requests from any website and returns the response                                                                                                                                                                                                                                                                               |
+| Severity               | Moderate                                                                                                                                                                                                                                                                                                                                                                                   |
+| Installed              | esbuild 0.18.20                                                                                                                                                                                                                                                                                                                                                                            |
+| Path                   | `drizzle-kit > @esbuild-kit/esm-loader > @esbuild-kit/core-utils > esbuild` (also listed under `better-auth` because Better Auth declares drizzle-kit as a peer)                                                                                                                                                                                                                           |
+| Reachable in Chronexa? | No. drizzle-kit uses this esbuild only to load `drizzle.config.ts` when a developer runs `db:generate`, `db:migrate`, `db:push` or `db:studio`. It never starts esbuild's `serve` mode, the vulnerable component. It is not in the production image: the Next.js standalone output contains no esbuild, drizzle-kit, tsx, vite, vitest, eslint or typescript (checked in the built image). |
+| Why accepted           | No stable drizzle-kit 0.31.x release drops `@esbuild-kit`. The fix is in the drizzle-kit 1.0 beta line, and the upgrade policy excludes beta versions. An override would force an esbuild major the loader was not built for.                                                                                                                                                              |
+| Future resolution      | Upgrade to drizzle-kit 1.0 once stable, then confirm `pnpm audit` is clean. Review at every dependency update.                                                                                                                                                                                                                                                                             |
+
+### Lint rule introduced by the upgrade
+
+eslint-plugin-react-hooks 7.1 reports `react-hooks/set-state-in-effect` as an error. Eight starter UI spots were fixed without disabling the rule: `useSyncExternalStore` for browser-only state (mounted flag, viewport, season, stored font), state adjustment during render in the colour picker, and a `useId`-derived skeleton width. Two unused files (`components/ui/carousel.tsx`, `hooks/use-debounced-callback.ts`) were removed.
+
+## Trusted reverse proxy and client IPs
+
+Next.js does not expose the TCP peer address to route handlers, Server Components or Server Actions, so the client IP can only come from a header. Headers are written by whoever sends the request, so they are trusted only under one rule set, implemented once in [`server/core/trusted-proxy.ts`](../server/core/trusted-proxy.ts) and used by:
+
+- **Audit log**: `server/core/request-ip.ts` → `current-actor.ts`.
+- **Better Auth sessions and rate limiting**: `app/api/auth/[...all]/route.ts` resolves the IP and passes it in the internal header `x-chronexa-client-ip`. Better Auth reads only that header (`advanced.ipAddress.ipAddressHeaders`). Any client-supplied copy is deleted first.
+
+### Rules
+
+| Situation                                                      | Client IP                                                                                                                                                                                                           |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TRUSTED_PROXY_IPS` unset (local development)                  | Unknown. No forwarding header is read (`X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`, the internal header).                                                                                                    |
+| `TRUSTED_PROXY_IPS` set                                        | `X-Forwarded-For` is walked from the right. Entries inside a trusted range are skipped, and the first other address is the client. Entries a client put further left are ignored.                                   |
+| Malformed entry, more than 20 entries, or only trusted entries | Unknown (fail closed)                                                                                                                                                                                               |
+| Behind a proxy and unknown on an `/api/auth` request           | The request is refused with `403 CLIENT_IP_UNAVAILABLE`. It does not fall into one shared rate-limit bucket, so one sender cannot lock everyone out. Real traffic through the proxy always carries a resolvable IP. |
+
+`TRUSTED_PROXY_IPS` is a comma-separated list of IP addresses or CIDR ranges, at most 20. Every entry is validated, and an invalid value stops the server instead of being ignored. Ranges broader than /8 (IPv4) or /32 (IPv6) are refused, because they would also cover client addresses. `TRUSTED_PROXY_HOPS` is no longer used.
+
+### Startup checks
+
+`instrumentation.ts` runs [`server/core/startup-check.ts`](../server/core/startup-check.ts) when the server starts. The server exits with a clear message instead of starting when:
+
+- `TRUSTED_PROXY_IPS` is invalid (any environment);
+- in production, `BETTER_AUTH_URL` is missing, or is plain `http` on a non-loopback host;
+- in production on a non-loopback URL, `TRUSTED_PROXY_IPS` is not set;
+- in production, `DATABASE_URL` is missing or `BETTER_AUTH_SECRET` is missing or shorter than 32 characters;
+- `AUTH_SIGN_IN_MAX_ATTEMPTS` or `AUTH_SIGN_IN_WINDOW_SECONDS` is invalid.
+
+A loopback `BETTER_AUTH_URL` (`localhost`, `127.0.0.1`, `[::1]`) keeps `pnpm dev`, local production builds and the isolated HTTP tests working without a proxy.
+
+### Reverse proxy requirements
+
+1. **The proxy must replace `X-Forwarded-For` with the connecting address**, never pass a client's value through. It must also remove `X-Chronexa-Client-IP`.
+2. **The app must be reachable only from the proxy.** If clients can reach the app port directly, they can write `X-Forwarded-For` themselves. `docker-compose.yml` publishes the port on `127.0.0.1` only; with a containerised proxy, remove `ports` and use the internal network.
+3. Set `TRUSTED_PROXY_IPS` to the proxy's address, for example `127.0.0.1` for a proxy on the same host or the proxy container's address.
+4. Serve only https and set `BETTER_AUTH_URL` to the public https URL.
+
+nginx:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;   # replace, never append
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Real-IP "";                   # empty value removes the header
+    proxy_set_header X-Chronexa-Client-IP "";
+}
+```
+
+Caddy (sets `X-Forwarded-For` from the connection and ignores incoming values unless `trusted_proxies` is configured):
+
+```caddy
+chronexa.example.com {
+    reverse_proxy 127.0.0.1:3000 {
+        header_up -X-Chronexa-Client-IP
+        header_up -X-Real-IP
+    }
+}
+```
+
+If a CDN or load balancer sits in front of that proxy, list its ranges in `TRUSTED_PROXY_IPS` too, and configure the inner proxy to keep the chain instead of replacing it.
+
+## Authentication rate limiting
+
+Better Auth's built-in limiter, stored in PostgreSQL (`rateLimit.storage = "database"`, table `rate_limit`, migration 0003). Enabled in every environment. Policy in [`lib/auth-rate-limit.ts`](../lib/auth-rate-limit.ts):
+
+| Endpoint                                                              | Limit per client IP              | Configurable                                                                 |
+| --------------------------------------------------------------------- | -------------------------------- | ---------------------------------------------------------------------------- |
+| `POST /api/auth/sign-in/email`                                        | 5 requests per 60 s              | `AUTH_SIGN_IN_MAX_ATTEMPTS` (1–100), `AUTH_SIGN_IN_WINDOW_SECONDS` (10–3600) |
+| Other `/sign-in/*`, `/sign-up/*`, `/change-password`, `/change-email` | 3 per 10 s (Better Auth default) | No                                                                           |
+| Password reset and verification e-mail endpoints                      | 3 per 60 s (Better Auth default) | No                                                                           |
+| Every other auth endpoint                                             | 100 per 60 s                     | No                                                                           |
+
+Behaviour:
+
+- Counted per client IP and endpoint (row key `<ip>|<path>`). A limited request gets `429` with `X-Retry-After`, even with the correct password.
+- The window restarts once `window` seconds have passed since the last allowed request; rejected requests do not extend it.
+- Counters are in PostgreSQL, so they survive restarts and are shared by every app instance (tested with a second server process and a container restart).
+
+Storage cleanup and retention:
+
+- Rows hold only the IP, endpoint path, a counter and a timestamp. No user or e-mail is stored, and changes are not audited.
+- Whenever a window restarts, Better Auth deletes every row whose last request is older than the longest configured window (60 s by default). The `rate_limit_last_request_idx` index supports this. In normal use the table therefore holds only the last minute of activity.
+- There is no scheduled job. After a quiet period a few stale rows may remain until the next sign-in activity. They can be removed safely at any time:
+  `DELETE FROM rate_limit WHERE last_request < (extract(epoch FROM now()) * 1000)::bigint - 3600000;`
+- The runtime role has `SELECT, INSERT, UPDATE, DELETE` on `rate_limit` and no `TRUNCATE` or `ALTER` (`db/provisioning/runtime-privileges.sql`, tested).
+
+## Sessions and cookies
+
+- Session IPs (`session.ip_address`) follow the trusted-proxy rules. Unknown IPs are stored as null in production. In development Better Auth stores the placeholder `127.0.0.1`.
+- `advanced.useSecureCookies` is on whenever `BETTER_AUTH_URL` is https. Cookies are then `Secure` and named `__Secure-better-auth.session_token`. Production refuses plain http outside loopback, so every real deployment gets Secure cookies. Tested in `test/auth-config.test.ts` and against the production container.
+- Cookies are always `HttpOnly` and `SameSite=Lax`.
+- Changing from http to https changes the cookie name, so sessions created over http end. That has no effect today: there is no http deployment.
+- The Better Auth 1.5 → 1.7 upgrade keeps the cookie name, the HMAC signature format and the `session` table, so existing local sessions stay valid.
+- Public registration is disabled (`disableSignUp`). Account linking is disabled (`account.accountLinking.enabled: false`). Social providers are enabled only when both client ID and secret are configured, and they cannot create users. `trustedProxyHeaders` is off: the origin is never taken from `X-Forwarded-Host`.
+
+## Secret-free build
+
+`pnpm build` and the Docker build need no secret:
+
+- `db/index.ts` creates the pool lazily. During `next build` (`NEXT_PHASE=phase-production-build`) a missing `DATABASE_URL` yields an unconnected placeholder pool instead of an error. No query runs at build time. At runtime a missing `DATABASE_URL` still throws, and the startup check refuses to start in production without it.
+- Better Auth logs a "default secret" warning during the build when `BETTER_AUTH_SECRET` is blank. It does not fail the build, and the value is never used: the startup check refuses to start in production without a secret of at least 32 characters.
+- The startup check lives in `server/core/startup-check.ts` and is loaded only in the Node.js runtime (`instrumentation.ts` checks `NEXT_RUNTIME`), so the Edge bundle does not reference `process.exit`.
+- Verified: `pnpm build` succeeds with `DATABASE_URL`, `BETTER_AUTH_SECRET` and the other secrets blank.
+
+## Container secrets
+
+- No build arguments carry secrets. The image is built without any secret (`next build` needs none), and nothing from `.env` is copied: `.dockerignore` excludes `.env*`, keys, certificates, database dumps and backups, tests and docs.
+- Secrets reach the container only at runtime (`env_file` in `docker-compose.yml`, or the platform's secret store).
+- The image runs as a non-root user; compose adds `read_only`, `cap_drop: [ALL]` and `no-new-privileges`.
+- Verified on the built image: no secret values, no `.env` files and no secret-bearing build arguments in its history; no development tooling in the runtime image.
+
+## Production database accounts
+
+Unchanged by this upgrade, and still required (details in [DATABASE.md](DATABASE.md)):
+
+- `chronexa_owner` owns the schema and runs migrations through `DATABASE_MIGRATION_URL`. It is used only by the deploy step and is never given to the running application.
+- `chronexa_app` is the runtime role in `DATABASE_URL`. It holds exactly the grants in `db/provisioning/runtime-privileges.sql`. Neither role is a superuser.
+- Migration 0003 adds `rate_limit`. The runtime role gets `SELECT, INSERT, UPDATE, DELETE` on it, and nothing else. Re-run `runtime-privileges.sql` as the owner after `pnpm db:migrate` on every deployment, or the application cannot write rate-limit counters and every sign-in fails.
+- The test `production runtime role` (`server/modules/access/tests/db-hardening.test.ts`) applies the file to a temporary role and confirms the `rate_limit` grants and the absence of `TRUNCATE` and `ALTER`.
+
+## Migration 0003
+
+`db/migrations/0003_auth_rate_limit.sql` is additive: it creates the `rate_limit` table (`id` uuid primary key, `key` text unique, `count` integer, `last_request` bigint in epoch milliseconds) and the index `rate_limit_last_request_idx`. It changes no existing table, row or migration; 0000–0002 are untouched. `pnpm db:generate` reports no schema drift.
+
+Better Auth 1.5 → 1.7 needs no other schema change: the `user`, `session`, `account` and `verification` fields are identical.
+
+Applied:
+
+| Database                       | Date       | Result                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chronexa_test`                | 2026-12-15 | Applied on every test run (the test database is recreated).                                                                                                                                                                                                                                                                            |
+| Local development (`chronexa`) | 2026-12-15 | Applied with `pnpm db:migrate` after a verified backup (`~/chronexa-backups/`, mode 0600, outside the repository, test-restored into a temporary database with matching row counts). A second `pnpm db:migrate` applied nothing. Users, accounts, sessions, employees, roles, role permissions and audit entries kept the same counts. |
+| Production                     | —          | Not deployed. Apply as the owner, then re-run `runtime-privileges.sql`.                                                                                                                                                                                                                                                                |
+
+## Verification results (2026-12-15)
+
+| Check                                                                  | Result                                                                                                                                                                                                                                                                                                                           |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm lint`, `pnpm typecheck`, `pnpm build`, `git diff --check`        | Pass                                                                                                                                                                                                                                                                                                                             |
+| `pnpm test` (unit and integration, `chronexa_test`)                    | 290 / 290. The original suite was 235: 212 unchanged; the 23 `request-ip` cases were rewritten for `TRUSTED_PROXY_IPS` (now 32); 46 new (`trusted-proxy`, `auth-config`)                                                                                                                                                         |
+| `pnpm test:http` (production build on a local port, `chronexa_test`)   | 101 / 101: the original 87 unchanged plus 14 new in `test/http/auth-hardening.test.ts`                                                                                                                                                                                                                                           |
+| `pnpm audit` / `pnpm audit --prod`                                     | 1 moderate each (the esbuild advisory above)                                                                                                                                                                                                                                                                                     |
+| Headless Chrome against the test server                                | 40 / 40: sign-in and logout, header, sidebar collapse and expand, mobile sidebar, font and colour settings, navigation; no console errors or hydration warnings                                                                                                                                                                  |
+| Docker image (classic builder, see limitations)                        | No secrets, `.env` files or secret build arguments; no development tooling; refuses unsafe configuration; Secure cookies, 403 without a proxy header, rate limit survives a container restart, sign-up rejected                                                                                                                  |
+| Local development (`pnpm dev`, dev database, headless Chrome and HTTP) | Super Admin sign-in through the form, dashboard, roles list, role detail, new-role form (not submitted), employees, audit log, logout; sign-up rejected (400); 401 × 5 then 429, also for the correct password and with spoofed headers; counter stored in `rate_limit`; sign-in works again after the window; no console errors |
+
+What the tests cover for authentication: rate limiting persists across a new auth instance, a second server process and a container restart; spoofed `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP` and internal headers do not change the bucket; a request without a resolvable IP behind a proxy gets 403; session IPs come from the trusted chain; Super Admin protection, RBAC and the audit log behave as before (all original tests unchanged).
+
+## Accepted limitations
+
+- **Per-IP limits only.** All employees behind one office NAT share an IP. Five failed sign-ins in a minute from that IP block sign-in from it for up to 60 s. There is no per-account lockout yet; plan it with 2FA.
+- **Unknown auth paths create counter rows** (`<ip>|<path>`). Pruning bounds this to about one minute of traffic. Configure request limits at the reverse proxy as well.
+- **The client IP depends on proxy configuration.** A proxy that appends instead of replacing, or an app port reachable directly, lets clients choose their IP. See the requirements above.
+- **Local direct mode** puts all local requests in one rate-limit bucket. That is expected on a single developer machine.
+- **Docker Buildx was not available.** This host has no buildx plugin, so the image was built with the classic builder from a scratch copy of the `Dockerfile` with its single BuildKit cache line (`RUN --mount=type=cache…`) removed. Everything else was identical. The committed `Dockerfile` keeps the cache mount and has not itself been built here. Pending: install Buildx and verify the exact committed `Dockerfile`.
+- **Existing pre-upgrade browser sessions were not exercised directly** (the browser extension was not connected). The cookie name, signature format and `session` table are unchanged, both existing development sessions are still in the database, and fresh sessions were verified end to end. Open the app in a browser that was already signed in to confirm.
+- **Pre-existing UI bug (not security):** with the theme on "system", the Appearance settings form fails validation ("Please select a theme"). Recorded as pending.
+- `next start` warns that it is not the intended runner for `output: "standalone"`. The image uses `node server.js`, and the tests use `next start` against the same build.

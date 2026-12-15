@@ -20,6 +20,9 @@ REVOKE ALL ON SCHEMA drizzle FROM chronexa_app;
 
 -- Better Auth: sign-in creates and deletes sessions and verification rows.
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "user", "account", "session", "verification" TO chronexa_app;
+-- Better Auth rate-limit counters (0003): rows are created, incremented and
+-- pruned by the application. Holds only "<ip>|<path>" keys and counters.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "rate_limit" TO chronexa_app;
 
 -- Roles are archived, never deleted.
 GRANT SELECT, INSERT, UPDATE ON TABLE "role" TO chronexa_app;

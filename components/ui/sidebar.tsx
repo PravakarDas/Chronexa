@@ -607,10 +607,17 @@ function SidebarMenuSkeleton({
 }: React.ComponentProps<"div"> & {
   showIcon?: boolean;
 }) {
-  const [width, setWidth] = React.useState("70%");
-  React.useEffect(() => {
-    setWidth(`${Math.floor(Math.random() * 40) + 50}%`);
-  }, []);
+  // A width between 50% and 90% that varies per skeleton but is derived from
+  // useId, so the server and the client render the same value (no hydration
+  // mismatch and no second render).
+  const id = React.useId();
+  const width = React.useMemo(() => {
+    let hash = 0;
+    for (let i = 0; i < id.length; i += 1) {
+      hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+    }
+    return `${(hash % 40) + 50}%`;
+  }, [id]);
 
   return (
     <div

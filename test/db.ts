@@ -18,7 +18,8 @@ export async function resetDatabase(): Promise<void> {
     await client.query("SET LOCAL session_replication_role = replica");
     await client.query(`
       TRUNCATE TABLE "audit_log", "employee", "role_permission", "role",
-        "module_setting", "session", "account", "verification", "user"
+        "module_setting", "session", "account", "verification", "user",
+        "rate_limit"
       RESTART IDENTITY CASCADE`);
     await client.query("COMMIT");
   } catch (error) {

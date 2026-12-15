@@ -52,3 +52,38 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+
+# Secrets and data that must never reach a build context or image
+# (docs/SECURITY.md). .env* is excluded above; these cover the rest.
+*.key
+*.crt
+*.p12
+*.pfx
+id_rsa*
+*.sql.gz
+*.sql.bz2
+*.dump
+*.backup
+*.bak
+backups/
+backup/
+dumps/
+pgdata/
+chronexa_pgdata/
+compose.dev.yml
+compose.*.yml
+
+# Local tooling, tests and docs (not needed to build the image).
+# Patterns without **/ match only at the context root.
+**/*.test.*
+**/*.spec.*
+**/tests/
+.claude/
+.idea/
+test/
+docs/
+coverage/
+playwright-report/
+test-results/
+vitest.config.mts
+vitest.http.config.mts
