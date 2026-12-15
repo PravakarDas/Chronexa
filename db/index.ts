@@ -2,9 +2,15 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as auditSchema from "../server/core/audit/schema";
 import * as accessSchema from "../server/modules/access/schema";
+import * as employeesSchema from "../server/modules/employees/schema";
 import * as authSchema from "./schema";
 
-const schema = { ...authSchema, ...accessSchema, ...auditSchema };
+const schema = {
+  ...authSchema,
+  ...accessSchema,
+  ...employeesSchema,
+  ...auditSchema,
+};
 
 function createPool(): Pool {
   const connectionString = process.env.DATABASE_URL;

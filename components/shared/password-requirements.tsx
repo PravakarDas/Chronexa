@@ -7,6 +7,8 @@ import { useMemo } from "react";
 interface PasswordRequirementsProps {
   password: string;
   className?: string;
+  /** Minimum length to display and check (default 8). */
+  minLength?: number;
 }
 
 interface Requirement {
@@ -18,13 +20,14 @@ interface Requirement {
 export function PasswordRequirements({
   password,
   className,
+  minLength = 8,
 }: PasswordRequirementsProps) {
   const requirements: Requirement[] = useMemo(
     () => [
       {
         key: "minLength",
-        label: "At least 8 characters",
-        met: password.length >= 8,
+        label: `At least ${minLength} characters`,
+        met: password.length >= minLength,
       },
       {
         key: "lowercase",
@@ -47,7 +50,7 @@ export function PasswordRequirements({
         met: /[!@#$%^&*]/.test(password),
       },
     ],
-    [password],
+    [password, minLength],
   );
 
   if (!password) return null;

@@ -6,6 +6,7 @@ export default defineConfig({
   schema: [
     "./db/schema.ts",
     "./server/modules/access/schema.ts",
+    "./server/modules/employees/schema.ts",
     "./server/core/audit/schema.ts",
   ],
   dialect: "postgresql",

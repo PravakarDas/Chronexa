@@ -95,6 +95,7 @@ export const listRolesSchema = z.object({
 export const listEmployeesSchema = z.object({
   search: z.string().trim().max(100).optional(),
   roleId: roleIdSchema.optional(),
+  status: z.enum(["active", "inactive", "invited", "expired"]).optional(),
   page: z.number().int().min(1).max(10_000).default(1),
 });
 

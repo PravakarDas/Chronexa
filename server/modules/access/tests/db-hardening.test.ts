@@ -125,6 +125,10 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
       "insert into role (key, name) values ('runtime_probe', 'Runtime probe') returning id",
     );
     const roleId = role.rows[0].id;
+    const emp = await client.query<{ user_id: string }>(
+      "select user_id from employee where is_protected",
+    );
+    const empId = emp.rows[0].user_id;
     await client.query(`SET LOCAL ROLE ${runtime}`);
 
     const allowed = {
@@ -172,6 +176,19 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
         client,
         "delete from rate_limit where last_request < 10",
       ),
+      // Staff invitations (migration 0004).
+      insertInvitation: await codeOf(
+        client,
+        `insert into employee_invitation (employee_user_id, email, token_hash, expires_at) values ('${empId}', 'probe@example.test', '${"a".repeat(64)}', now() + interval '1 hour')`,
+      ),
+      consumeInvitation: await codeOf(
+        client,
+        `update employee_invitation set consumed_at = now() where token_hash = '${"a".repeat(64)}' and consumed_at is null`,
+      ),
+      selectInvitation: await codeOf(
+        client,
+        "select count(*) from employee_invitation",
+      ),
     };
     expect(allowed).toEqual(
       Object.fromEntries(Object.keys(allowed).map((k) => [k, "OK"])),
@@ -203,6 +220,8 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
         client,
         "alter table rate_limit add column probe int",
       ),
+      deleteInvitation: await codeOf(client, "delete from employee_invitation"),
+      truncateInvitation: await codeOf(client, "truncate employee_invitation"),
       readMigrations: await codeOf(
         client,
         "select * from drizzle.__drizzle_migrations",
@@ -294,5 +313,122 @@ describe("assignment racing a role change, at the database level (two connection
         where not r.is_active or r.archived_at is not null`,
     );
     expect(rows).toEqual([]);
+  });
+});
+
+describe("employee_invitation guard (migration 0004)", () => {
+  async function seedInvitation(client: PoolClient, consumed: boolean) {
+    const { rows } = await client.query<{ user_id: string }>(
+      "select user_id from employee where is_protected",
+    );
+    const hash = randomUUID().replace(/-/g, "").padEnd(64, "0");
+    await client.query(
+      `insert into employee_invitation (employee_user_id, email, token_hash, expires_at, consumed_at)
+       values ($1, 'guard@example.test', $2, now() + interval '1 hour', $3)`,
+      [rows[0].user_id, hash, consumed ? new Date() : null],
+    );
+    return hash;
+  }
+
+  it("rejects re-keying, re-targeting, extending, reopening and deleting", async () => {
+    const { client } = await connection();
+    await client.query("BEGIN");
+    const open = await seedInvitation(client, false);
+    const where = `where token_hash = '${open}'`;
+    const results = {
+      rekey: await codeOf(
+        client,
+        `update employee_invitation set token_hash = '${"b".repeat(64)}' ${where}`,
+      ),
+      retarget: await codeOf(
+        client,
+        `update employee_invitation set email = 'other@example.test' ${where}`,
+      ),
+      extend: await codeOf(
+        client,
+        `update employee_invitation set expires_at = expires_at + interval '1 day' ${where}`,
+      ),
+      delete: await codeOf(client, `delete from employee_invitation ${where}`),
+      truncate: await codeOf(client, "truncate employee_invitation"),
+    };
+    expect(results).toEqual({
+      rekey: "42501",
+      retarget: "42501",
+      extend: "42501",
+      delete: "42501",
+      truncate: "42501",
+    });
+    // Closing and delivery bookkeeping are allowed.
+    expect(
+      await codeOf(
+        client,
+        `update employee_invitation set last_sent_at = now(), last_send_failed = false ${where}`,
+      ),
+    ).toBe("OK");
+    expect(
+      await codeOf(
+        client,
+        `update employee_invitation set consumed_at = now() ${where}`,
+      ),
+    ).toBe("OK");
+    // Once closed, it stays closed.
+    expect(
+      await codeOf(
+        client,
+        `update employee_invitation set consumed_at = null ${where}`,
+      ),
+    ).toBe("42501");
+    expect(
+      await codeOf(
+        client,
+        `update employee_invitation set revoked_at = now() ${where}`,
+      ),
+    ).toBe("23514"); // employee_invitation_closed_once_ck
+    await client.query("ROLLBACK");
+  });
+
+  it("allows only one open invitation per employee", async () => {
+    const { client } = await connection();
+    await client.query("BEGIN");
+    await seedInvitation(client, false);
+    await client.query("SAVEPOINT s");
+    let code = "OK";
+    try {
+      await seedInvitation(client, false);
+    } catch (e) {
+      code = (e as { code?: string }).code ?? "UNKNOWN";
+      await client.query("ROLLBACK TO SAVEPOINT s");
+    }
+    expect(code).toBe("23505");
+    // A closed one does not count.
+    await seedInvitation(client, true);
+    await client.query("ROLLBACK");
+  });
+});
+
+describe("employee status rules (migration 0004)", () => {
+  it("an inactive employee must have a deactivation time and only an inactive one", async () => {
+    const u = await createEmployee("developer");
+    const r1 = await errorOf(
+      pool.query("update employee set status = 'inactive' where user_id = $1", [
+        u.id,
+      ]),
+    );
+    expect(r1?.code).toBe("23514");
+    const r2 = await errorOf(
+      pool.query(
+        "update employee set deactivated_at = now() where user_id = $1",
+        [u.id],
+      ),
+    );
+    expect(r2?.code).toBe("23514");
+    expect(
+      await errorOf(
+        pool.query(
+          "update employee set status = 'inactive', deactivated_at = now() where user_id = $1",
+          [u.id],
+        ),
+      ),
+    ).toBeNull();
   });
 });

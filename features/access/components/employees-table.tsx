@@ -31,6 +31,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  EmployeeStatusBadge,
+  STATUS_FILTERS,
+} from "@/features/employees/components/employee-status-badge";
 import { assignRoleAction } from "@/server/modules/access/actions";
 import type { EmployeeRow } from "@/server/modules/access/assignment-service";
 import { useServerAction } from "../lib/use-server-action";
@@ -52,7 +56,11 @@ interface Props {
   /** Show search and pagination (false inside the role Members tab). */
   navigable?: boolean;
   currentUserId: string;
+  /** Roles offered in the role filter (directory page only). */
+  roleFilterOptions?: { id: string; name: string }[];
 }
+
+const ALL = "__all";
 
 export function EmployeesTable({
   rows,
@@ -63,6 +71,7 @@ export function EmployeesTable({
   changeable,
   navigable = true,
   currentUserId,
+  roleFilterOptions = [],
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
@@ -72,11 +81,13 @@ export function EmployeesTable({
   const changeableSet = new Set(changeable);
   const pages = Math.max(1, Math.ceil(total / pageSize));
 
-  function go(next: { q?: string; page?: number }) {
+  function go(next: { q?: string; page?: number; status?: string; role?: string }) {
     const sp = new URLSearchParams(params.toString());
-    if (next.q !== undefined) {
-      if (next.q) sp.set("q", next.q);
-      else sp.delete("q");
+    for (const k of ["q", "status", "role"] as const) {
+      const v = next[k];
+      if (v === undefined) continue;
+      if (v && v !== ALL) sp.set(k, v);
+      else sp.delete(k);
       sp.delete("page");
     }
     if (next.page !== undefined) {
@@ -90,26 +101,58 @@ export function EmployeesTable({
   return (
     <div className="space-y-4">
       {navigable && (
-        <form
-          className="flex gap-2"
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            go({ q: search.trim() });
-          }}
-        >
-          <Input
-            aria-label="Search employees"
-            placeholder="Search by name or email…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            maxLength={100}
-            className="sm:w-72"
-          />
-          <Button type="submit" variant="outline">
-            Search
-          </Button>
-        </form>
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+          <form
+            className="flex gap-2"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              go({ q: search.trim() });
+            }}
+          >
+            <Input
+              aria-label="Search employees"
+              placeholder="Search name, email, code, title…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              maxLength={100}
+              className="sm:w-72"
+            />
+            <Button type="submit" variant="outline">
+              Search
+            </Button>
+          </form>
+          <div className="flex gap-2">
+            <Select value={params.get("status") ?? ALL} onValueChange={(v) => go({ status: v })}>
+              <SelectTrigger aria-label="Filter by status" className="w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All statuses</SelectItem>
+                {STATUS_FILTERS.map((f) => (
+                  <SelectItem key={f.value} value={f.value}>
+                    {f.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {roleFilterOptions.length > 0 && (
+              <Select value={params.get("role") ?? ALL} onValueChange={(v) => go({ role: v })}>
+                <SelectTrigger aria-label="Filter by role" className="w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>All roles</SelectItem>
+                  {roleFilterOptions.map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
+        </div>
       )}
       <div className="rounded-md border">
         <Table>
@@ -117,6 +160,7 @@ export function EmployeesTable({
             <TableRow>
               <TableHead>Name</TableHead>
               <TableHead>Email</TableHead>
+              <TableHead className="hidden md:table-cell">Job title</TableHead>
               <TableHead>Role</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="w-32">
@@ -127,7 +171,7 @@ export function EmployeesTable({
           <TableBody>
             {rows.length === 0 && (
               <TableRow>
-                <TableCell colSpan={5} className="h-24 text-center text-muted-foreground">
+                <TableCell colSpan={6} className="h-24 text-center text-muted-foreground">
                   No employees found.
                 </TableCell>
               </TableRow>
@@ -136,7 +180,9 @@ export function EmployeesTable({
               <TableRow key={r.userId}>
                 <TableCell className="font-medium">
                   <span className="flex items-center gap-2">
-                    {r.name}
+                    <Link href={`/admin/employees/${r.userId}`} className="hover:underline">
+                      {r.name}
+                    </Link>
                     {r.userId === currentUserId && <Badge variant="outline">You</Badge>}
                     {r.isProtected && (
                       <Badge title="Protected administrator account">
@@ -147,15 +193,14 @@ export function EmployeesTable({
                   </span>
                 </TableCell>
                 <TableCell className="text-muted-foreground">{r.email}</TableCell>
+                <TableCell className="hidden text-muted-foreground md:table-cell">{r.jobTitle ?? "—"}</TableCell>
                 <TableCell>
                   <Link href={`/admin/roles/${r.roleId}`} className="hover:underline">
                     {r.roleName}
                   </Link>
                 </TableCell>
                 <TableCell>
-                  <Badge variant={r.status === "active" ? "secondary" : "outline"} className="capitalize">
-                    {r.status}
-                  </Badge>
+                  <EmployeeStatusBadge status={r.displayStatus} sendFailed={r.invitationSendFailed} />
                 </TableCell>
                 <TableCell className="text-right">
                   {changeableSet.has(r.userId) && (
@@ -189,12 +234,12 @@ export function EmployeesTable({
   );
 }
 
-function ChangeRoleDialog({
+export function ChangeRoleDialog({
   employee,
   roles,
   onClose,
 }: {
-  employee: EmployeeRow | null;
+  employee: Pick<EmployeeRow, "userId" | "name" | "roleId" | "roleName"> | null;
   roles: AssignableRole[];
   onClose: () => void;
 }) {

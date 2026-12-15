@@ -361,7 +361,7 @@ describe("permission changes apply on the next request", () => {
   it("deactivating the employee", async () => {
     await db
       .update(employee)
-      .set({ status: "inactive" })
+      .set({ status: "inactive", deactivatedAt: new Date() })
       .where(eq(employee.userId, users.mover.id));
     expect(await summary("/dashboard", cookies.mover)).toBe(NO_ACCESS);
     const o = await outcome("/admin/roles", cookies.mover);

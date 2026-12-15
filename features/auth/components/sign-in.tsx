@@ -16,6 +16,7 @@ import type { SocialProviderId } from "@/lib/auth-providers";
 import { getSafeCallbackUrl } from "@/lib/safe-redirect";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Command, Eye, EyeOff } from "lucide-react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { useForm } from "react-hook-form";
@@ -348,8 +349,13 @@ export default function SignIn({
             </Form>
 
             <p className="text-center text-sm text-muted-foreground">
-              Forgot your password or need an account? Contact your
-              administrator.
+              <Link
+                href="/forgot-password"
+                className="underline underline-offset-4 hover:text-foreground"
+              >
+                Forgot your password?
+              </Link>{" "}
+              Need an account? Contact your administrator.
             </p>
           </div>
         </div>

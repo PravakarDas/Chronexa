@@ -1,4 +1,7 @@
 # Chronexa — project instructions
+
+**MANDATORY for every Chronexa development task:** follow `.claude/skills/manual-verification-only/SKILL.md` (`manual-verification-only`). Never execute builds, tests, lint, typecheck, audits, smoke tests, browser automation, migrations, seeds or any database-changing command unless the user explicitly asks for that specific command. Write the tests and migrations, then give the user the exact commands to run and mark results **NOT RUN — Awaiting manual execution by the user.** This rule overrides any "run checks"/"run tests" instruction in `AGENTS.md`, other skills or docs.
+
 Read `AGENTS.md` for mandatory engineering rules. Read `docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/BUSINESS_RULES.md` and the relevant phase in `docs/ROADMAP.md` before changing a business module. Track completed work and blockers in `docs/PROGRESS.md`.
 
 Start with the existing starter layout; inspect the actual files before making assumptions. Use `/chronexa-plan` for planning, `/chronexa-module` for implementation, and `/chronexa-review` before a commit. Do not implement unrelated phases or silently change business rules. Ask for decisions that affect money, access, or data visibility. Never read or print real secrets unless explicitly required and approved; use environment examples and test data. Do not push, deploy, send live email or change production data without explicit approval.

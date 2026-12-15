@@ -121,6 +121,9 @@ Better Auth's built-in limiter, stored in PostgreSQL (`rateLimit.storage = "data
 | Other `/sign-in/*`, `/sign-up/*`, `/change-password`, `/change-email` | 3 per 10 s (Better Auth default) | No                                                                           |
 | Password reset and verification e-mail endpoints                      | 3 per 60 s (Better Auth default) | No                                                                           |
 | Every other auth endpoint                                             | 100 per 60 s                     | No                                                                           |
+| `POST /api/invitations/preview` (Chronexa)                            | 20 per 60 s (fixed window)       | No (`PREVIEW_RULE`)                                                          |
+| `POST /api/invitations/accept` (Chronexa)                             | 5 per 60 s (fixed window)        | No (`ACCEPT_RULE`)                                                           |
+| Invitation emails per employee (resend included)                      | 5 per hour, per employee         | No (`MAX_SENDS_PER_HOUR`)                                                    |
 
 Behaviour:
 
@@ -135,6 +138,46 @@ Storage cleanup and retention:
 - There is no scheduled job. After a quiet period a few stale rows may remain until the next sign-in activity. They can be removed safely at any time:
   `DELETE FROM rate_limit WHERE last_request < (extract(epoch FROM now()) * 1000)::bigint - 3600000;`
 - The runtime role has `SELECT, INSERT, UPDATE, DELETE` on `rate_limit` and no `TRUNCATE` or `ALTER` (`db/provisioning/runtime-privileges.sql`, tested).
+
+## Outgoing email
+
+One entry point: `server/core/mail/send.ts` (Nodemailer, generic SMTP). Configuration in `server/core/mail/config.ts`, validated by the startup check:
+
+| Variable                     | Meaning                                                                                                                                                             |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SMTP_HOST`                  | Unset = mail disabled (sends fail and the UI says so). **Outside production it must be a loopback address**, so development and tests can never deliver real email. |
+| `SMTP_PORT`, `SMTP_SECURE`   | 465 + `true` for implicit TLS; 587 + `false` for STARTTLS.                                                                                                          |
+| `SMTP_REQUIRE_TLS`           | Defaults to `true` in production for non-loopback hosts.                                                                                                            |
+| `SMTP_USER`, `SMTP_PASSWORD` | Both or neither. Secret store only, never `.env.example` or Git.                                                                                                    |
+| `MAIL_FROM`                  | `Name <address>` or a bare address; line breaks are rejected (header injection).                                                                                    |
+| `INVITATION_TTL_HOURS`       | 1–168, default 72.                                                                                                                                                  |
+
+- Production refuses to start without `SMTP_HOST` and `MAIL_FROM`.
+- Locally, `compose.dev.yml` runs Mailpit on `127.0.0.1:1025` (web UI `http://127.0.0.1:8025`). No live delivery until approved.
+- Nothing logs a message body, recipient or transport error text: failures are logged by error code only. Templates HTML-escape every value.
+- Links carry their secret in the URL **fragment** (`#token=…`), which browsers never send to a server, so tokens do not reach access logs, proxies or `Referer`.
+- Tests: unit and integration tests use an in-memory outbox (`test/mail.ts`). The HTTP tests point the server at an in-process SMTP sink on `127.0.0.1:${HTTP_TEST_SMTP_PORT}` (default 3125, `test/http/smtp-sink.ts`); global setup refuses to run if that port is already taken.
+
+## Staff invitations
+
+There is still no public registration. An employee with `employees.create` creates an account (status `invited`, no password, no access) and an invitation is emailed.
+
+- Token: 256 random bits (base64url, 43 characters). The database stores only its SHA-256 hash; tokens, hashes and links never appear in audit entries, logs, errors or responses.
+- Single use, expires after `INVITATION_TTL_HOURS`. Acceptance consumes the token with one conditional `UPDATE` in the same transaction that creates the credential account and activates the employee, so of two concurrent accepts exactly one succeeds.
+- Resending creates a new token and revokes the old one. Cancelling, deactivating, or changing a pending employee's email revokes the open invitation.
+- `/invite` reads the token from the fragment, removes it from the address bar, and posts it in a JSON body to `/api/invitations/preview` (shows the name and a **masked** email) and `/api/invitations/accept` (sets the password, which must meet `lib/password-policy.ts`). Acceptance signs nobody in.
+- The two endpoints accept only same-origin `application/json` (≤ 4 KiB), require a resolvable client IP behind the trusted proxy (403 `CLIENT_IP_UNAVAILABLE` otherwise), are rate limited per IP in the `rate_limit` table (key prefix `chronexa:`), and answer `no-store`, `no-referrer`. Invalid, expired, used and revoked tokens are indistinguishable.
+- `/invite`, `/reset-password`, `/forgot-password` and `/api/invitations/*` send `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow` (`next.config.ts`).
+
+## Password reset
+
+Better Auth's standard flow (`lib/auth.ts`), restricted by Chronexa:
+
+- Tokens are Better Auth's own: single use, 60 minutes, stored hashed (`verification.storeIdentifier = "hashed"`).
+- A token is stored and an email sent **only for active employees who already have a password**. Invited, inactive, non-employee and unknown addresses get the identical generic response and nothing is stored or sent. The email is sent without awaiting it, so response time does not reveal the outcome.
+- The emailed link is `/reset-password#token=…`; the page posts the token to `POST /api/auth/reset-password`.
+- New passwords must meet `lib/password-policy.ts` (12–128 characters, upper, lower, digit, special): enforced by a Better Auth `before` hook on `/reset-password` and `/change-password` (400 `PASSWORD_POLICY`), not only in the form.
+- A reset deletes every session of that user and is audited (`employee.password_reset`).
 
 ## Sessions and cookies
 
@@ -207,4 +250,7 @@ What the tests cover for authentication: rate limiting persists across a new aut
 - **Docker Buildx was not available.** This host has no buildx plugin, so the image was built with the classic builder from a scratch copy of the `Dockerfile` with its single BuildKit cache line (`RUN --mount=type=cache…`) removed. Everything else was identical. The committed `Dockerfile` keeps the cache mount and has not itself been built here. Pending: install Buildx and verify the exact committed `Dockerfile`.
 - **Existing pre-upgrade browser sessions were not exercised directly** (the browser extension was not connected). The cookie name, signature format and `session` table are unchanged, both existing development sessions are still in the database, and fresh sessions were verified end to end. Open the app in a browser that was already signed in to confirm.
 - **Pre-existing UI bug (not security):** with the theme on "system", the Appearance settings form fails validation ("Please select a theme"). Recorded as pending.
+- **Better Auth's `GET /api/auth/reset-password/:token` callback still exists.** Chronexa never sends links to it (its emails use the fragment link), but if someone opens it the token travels in a URL and is redirected with `?token=` to a same-origin callback. Consider blocking that path in the auth route handler.
+- **Invitation and reset limits are per IP** (plus 5 invitation emails per employee per hour). There is no per-account lockout yet.
+- **An unaccepted invitation cannot be extended**; it must be resent (new token). By design.
 - `next start` warns that it is not the intended runner for `output: "standalone"`. The image uses `node server.js`, and the tests use `next start` against the same build.

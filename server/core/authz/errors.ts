@@ -10,7 +10,8 @@ export type AuthzErrorCode =
   | "FIELD_FORBIDDEN"
   | "NOT_FOUND"
   | "CONFLICT"
-  | "VALIDATION";
+  | "VALIDATION"
+  | "RATE_LIMITED";
 
 const STATUS: Record<AuthzErrorCode, number> = {
   UNAUTHENTICATED: 401,
@@ -23,6 +24,7 @@ const STATUS: Record<AuthzErrorCode, number> = {
   NOT_FOUND: 404,
   CONFLICT: 409,
   VALIDATION: 422,
+  RATE_LIMITED: 429,
 };
 
 export class AppError extends Error {
@@ -57,6 +59,9 @@ export const validation = (
   message: string,
   details?: Record<string, unknown>,
 ) => new AppError("VALIDATION", message, details);
+
+export const rateLimited = (message: string) =>
+  new AppError("RATE_LIMITED", message);
 
 export function isAppError(e: unknown): e is AppError {
   return e instanceof AppError;

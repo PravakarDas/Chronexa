@@ -21,4 +21,20 @@ describe("audit redaction", () => {
       permissionKey: "roles.view",
     });
   });
+
+  it("redacts invitation and reset token fields", () => {
+    expect(
+      redact({
+        tokenHash: "h",
+        invitation_token: "t",
+        resetToken: "r",
+        invitationId: "id",
+      }),
+    ).toEqual({
+      tokenHash: REDACTED,
+      invitation_token: REDACTED,
+      resetToken: REDACTED,
+      invitationId: "id",
+    });
+  });
 });

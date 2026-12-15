@@ -38,19 +38,34 @@ All > Assigned > Own. An action lists the scopes it supports; unscoped actions (
 Current module definitions:
 
 - `employees.view`: own = the employee's own record.
+- `employees.view_activity`: own = the audit history of the employee's own record.
 - `audit.view` and `audit.export`: own = entries for actions the signed-in employee performed.
 
 ## Current catalogue
 
-| Module                       | Core | Actions                             | Scopes           |
-| ---------------------------- | ---- | ----------------------------------- | ---------------- |
-| Roles (`roles`)              | yes  | `view`, `create`, `edit`, `archive` | none             |
-| Employees (`employees`)      | yes  | `view`, `assign_role`               | `view`: own, all |
-| Modules (`modules`)          | yes  | `view`, `manage`                    | none             |
-| Audit log (`audit`)          | yes  | `view`, `export`                    | own, all         |
-| System settings (`settings`) | yes  | `view`, `manage`                    | none             |
+| Module                       | Core | Actions                                                                                        | Scopes                            |
+| ---------------------------- | ---- | ---------------------------------------------------------------------------------------------- | --------------------------------- |
+| Roles (`roles`)              | yes  | `view`, `create`, `edit`, `archive`                                                            | none                              |
+| Employees (`employees`)      | yes  | `view`, `create`, `update`, `assign_role`, `invite`, `deactivate`, `activate`, `view_activity` | `view`, `view_activity`: own, all |
+| Modules (`modules`)          | yes  | `view`, `manage`                                                                               | none                              |
+| Audit log (`audit`)          | yes  | `view`, `export`                                                                               | own, all                          |
+| System settings (`settings`) | yes  | `view`, `manage`                                                                               | none                              |
 
 Every action except `view` requires `<module>.view`, at the same or a wider scope. None of these modules defines field groups yet. Core modules cannot be disabled.
+
+Employee actions (migration 0004, Employee Management):
+
+| Action          | Allows                                                                                 | Requires         |
+| --------------- | -------------------------------------------------------------------------------------- | ---------------- |
+| `create`        | Create an employee account; an invitation is always sent, so it also requires `invite` | `view`, `invite` |
+| `update`        | Edit name, professional profile and, while the invitation is pending, the work email   | `view`           |
+| `assign_role`   | Change an employee's role (unchanged key, so stored grants stay valid)                 | `view`           |
+| `invite`        | Resend and cancel invitations                                                          | `view`           |
+| `deactivate`    | Set an employee inactive, delete all their sessions and revoke any open invitation     | `view`           |
+| `activate`      | Restore a deactivated employee (back to `invited` if they never set a password)        | `view`           |
+| `view_activity` | See the audit history of an employee record                                            | `view`           |
+
+No seeded role receives the new actions; Super Admin holds them implicitly. Grant them in Administration → Roles. The escalation rule applies to employee management too: an actor can only create, edit, invite, deactivate or activate an employee whose role grants nothing the actor lacks. Nobody changes the protected account's status or email, and nobody edits or changes the status of their own record through these actions.
 
 ## Seeded roles (migration 0001)
 

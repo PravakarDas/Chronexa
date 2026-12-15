@@ -40,6 +40,7 @@ export async function createEmployee(
     userId: u.id,
     roleId: await roleIdByKey(roleKey),
     status: opts.status ?? "active",
+    deactivatedAt: opts.status === "inactive" ? new Date() : null,
   });
   return u;
 }
