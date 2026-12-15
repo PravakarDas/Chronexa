@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   index,
   integer,
   pgEnum,
@@ -21,7 +22,14 @@ import {
 import { user } from "../../../db/schema";
 
 export const accessScope = pgEnum("access_scope", ["own", "assigned", "all"]);
-export const employeeStatus = pgEnum("employee_status", ["active", "inactive"]);
+// "invited": created by an administrator, invitation not yet accepted. Has no
+// password and no access (only "active" employees pass loadActor()).
+export const employeeStatus = pgEnum("employee_status", [
+  "active",
+  "inactive",
+  "invited",
+]);
+export type EmployeeStatus = (typeof employeeStatus.enumValues)[number];
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true })
@@ -112,6 +120,19 @@ export const employee = pgTable(
     status: employeeStatus("status").default("active").notNull(),
     // The seeded administrator account. Only it may hold the protected role.
     isProtected: boolean("is_protected").default(false).notNull(),
+    // Professional profile (all optional). Name and work email live on the
+    // Better Auth `user` row.
+    jobTitle: varchar("job_title", { length: 100 }),
+    department: varchar("department", { length: 100 }),
+    phone: varchar("phone", { length: 40 }),
+    employeeCode: varchar("employee_code", { length: 40 }),
+    startDate: date("start_date", { mode: "string" }),
+    deactivatedAt: timestamp("deactivated_at", { withTimezone: true }),
+    deactivatedBy: uuid("deactivated_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    // Optimistic concurrency for profile edits and status changes.
+    version: integer("version").default(1).notNull(),
     createdBy: uuid("created_by").references(() => user.id, {
       onDelete: "set null",
     }),
@@ -122,6 +143,31 @@ export const employee = pgTable(
   },
   (t) => [
     index("employee_role_idx").on(t.roleId),
+    index("employee_status_idx").on(t.status),
+    uniqueIndex("employee_code_lower_uq")
+      .on(sql`lower(${t.employeeCode})`)
+      .where(sql`${t.employeeCode} is not null`),
+    check(
+      "employee_job_title_not_blank_ck",
+      sql`${t.jobTitle} is null or length(trim(${t.jobTitle})) > 0`,
+    ),
+    check(
+      "employee_department_not_blank_ck",
+      sql`${t.department} is null or length(trim(${t.department})) > 0`,
+    ),
+    check(
+      "employee_code_format_ck",
+      sql`${t.employeeCode} is null or ${t.employeeCode} ~ '^[A-Za-z0-9][A-Za-z0-9._/-]*$'`,
+    ),
+    check(
+      "employee_phone_format_ck",
+      sql`${t.phone} is null or ${t.phone} ~ '^\\+?[0-9][0-9 ().-]{4,38}$'`,
+    ),
+    check(
+      "employee_deactivated_ck",
+      sql`(${t.status} = 'inactive') = (${t.deactivatedAt} is not null)`,
+    ),
+    check("employee_version_ck", sql`${t.version} >= 1`),
     uniqueIndex("employee_single_protected_uq")
       .on(t.isProtected)
       .where(sql`${t.isProtected}`),

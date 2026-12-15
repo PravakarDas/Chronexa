@@ -273,7 +273,7 @@ describe("escalation checks use the actor's access at save time", () => {
   it("an actor deactivated after loading has no access", async () => {
     await db
       .update(employee)
-      .set({ status: "inactive" })
+      .set({ status: "inactive", deactivatedAt: new Date() })
       .where(eq(employee.userId, ctx.users.admin.id));
     expect(await errorCode(createRole(ctx.admin, { name: "Late" }))).toBe(
       "NO_ACCESS",

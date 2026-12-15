@@ -84,7 +84,8 @@ function buildWhere(
   return and(...c.filter((x): x is SQL => x !== undefined));
 }
 
-function mask(
+/** Masks an audit payload with the viewer's field permissions. */
+export function maskAuditPayload(
   actor: Actor,
   entityType: string,
   payload: Record<string, unknown> | null,
@@ -122,8 +123,18 @@ async function query(
     action: entry.action,
     entityType: entry.entityType,
     entityId: entry.entityId,
-    before: mask(actor, entry.entityType, entry.before ?? null, registry),
-    after: mask(actor, entry.entityType, entry.after ?? null, registry),
+    before: maskAuditPayload(
+      actor,
+      entry.entityType,
+      entry.before ?? null,
+      registry,
+    ),
+    after: maskAuditPayload(
+      actor,
+      entry.entityType,
+      entry.after ?? null,
+      registry,
+    ),
     context: (entry.context as Record<string, unknown> | null) ?? null,
   }));
 }

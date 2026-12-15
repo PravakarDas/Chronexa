@@ -3,16 +3,23 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
 // Deny by default: every path not listed here requires a session.
-// Exact-match public pages. The landing page and the sign-in page are the
-// only public UI; there is no public sign-up or password-reset flow.
-const PUBLIC_PAGES = new Set(["/", "/sign-in"]);
-// Better Auth's API handles its own authentication per endpoint.
-const PUBLIC_API_PREFIX = "/api/auth/";
+// Exact-match public pages. There is no public sign-up.
+const PUBLIC_PAGES = new Set(["/", "/sign-in", "/forgot-password"]);
+// Public pages opened from emailed single-use links (token in the URL
+// fragment). They are shown even to a signed-in user, because redirecting
+// would discard the fragment.
+const LINK_PAGES = new Set(["/invite", "/reset-password"]);
+// Better Auth's API and the invitation endpoints handle their own
+// authentication and rate limiting per endpoint.
+const PUBLIC_API_PREFIXES = ["/api/auth/", "/api/invitations/"];
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  if (pathname.startsWith(PUBLIC_API_PREFIX)) {
+  if (
+    PUBLIC_API_PREFIXES.some((p) => pathname.startsWith(p)) ||
+    LINK_PAGES.has(pathname)
+  ) {
     return NextResponse.next();
   }
 

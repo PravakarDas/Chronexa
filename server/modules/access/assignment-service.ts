@@ -1,7 +1,17 @@
-// Employee listing and role assignment. Full employee CRUD is a separate
-// module; it will reuse assignRole().
+// Employee listing and role assignment. Creation, profile edits, invitations
+// and status changes are in server/modules/employees.
 import "server-only";
-import { and, asc, count, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import {
+  type SQL,
+  and,
+  asc,
+  count,
+  eq,
+  ilike,
+  isNull,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db";
 import { user } from "@/db/schema";
 import { writeAudit } from "@/server/core/audit/write";
@@ -27,7 +37,9 @@ import {
   findRole,
   roleGrants,
 } from "./repository";
-import { employee, role } from "./schema";
+import { employeeInvitation } from "../employees/schema";
+import type { EmployeeListStatus } from "../employees/validation";
+import { type EmployeeStatus, employee, role } from "./schema";
 import {
   assignRoleSchema,
   listEmployeesSchema,
@@ -40,12 +52,47 @@ export interface EmployeeRow {
   userId: string;
   name: string;
   email: string;
-  status: "active" | "inactive";
+  status: EmployeeStatus;
+  /** Status as shown: "invited" with an expired or missing link is "expired". */
+  displayStatus: EmployeeListStatus;
   isProtected: boolean;
   roleId: string;
   roleName: string;
   roleIsProtected: boolean;
+  jobTitle: string | null;
+  department: string | null;
+  employeeCode: string | null;
+  invitationExpiresAt: Date | null;
+  invitationSendFailed: boolean;
   updatedAt: Date;
+}
+
+// The open invitation (at most one per employee: partial unique index).
+const openInvitationJoin = and(
+  eq(employeeInvitation.employeeUserId, employee.userId),
+  isNull(employeeInvitation.consumedAt),
+  isNull(employeeInvitation.revokedAt),
+);
+
+function statusCondition(status: EmployeeListStatus): SQL | undefined {
+  switch (status) {
+    case "active":
+    case "inactive":
+      return eq(employee.status, status);
+    case "invited":
+      return and(
+        eq(employee.status, "invited"),
+        sql`${employeeInvitation.expiresAt} > now()`,
+      );
+    case "expired":
+      return and(
+        eq(employee.status, "invited"),
+        or(
+          isNull(employeeInvitation.id),
+          sql`${employeeInvitation.expiresAt} <= now()`,
+        ),
+      );
+  }
 }
 
 export async function listEmployees(
@@ -59,13 +106,25 @@ export async function listEmployees(
   pageSize: number;
 }> {
   const grant = authorize(actor, "employees.view", registry);
-  const { search, roleId, page } = parseInput(listEmployeesSchema, input);
+  const { search, roleId, status, page } = parseInput(
+    listEmployeesSchema,
+    input,
+  );
 
   const conditions = [scopeWhere(actor, grant, registry)];
   if (roleId) conditions.push(eq(employee.roleId, roleId));
+  if (status) conditions.push(statusCondition(status));
   if (search) {
     const term = `%${search.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
-    conditions.push(or(ilike(user.name, term), ilike(user.email, term)));
+    conditions.push(
+      or(
+        ilike(user.name, term),
+        ilike(user.email, term),
+        ilike(employee.employeeCode, term),
+        ilike(employee.jobTitle, term),
+        ilike(employee.department, term),
+      ),
+    );
   }
   const where = and(...conditions.filter((c) => c !== undefined));
 
@@ -73,9 +132,10 @@ export async function listEmployees(
     .select({ total: count() })
     .from(employee)
     .innerJoin(user, eq(user.id, employee.userId))
+    .leftJoin(employeeInvitation, openInvitationJoin)
     .where(where);
 
-  const rows = await db
+  const raw = await db
     .select({
       userId: employee.userId,
       name: user.name,
@@ -85,15 +145,32 @@ export async function listEmployees(
       roleId: role.id,
       roleName: role.name,
       roleIsProtected: role.isProtected,
+      jobTitle: employee.jobTitle,
+      department: employee.department,
+      employeeCode: employee.employeeCode,
+      invitationExpiresAt: employeeInvitation.expiresAt,
+      invitationSendFailed: employeeInvitation.lastSendFailed,
       updatedAt: employee.updatedAt,
     })
     .from(employee)
     .innerJoin(user, eq(user.id, employee.userId))
     .innerJoin(role, eq(role.id, employee.roleId))
+    .leftJoin(employeeInvitation, openInvitationJoin)
     .where(where)
     .orderBy(sql`${employee.isProtected} desc`, asc(user.name))
     .limit(EMPLOYEE_PAGE_SIZE)
     .offset((page - 1) * EMPLOYEE_PAGE_SIZE);
+
+  const now = Date.now();
+  const rows: EmployeeRow[] = raw.map((r) => ({
+    ...r,
+    invitationSendFailed: r.invitationSendFailed === true,
+    displayStatus:
+      r.status === "invited" &&
+      (!r.invitationExpiresAt || r.invitationExpiresAt.getTime() <= now)
+        ? "expired"
+        : r.status,
+  }));
 
   return { rows, total: Number(total), page, pageSize: EMPLOYEE_PAGE_SIZE };
 }
@@ -109,14 +186,14 @@ export async function listRoleMembers(
 }
 
 /**
- * Roles the actor may assign: active, not archived, not protected, and no
- * wider than the actor's own permissions.
+ * Roles the actor may hand out: active, not archived, not protected, and no
+ * wider than the actor's own permissions. No authorization check: callers
+ * authorize first (listAssignableRoles, listCreatableRoles).
  */
-export async function listAssignableRoles(
+export async function rolesWithinActor(
   actor: Actor,
   registry: Registry = appRegistry,
 ): Promise<{ id: string; name: string; description: string | null }[]> {
-  authorize(actor, "employees.assign_role", registry);
   const candidates = await db
     .select({ id: role.id, name: role.name, description: role.description })
     .from(role)
@@ -134,6 +211,15 @@ export async function listAssignableRoles(
     if (grantsBeyondActor(actor, grants, registry).length === 0) out.push(c);
   }
   return out;
+}
+
+/** Roles the actor may assign to an existing employee. */
+export async function listAssignableRoles(
+  actor: Actor,
+  registry: Registry = appRegistry,
+): Promise<{ id: string; name: string; description: string | null }[]> {
+  authorize(actor, "employees.assign_role", registry);
+  return rolesWithinActor(actor, registry);
 }
 
 export async function assignRole(
@@ -263,4 +349,25 @@ export async function changeableEmployees(
     if (cache.get(r.roleId)) out.push(r.userId);
   }
   return out;
+}
+
+/**
+ * Roles offered as a filter on the employee directory: every role that
+ * currently has employees, plus every non-archived role. Names only.
+ */
+export async function listRoleFilterOptions(
+  actor: Actor,
+  registry: Registry = appRegistry,
+): Promise<{ id: string; name: string }[]> {
+  authorize(actor, "employees.view", registry);
+  return db
+    .select({ id: role.id, name: role.name })
+    .from(role)
+    .where(
+      or(
+        isNull(role.archivedAt),
+        sql`exists (select 1 from ${employee} where ${employee.roleId} = ${role.id})`,
+      ),
+    )
+    .orderBy(asc(role.name));
 }

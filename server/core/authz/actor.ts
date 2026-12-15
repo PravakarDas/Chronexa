@@ -9,6 +9,7 @@ import { appRegistry, type Registry } from "@/server/core/registry";
 import { resolveEnabledModules } from "@/server/core/registry/registry";
 import { isScope, type Scope } from "@/server/core/registry/types";
 import {
+  type EmployeeStatus,
   employee,
   moduleSetting,
   role,
@@ -27,7 +28,7 @@ export interface Actor {
   userId: string;
   name: string;
   email: string;
-  employee: { status: "active" | "inactive"; isProtected: boolean } | null;
+  employee: { status: EmployeeStatus; isProtected: boolean } | null;
   role: {
     id: string;
     key: string;

@@ -30,6 +30,8 @@ GRANT SELECT, INSERT, UPDATE ON TABLE "role" TO chronexa_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "role_permission" TO chronexa_app;
 -- Employees are reassigned or deactivated, never deleted.
 GRANT SELECT, INSERT, UPDATE ON TABLE "employee" TO chronexa_app;
+-- Staff invitations: consumed or revoked, never deleted (migration 0004).
+GRANT SELECT, INSERT, UPDATE ON TABLE "employee_invitation" TO chronexa_app;
 GRANT SELECT, INSERT, UPDATE ON TABLE "module_setting" TO chronexa_app;
 -- Append-only: no UPDATE or DELETE, in addition to the triggers.
 GRANT SELECT, INSERT ON TABLE "audit_log" TO chronexa_app;

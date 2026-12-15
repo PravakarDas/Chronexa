@@ -76,15 +76,20 @@ The automated test `production runtime role` in [`db-hardening.test.ts`](../serv
 
 These rules hold for every connection that is not a superuser and does not own the tables. In production that includes the application role.
 
-| Rule                                                                                                                | Mechanism                                                                                   | Migration                |
-| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------ |
-| Audit entries cannot be updated or deleted                                                                          | Row trigger `audit_log_append_only`; also no `UPDATE`/`DELETE` privilege for `chronexa_app` | 0001                     |
-| `audit_log`, `employee`, `role` and `role_permission` cannot be truncated                                           | Statement triggers `*_no_truncate`; also no `TRUNCATE` privilege                            | 0002                     |
-| The Super Admin role cannot be changed, deleted or given grants, and no other role can become protected             | `role_guard`, `role_permission_guard`, unique partial index                                 | 0001                     |
-| Only the protected account can hold Super Admin; it cannot be reassigned, deactivated or deleted; there is only one | `employee_guard`, unique partial index, foreign key from `employee` to `user`               | 0001                     |
-| Inactive or archived roles cannot be assigned, even when a deactivation or archive happens at the same moment       | `employee_guard` locks the role row (`FOR SHARE`) before checking it                        | 0001, lock added in 0002 |
-| Roles with employees cannot be deactivated or archived                                                              | `role_guard`                                                                                | 0001                     |
-| Roles are not deleted by the application                                                                            | No `DELETE` privilege on `role` for `chronexa_app`                                          | runtime privileges       |
+| Rule                                                                                                                                                     | Mechanism                                                                                                           | Migration                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Audit entries cannot be updated or deleted                                                                                                               | Row trigger `audit_log_append_only`; also no `UPDATE`/`DELETE` privilege for `chronexa_app`                         | 0001                     |
+| `audit_log`, `employee`, `role` and `role_permission` cannot be truncated                                                                                | Statement triggers `*_no_truncate`; also no `TRUNCATE` privilege                                                    | 0002                     |
+| The Super Admin role cannot be changed, deleted or given grants, and no other role can become protected                                                  | `role_guard`, `role_permission_guard`, unique partial index                                                         | 0001                     |
+| Only the protected account can hold Super Admin; it cannot be reassigned, deactivated or deleted; there is only one                                      | `employee_guard`, unique partial index, foreign key from `employee` to `user`                                       | 0001                     |
+| Inactive or archived roles cannot be assigned, even when a deactivation or archive happens at the same moment                                            | `employee_guard` locks the role row (`FOR SHARE`) before checking it                                                | 0001, lock added in 0002 |
+| Roles with employees cannot be deactivated or archived                                                                                                   | `role_guard`                                                                                                        | 0001                     |
+| Roles are not deleted by the application                                                                                                                 | No `DELETE` privilege on `role` for `chronexa_app`                                                                  | runtime privileges       |
+| Invitation tokens cannot be re-keyed, re-targeted, extended, reopened or deleted; only closing (consumed or revoked) and delivery bookkeeping may change | Row trigger `employee_invitation_guard`; statement trigger `employee_invitation_no_truncate`; no `DELETE` privilege | 0004                     |
+| At most one open invitation per employee; a token hash is unique and is 64 hex characters                                                                | Partial unique index `employee_invitation_open_uq`; unique constraint and `employee_invitation_hash_format_ck`      | 0004                     |
+| An invitation is consumed or revoked, never both, and expires after it was created                                                                       | `employee_invitation_closed_once_ck`, `employee_invitation_expiry_ck`                                               | 0004                     |
+| An employee is inactive exactly when `deactivated_at` is set; `version` ≥ 1                                                                              | `employee_deactivated_ck`, `employee_version_ck`                                                                    | 0004                     |
+| Employee codes are unique ignoring case; codes, phones, titles and departments are well formed                                                           | `employee_code_lower_uq`; `employee_code_format_ck`, `employee_phone_format_ck`, `*_not_blank_ck`                   | 0004                     |
 
 ## Authentication rate-limit table
 
@@ -92,7 +97,20 @@ These rules hold for every connection that is not a superuser and does not own t
 
 `chronexa_app` has `SELECT, INSERT, UPDATE, DELETE` on `rate_limit` and no `TRUNCATE` or `ALTER`. Re-run `runtime-privileges.sql` after migrating, or sign-in fails because the counters cannot be written. The `production runtime role` test checks these grants.
 
-Migration history: 0000 Better Auth tables; 0001 RBAC tables and triggers; 0002 RBAC hardening; 0003 `rate_limit`. Applied to the local development database on 2026-12-15 after a verified backup.
+## Employee management (migration 0004)
+
+`db/migrations/0004_employee_management.sql` is additive:
+
+- adds the enum value `invited` to `employee_status` (not used inside the migration, which PostgreSQL forbids for a value added in the same transaction);
+- adds optional profile columns to `employee` (`job_title`, `department`, `phone`, `employee_code`, `start_date`), `deactivated_at` / `deactivated_by`, and `version` (optimistic locking, default 1);
+- back-fills `deactivated_at = updated_at` for existing inactive employees before adding `employee_deactivated_ck`;
+- creates `employee_invitation` (token stored only as a SHA-256 hex hash) with the guard triggers above.
+
+`chronexa_app` gets `SELECT, INSERT, UPDATE` on `employee_invitation` (no `DELETE`, `TRUNCATE` or `ALTER`). Re-run `runtime-privileges.sql` after migrating, or creating employees fails.
+
+Status: applied to `chronexa_test` (recreated on every test run). **Not applied to the local development database**: that needs explicit approval and a verified backup first, as for 0003. Not deployed to production.
+
+Migration history: 0000 Better Auth tables; 0001 RBAC tables and triggers; 0002 RBAC hardening; 0003 `rate_limit` (applied to the local development database on 2026-12-15 after a verified backup); 0004 employee management (test database only).
 
 ## Limits
 

@@ -4,6 +4,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
+import { HTTP_TEST_SMTP_PORT } from "./smtp-sink";
 
 export const HTTP_TEST_HOST = "127.0.0.1";
 /**
@@ -78,6 +79,16 @@ export async function startTestServer(
         // The policy under test is the default one.
         AUTH_SIGN_IN_MAX_ATTEMPTS: "",
         AUTH_SIGN_IN_WINDOW_SECONDS: "",
+        // Mail goes to the in-process sink (test/http/smtp-sink.ts) on
+        // loopback; nothing is ever delivered. Overrides any SMTP_* from .env.
+        SMTP_HOST: "127.0.0.1",
+        SMTP_PORT: String(HTTP_TEST_SMTP_PORT),
+        SMTP_SECURE: "false",
+        SMTP_REQUIRE_TLS: "false",
+        SMTP_USER: "",
+        SMTP_PASSWORD: "",
+        MAIL_FROM: "Chronexa Test <no-reply@example.test>",
+        INVITATION_TTL_HOURS: "",
         ...extraEnv,
       },
       stdio: ["ignore", "pipe", "pipe"],

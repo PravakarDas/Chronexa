@@ -334,3 +334,42 @@ Pending (not started; separate approval):
 - Upgrade drizzle-kit to 1.0 once stable to clear the last esbuild advisory.
 
 Nothing committed or pushed. Employee Management not started.
+
+## Employee Management (branch `feature/employee-management`, 2026-12-15)
+
+Working rule from this date: Claude does not run builds, tests, lint, typecheck, audits or database commands (`.claude/skills/manual-verification-only/SKILL.md`). The user runs them and reports results here.
+
+Implemented (details: [PERMISSIONS.md](PERMISSIONS.md), [DATABASE.md](DATABASE.md), [SECURITY.md](SECURITY.md)):
+
+- **Employees module actions:** `create`, `update`, `invite`, `deactivate`, `activate`, `view_activity` added to `view` and `assign_role`. No seeded role receives them.
+- **Create with invitation:** new employees start `invited` with no password; a single-use, hashed, expiring invitation is emailed (fragment link). Resend (new token, old revoked), cancel, 5 sends per employee per hour.
+- **Public acceptance:** `/invite` page plus `POST /api/invitations/preview` and `/accept` (same-origin JSON, trusted-proxy IP required, per-IP rate limits, no-store). Acceptance sets the password, activates the employee, and signs nobody in.
+- **Profile and status:** edit name and professional profile (job title, department, phone, employee code, start date); email editable only while invited. Deactivate deletes all sessions and revokes the open invitation; activate returns to `active`, or `invited` if no password was ever set. Optimistic locking (`version`), escalation rules, protected-account and self-change rules, audit in the same transaction.
+- **Directory and details:** list filters by status (including "expired" invitations) and role; details page with profile, actions and an Activity tab (`view_activity`).
+- **Password reset:** Better Auth reset, restricted to active employees with a password; hashed tokens; password policy enforced server-side; sessions revoked; audited.
+- **Mail:** generic SMTP (`server/core/mail/`), loopback-only outside production, Mailpit in `compose.dev.yml`, startup check.
+- **Migration 0004** (additive) and runtime grants for `employee_invitation`.
+- **Tests written:** `server/modules/employees/tests/{employee-service,invitation,password-reset}.test.ts`, `server/core/mail/tests/mail.test.ts`, additions to `server/core/audit/tests/redact.test.ts` and `server/modules/access/tests/db-hardening.test.ts`, and `test/http/employees.test.ts` (page permissions, invitation endpoints and guards, acceptance, concurrency, resend/cancel/deactivate, password reset, session revocation) with the in-process SMTP sink.
+- **Root layout fix:** the font initialization script in `app/layout.tsx` moved from a raw `<script>` in `<head>` to the first child of `<body>` (same code, `id="font-init"`), removing React 19's "Encountered a script tag" console error while still running before first paint. `next/script` `beforeInteractive` was not used because inline scripts with it run only after the Next.js runtime loads, which would bring back the font flash. Theme initialization (next-themes) unchanged.
+
+Migration 0004: applied to `chronexa_test`, and applied to the development database by the user, after a backup and an isolated restore check. The user reported that all checks passed.
+
+### Verification (run manually by the user, results as reported by the user)
+
+- `pnpm lint`: pass.
+- `pnpm typecheck`: pass.
+- `pnpm test` (unit and integration, including the Employee Management suites): pass.
+- `pnpm test:http`: pass.
+- `pnpm build`: pass.
+- Development database: backup, restore check and migration 0004: pass.
+- Manual browser verification: pass.
+
+Exact test counts and command output were not supplied; add them here if needed.
+
+### Status
+
+Employee Management (Phase 1) is complete and verified on `feature/employee-management`. Not committed or pushed; run `/chronexa-review` before committing.
+
+### Deferred (as agreed)
+
+Two-factor authentication, self-service profile editing, live SMTP delivery (Gmail/Zoho configuration needs approval), and confirming the `axllent/mailpit:v1.27` image tag in CI or other environments.

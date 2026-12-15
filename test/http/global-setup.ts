@@ -9,6 +9,7 @@ import path from "node:path";
 import { prepareTestDatabase } from "../global-setup";
 import { loadEnv, requireTestDatabaseUrl } from "../test-database";
 import { portInUse, startTestServer } from "./server";
+import { HTTP_TEST_SMTP_PORT } from "./smtp-sink";
 
 export default async function setup() {
   loadEnv();
@@ -24,6 +25,16 @@ export default async function setup() {
     throw new Error(
       `Port ${port} is already in use. Stop that process or set HTTP_TEST_PORT; ` +
         "the tests must not run against a server that may use another database.",
+    );
+  }
+
+  // The server under test sends all mail to 127.0.0.1:HTTP_TEST_SMTP_PORT,
+  // where test/http/employees.test.ts runs its in-process sink. Refuse to start
+  // if something else already listens there: it could be a real relay.
+  if (await portInUse(HTTP_TEST_SMTP_PORT)) {
+    throw new Error(
+      `SMTP sink port ${HTTP_TEST_SMTP_PORT} is already in use. Stop that process ` +
+        "or set HTTP_TEST_SMTP_PORT; test mail must only reach the in-process sink.",
     );
   }
 
