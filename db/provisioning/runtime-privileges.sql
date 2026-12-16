@@ -59,3 +59,15 @@ GRANT SELECT, INSERT, DELETE ON TABLE "project_zoho_application" TO chronexa_app
 GRANT SELECT ON TABLE "project_status_change" TO chronexa_app;
 -- Project codes: nextval only (no setval).
 GRANT USAGE ON SEQUENCE "project_code_seq" TO chronexa_app;
+
+-- Task & Milestone Management (migration 0009). Task statuses, milestones,
+-- tasks and task assignments are closed, deactivated, cancelled or removed,
+-- never deleted (guard triggers as well).
+GRANT SELECT, INSERT, UPDATE ON TABLE "task_status", "milestone", "task", "task_assignment" TO chronexa_app;
+-- Dependencies are associations: removing one deletes its row.
+GRANT SELECT, INSERT, DELETE ON TABLE "task_dependency" TO chronexa_app;
+-- Status history is written only by a SECURITY DEFINER trigger; the runtime
+-- role can read it but not insert, update or delete rows.
+GRANT SELECT ON TABLE "task_status_change" TO chronexa_app;
+-- Task codes: nextval only (no setval).
+GRANT USAGE ON SEQUENCE "task_code_seq" TO chronexa_app;

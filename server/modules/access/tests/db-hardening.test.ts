@@ -438,6 +438,133 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
 
     await client.query("ROLLBACK");
   });
+
+  it("task tables (migration 0009): normal writes allowed; deletes, history writes and sequence tampering refused", async () => {
+    const { client } = await connection();
+    const runtime = `chronexa_app_t${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const grants = readFileSync(
+      path.resolve(process.cwd(), "db/provisioning/runtime-privileges.sql"),
+      "utf8",
+    ).replace(/\bchronexa_app\b/g, runtime);
+    await client.query("BEGIN");
+    await client.query(`CREATE ROLE ${runtime} NOLOGIN NOSUPERUSER NOINHERIT`);
+    await client.query(grants);
+    const emp = await client.query<{ user_id: string }>(
+      "select user_id from employee where is_protected",
+    );
+    const owner = emp.rows[0].user_id;
+    // A client and project to hang the tasks on (as the migration role).
+    await client.query(
+      "insert into client (type, name) values ('company', 'Runtime Task Client')",
+    );
+    await client.query(
+      `insert into project (name, client_id, owner_user_id, status_id, status_category, created_by, updated_by)
+       select 'Runtime Task Project', c.id, '${owner}', s.id, s.category, '${owner}', '${owner}'
+         from client c, project_status s where c.name = 'Runtime Task Client' and s.is_default`,
+    );
+    await client.query(`SET LOCAL ROLE ${runtime}`);
+
+    // The guards lock client, project, employee, project_assignment,
+    // task_status and milestone rows FOR SHARE; they run as the runtime role.
+    const project =
+      "(select id from project where name = 'Runtime Task Project')";
+    const allowed = {
+      // Uses task_code_seq through chronexa_next_task_code(); the status
+      // history row is written by the SECURITY DEFINER trigger.
+      insertTask: await codeOf(
+        client,
+        `insert into task (project_id, name, status_id, status_category, owner_user_id, created_by, updated_by)
+         select ${project}, 'Runtime Task', s.id, s.category, '${owner}', '${owner}', '${owner}'
+           from task_status s where s.is_default`,
+      ),
+      insertSecondTask: await codeOf(
+        client,
+        `insert into task (project_id, name, status_id, status_category, owner_user_id)
+         select ${project}, 'Runtime Task 2', s.id, s.category, '${owner}'
+           from task_status s where s.is_default`,
+      ),
+      changeStatus: await codeOf(
+        client,
+        `update task set status_id = s.id, status_category = s.category, updated_by = '${owner}'
+           from task_status s where s.label = 'In Progress' and task.name = 'Runtime Task'`,
+      ),
+      readHistory: await codeOf(
+        client,
+        "select count(*) from task_status_change",
+      ),
+      assign: await codeOf(
+        client,
+        `insert into task_assignment (task_id, project_id, user_id)
+         select id, project_id, '${owner}' from task where name = 'Runtime Task'`,
+      ),
+      removeAssignment: await codeOf(
+        client,
+        `update task_assignment set removed_at = now(), removed_by = '${owner}' where user_id = '${owner}'`,
+      ),
+      addDependency: await codeOf(
+        client,
+        `insert into task_dependency (project_id, predecessor_task_id, successor_task_id)
+         select a.project_id, a.id, b.id from task a, task b
+          where a.name = 'Runtime Task' and b.name = 'Runtime Task 2'`,
+      ),
+      removeDependency: await codeOf(client, "delete from task_dependency"),
+      insertMilestone: await codeOf(
+        client,
+        `insert into milestone (project_id, name) values (${project}, 'Runtime Milestone')`,
+      ),
+      updateMilestone: await codeOf(
+        client,
+        "update milestone set due_date = current_date where name = 'Runtime Milestone'",
+      ),
+      insertStatus: await codeOf(
+        client,
+        "insert into task_status (label, category, sort_order) values ('Runtime Task Status', 'open', 900)",
+      ),
+      updateStatus: await codeOf(
+        client,
+        "update task_status set color = 'teal' where label = 'Runtime Task Status'",
+      ),
+    };
+    expect(allowed).toEqual(
+      Object.fromEntries(Object.keys(allowed).map((k) => [k, "OK"])),
+    );
+
+    const denied = {
+      deleteTask: await codeOf(client, "delete from task"),
+      deleteMilestone: await codeOf(client, "delete from milestone"),
+      deleteStatus: await codeOf(client, "delete from task_status"),
+      deleteAssignment: await codeOf(client, "delete from task_assignment"),
+      updateDependency: await codeOf(
+        client,
+        "update task_dependency set created_at = now()",
+      ),
+      insertHistory: await codeOf(
+        client,
+        "insert into task_status_change (task_id, project_id, to_status_id, to_category) select t.id, t.project_id, t.status_id, t.status_category from task t",
+      ),
+      updateHistory: await codeOf(
+        client,
+        "update task_status_change set changed_at = now()",
+      ),
+      deleteHistory: await codeOf(client, "delete from task_status_change"),
+      truncateTask: await codeOf(client, "truncate task cascade"),
+      truncateMilestone: await codeOf(client, "truncate milestone cascade"),
+      setvalCode: await codeOf(client, "select setval('task_code_seq', 1)"),
+      alterSequence: await codeOf(
+        client,
+        "alter sequence task_code_seq restart",
+      ),
+      changeProject: await codeOf(
+        client,
+        "update task set project_id = gen_random_uuid() where name = 'Runtime Task'",
+      ),
+    };
+    expect(
+      Object.entries(denied).filter(([, code]) => code !== "42501"),
+    ).toEqual([]);
+
+    await client.query("ROLLBACK");
+  });
 });
 
 describe("assignment racing a role change, at the database level (two connections)", () => {

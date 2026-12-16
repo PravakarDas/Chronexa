@@ -4,6 +4,7 @@ import { db, pool } from "@/db";
 import { role, rolePermission } from "@/server/modules/access/schema";
 import { DEFAULT_ROLES } from "@/server/modules/access/defaults";
 import { DEFAULT_PROJECT_STATUSES } from "@/server/modules/projects/constants";
+import { DEFAULT_TASK_STATUSES } from "@/server/modules/tasks/constants";
 import { assertConnectedToTestDatabase } from "./test-database";
 
 export async function resetDatabase(): Promise<void> {
@@ -20,7 +21,8 @@ export async function resetDatabase(): Promise<void> {
     await client.query(`
       TRUNCATE TABLE "audit_log", "employee_invitation", "employee", "role_permission", "role",
         "module_setting", "session", "account", "verification", "user",
-        "rate_limit", "project_status_change", "project_zoho_application",
+        "rate_limit", "task_status_change", "task_dependency", "task_assignment",
+        "task", "milestone", "task_status", "project_status_change", "project_zoho_application",
         "project_link", "project_pricing", "project_assignment", "project",
         "project_status", "client_contact", "client", "reference_item"
       RESTART IDENTITY CASCADE`);
@@ -36,6 +38,19 @@ export async function resetDatabase(): Promise<void> {
         DEFAULT_PROJECT_STATUSES.map((s) => s.color),
         DEFAULT_PROJECT_STATUSES.map((s) => s.sortOrder),
         DEFAULT_PROJECT_STATUSES.map((s) => s.isDefault),
+      ],
+    );
+    // Default task statuses (migration 0009), one statement for the same
+    // reason. RESTART IDENTITY above also restarts task_code_seq.
+    await client.query(
+      `INSERT INTO "task_status" ("label", "category", "color", "sort_order", "is_default")
+       SELECT * FROM unnest($1::text[], $2::project_status_category[], $3::text[], $4::int[], $5::boolean[])`,
+      [
+        DEFAULT_TASK_STATUSES.map((s) => s.label),
+        DEFAULT_TASK_STATUSES.map((s) => s.category),
+        DEFAULT_TASK_STATUSES.map((s) => s.color),
+        DEFAULT_TASK_STATUSES.map((s) => s.sortOrder),
+        DEFAULT_TASK_STATUSES.map((s) => s.isDefault),
       ],
     );
     // The ISO country list is preloaded by migration 0005 and is not
