@@ -59,6 +59,18 @@ export interface ScopeBuilders {
   assigned?: (subject: ScopeSubject) => SQL;
 }
 
+/**
+ * Limits audit entries of one entity type to records the viewer can see.
+ * `action` is a scoped action of the same module (normally "view"); the
+ * audit service shows an entry only when the viewer holds that action and
+ * the entry's entity id is in `recordIds(scopeCondition)`, a subquery that
+ * returns the ids (as text) of the records matching the scope condition.
+ */
+export interface AuditRecordScope {
+  action: string;
+  recordIds: (scopeCondition: SQL | undefined) => SQL;
+}
+
 export interface ModuleDef {
   key: string;
   label: string;
@@ -73,6 +85,11 @@ export interface ModuleDef {
   scope?: ScopeBuilders;
   /** Audit entity types owned by this module (for audit field masking). */
   entityTypes?: readonly string[];
+  /**
+   * Record scope for audit entries of these entity types (keys must be in
+   * `entityTypes`). Without it, audit.view alone decides what is visible.
+   */
+  auditRecordScope?: Readonly<Record<string, AuditRecordScope>>;
 }
 
 export type ParsedPermissionKey =

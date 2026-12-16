@@ -118,7 +118,7 @@ describe("decision order (fail closed)", () => {
   });
 
   it("5. disabled dependency disables the module", () => {
-    const a = makeActor({ "things.view": "all" }, {}, ["clients"]);
+    const a = makeActor({ "things.view": "all" }, {}, ["parents"]);
     expect(codeOf(() => authorize(a, "things.view", reg))).toBe(
       "MODULE_DISABLED",
     );

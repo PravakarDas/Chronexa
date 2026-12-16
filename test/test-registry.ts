@@ -14,9 +14,11 @@ export const thing = pgTable("thing", {
   title: text("title"),
 });
 
-export const clientsModule = defineModule({
-  key: "clients",
-  label: "Clients",
+// Test-only parent module (renamed from "clients" when the real Clients
+// module was added, so the two keys cannot collide).
+export const parentsModule = defineModule({
+  key: "parents",
+  label: "Parents",
   description: "",
   core: false,
   defaultEnabled: true,
@@ -29,7 +31,7 @@ export const thingsModule = defineModule({
   description: "",
   core: false,
   defaultEnabled: true,
-  dependsOn: ["clients"],
+  dependsOn: ["parents"],
   actions: {
     view: { label: "View", scopes: ["own", "assigned", "all"] },
     edit: {
@@ -62,6 +64,6 @@ export const thingsModule = defineModule({
 
 export const testRegistry = createRegistry([
   ...APP_MODULES,
-  clientsModule,
+  parentsModule,
   thingsModule,
 ]);

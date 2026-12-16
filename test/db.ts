@@ -19,8 +19,14 @@ export async function resetDatabase(): Promise<void> {
     await client.query(`
       TRUNCATE TABLE "audit_log", "employee_invitation", "employee", "role_permission", "role",
         "module_setting", "session", "account", "verification", "user",
-        "rate_limit"
+        "rate_limit", "client_contact", "client", "reference_item"
       RESTART IDENTITY CASCADE`);
+    // The ISO country list is preloaded by migration 0005 and is not
+    // truncated; tests that deactivate countries are undone here. RESTART
+    // IDENTITY above also restarts client_code_seq (owned by client.code).
+    await client.query(
+      `UPDATE "country" SET "is_active" = true, "version" = 1`,
+    );
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});

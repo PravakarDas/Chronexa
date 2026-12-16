@@ -1,6 +1,8 @@
 import type { SidebarData } from "@/lib/types";
 import {
   IconAdjustments,
+  IconBriefcase,
+  IconDatabase,
   IconHistory,
   IconLayoutDashboard,
   IconPuzzle,
@@ -32,6 +34,17 @@ export const sidebarData: SidebarData = {
       ],
     },
     {
+      title: "Operations",
+      items: [
+        {
+          title: "Clients",
+          url: "/clients",
+          icon: IconBriefcase,
+          permission: "clients.view",
+        },
+      ],
+    },
+    {
       title: "Administration",
       items: [
         {
@@ -57,6 +70,12 @@ export const sidebarData: SidebarData = {
           url: "/admin/audit",
           icon: IconHistory,
           permission: "audit.view",
+        },
+        {
+          title: "Reference data",
+          url: "/admin/reference-data",
+          icon: IconDatabase,
+          permission: "settings.view",
         },
       ],
     },

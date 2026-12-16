@@ -1,8 +1,10 @@
 import { defineModule } from "../registry";
 
 // Company-wide system settings (separate from personal preferences under
-// /settings). No screens yet; registered so the module is core and its
-// permissions can be granted when settings are added.
+// /settings). Reference data (countries, marketplaces, contact channels and
+// later categories) is managed with settings.view / settings.manage at
+// /admin/reference-data. Reading the active options inside an authorised
+// client form does not need these permissions.
 export const settingsModule = defineModule({
   key: "settings",
   label: "System settings",
@@ -13,5 +15,5 @@ export const settingsModule = defineModule({
     view: { label: "View" },
     manage: { label: "Manage", requires: ["view"] },
   },
-  entityTypes: ["setting"],
+  entityTypes: ["setting", "country", "reference_item"],
 });

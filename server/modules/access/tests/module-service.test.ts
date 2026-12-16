@@ -25,7 +25,7 @@ describe("module switches", () => {
       core: true,
       effectiveEnabled: true,
     });
-    expect(rows.find((m) => m.key === "clients")!.dependents).toEqual([
+    expect(rows.find((m) => m.key === "parents")!.dependents).toEqual([
       "things",
     ]);
   });
@@ -38,7 +38,7 @@ describe("module switches", () => {
       await errorCode(
         setModuleEnabled(
           ctx.manager,
-          { moduleKey: "clients", enabled: false },
+          { moduleKey: "parents", enabled: false },
           testRegistry,
         ),
       ),
@@ -63,10 +63,10 @@ describe("module switches", () => {
   it("disabling a module disables its dependents for everyone, including Super Admin", async () => {
     const res = await setModuleEnabled(
       ctx.admin,
-      { moduleKey: "clients", enabled: false },
+      { moduleKey: "parents", enabled: false },
       testRegistry,
     );
-    expect(res.affected.sort()).toEqual(["clients", "things"]);
+    expect(res.affected.sort()).toEqual(["parents", "things"]);
     const sa = await actorOf(ctx.users.superAdmin.id, testRegistry);
     expect(can(sa, "things.view", testRegistry)).toBe(false);
     const [entry] = await db
@@ -75,13 +75,13 @@ describe("module switches", () => {
       .where(eq(auditLog.action, "module.disabled"));
     expect(entry).toMatchObject({
       entityType: "module",
-      entityId: "clients",
+      entityId: "parents",
       before: { enabled: true },
     });
 
     await setModuleEnabled(
       ctx.admin,
-      { moduleKey: "clients", enabled: true },
+      { moduleKey: "parents", enabled: true },
       testRegistry,
     );
     expect(

@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/admin/employees", label: "Employees", permission: "employees.view" },
   { href: "/admin/modules", label: "Modules", permission: "modules.view" },
   { href: "/admin/audit", label: "Audit log", permission: "audit.view" },
+  { href: "/admin/reference-data", label: "Reference data", permission: "settings.view" },
 ];
 
 export function AdminNav() {

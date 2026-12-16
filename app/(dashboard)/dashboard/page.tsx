@@ -12,10 +12,12 @@ import Link from "next/link";
 // Placeholder home until business modules (projects, timesheets, finance)
 // exist. Shows only the areas this user can open.
 const AREAS = [
+  { href: "/clients", title: "Clients", description: "Client companies, individuals and their contacts.", permission: "clients.view" },
   { href: "/admin/roles", title: "Roles", description: "Roles and their permissions.", permission: "roles.view" },
   { href: "/admin/employees", title: "Employees", description: "Employee role assignments.", permission: "employees.view" },
   { href: "/admin/modules", title: "Modules", description: "Company-wide module switches.", permission: "modules.view" },
   { href: "/admin/audit", title: "Audit log", description: "Who changed what, and when.", permission: "audit.view" },
+  { href: "/admin/reference-data", title: "Reference data", description: "Countries, marketplaces and contact channels.", permission: "settings.view" },
 ];
 
 export default async function DashboardPage() {
