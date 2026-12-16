@@ -623,8 +623,9 @@ Migration 0008 (`project_restore_guard`, Project Management review L2) is writte
 | Task                              | Status                                   |
 | --------------------------------- | ---------------------------------------- |
 | T1                                | Done (documentation only), committed     |
-| T2                                | Written, NOT RUN (awaiting verification) |
-| T3–T12, T15                       | Not started                              |
+| T2                                | Done, committed (`f8a55bd`)              |
+| T3                                | Written, NOT RUN (awaiting verification) |
+| T4–T12, T15                       | Not started                              |
 | T13 comments, T14 bulk operations | Deferred                                 |
 
 ### T1 — decisions and plan (documentation only)
@@ -682,3 +683,36 @@ Files:
 - `docs/SECURITY.md`: the restore guard was missing on the development database until 0010.
 
 Verification: **NOT RUN — Awaiting manual execution by the user.** 0010 is not applied.
+
+### T3 — registry module, scope SQL, audit scope and redaction, repository locking helpers (2026-12-16)
+
+Scope confirmed with the user: the plan's T3 only. Task and milestone services are T4–T9.
+
+- `server/core/registry/modules/tasks.ts`: the `tasks` module ("Tasks & milestones").
+  - Optional, enabled by default, depends on `projects`.
+  - Actions as in PERMISSIONS.md: `view` and `view_activity` scoped Own / Assigned / All; `cancel` requires `change_status`; the others require `view`. No field groups.
+  - Entity types: `task`, `milestone`, `task_status`.
+  - `auditRecordScope` for `task` (the task scope) and `milestone` (any `tasks.view` scope, project visible).
+  - `auditRedaction` for both: `description` omitted; `projectId` and `clientId` kept only for readers who can see that project or client.
+- `server/core/registry/index.ts`: registered after Projects.
+- `server/modules/tasks/scope-sql.ts`:
+  - `ownTasks`;
+  - `assignedTasks`: a current task assignment, or a project the employee owns or is on the team of;
+  - `visibleProjectOf`, `tasksInVisibleProjects` and `milestonesInVisibleProjects`, which apply the `projects.view` scope through `projectScopeCondition`, without evaluating the Projects scope builders.
+- `server/modules/tasks/repository.ts`:
+  - column sets;
+  - lookups: `findTaskInScope`, `findMilestoneInScope`, `visibleMilestoneCondition`, `findVisibleProject`;
+  - the lock-order helpers `lockClientShared`, `lockProjectForTasks`, `lockProjectForTaskChange`, `lockTaskForChange` and `lockMilestoneForChange`. They authorise the given keys and `tasks.view`, and lock the client and project FOR SHARE, then the record FOR UPDATE. They refuse archived clients and projects, and completed or cancelled projects unless allowed, and check the version;
+  - `lockRelatedTasksShared` (id order), `findTaskStatus`, `defaultTaskStatus`, `lockMilestoneShared` and `lockEmployeesShared` (id order);
+  - messages.
+- Core additions, needed for C2 and outside the plan's T3 file list; additive, and no existing module is affected:
+  - `ScopeBuilders.base` (`server/core/registry/types.ts`), ANDed by `scopeWhere()` (`server/core/authz/scope.ts`) at every scope, All included;
+  - `scopeSubject()` exported from the same file;
+  - `AuditRecordScope.recordIds(cond, subject)`, with the audit service (`server/modules/audit/service.ts`) passing the viewer.
+- Docs: PERMISSIONS.md (section registered, engine `base`, audit record scope), ARCHITECTURE.md, and a plan status note.
+- Tests written (**NOT RUN**):
+  - `server/core/registry/tests/registry.test.ts`: module list; the Tasks definition; disabling Projects or Clients disables Tasks; own, assigned and base SQL; milestone audit ids;
+  - `server/modules/tasks/tests/scope.test.ts`: Own, Assigned and All; the project-scope intersection, including All with `projects.view` Own or Assigned; no `projects.view`; Super Admin; `view_activity`; revocation by team removal; Tasks or Projects disabled; inactive employee; repository lookups and locks (not found, version, forbidden key, closed project); milestone visibility; task and milestone entries in the global audit log, and payload redaction.
+- Visible effect before T4: Tasks appears in Administration → Modules and its permissions in the role editor. There are no task pages or actions yet.
+
+Verification: **NOT RUN — Awaiting manual execution by the user.**

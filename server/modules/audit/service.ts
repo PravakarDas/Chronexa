@@ -22,7 +22,7 @@ import { writeAudit } from "@/server/core/audit/write";
 import type { Actor } from "@/server/core/authz/actor";
 import { type Grant, authorize, grantOf } from "@/server/core/authz/authorize";
 import { maskFields } from "@/server/core/authz/fields";
-import { scopeWhere } from "@/server/core/authz/scope";
+import { scopeSubject, scopeWhere } from "@/server/core/authz/scope";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
 
@@ -86,7 +86,7 @@ export function entityScopeWhere(
       parts.push(
         or(
           ne(auditLog.entityType, entityType),
-          sql`${auditLog.entityId} in (${def.recordIds(cond)})`,
+          sql`${auditLog.entityId} in (${def.recordIds(cond, scopeSubject(actor, registry))})`,
         )!,
       );
     }
@@ -167,7 +167,7 @@ async function visibleRecordIds(
       sql`, `,
     );
     const result = await db.execute<{ id: string }>(
-      sql`select r.id from (${def.recordIds(cond)}) as r(id) where r.id in (${list})`,
+      sql`select r.id from (${def.recordIds(cond, scopeSubject(actor, registry))}) as r(id) where r.id in (${list})`,
     );
     return new Set(result.rows.map((r) => r.id));
   }

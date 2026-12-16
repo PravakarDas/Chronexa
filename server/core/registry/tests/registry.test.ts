@@ -32,6 +32,7 @@ describe("registry validation", () => {
       "settings",
       "clients",
       "projects",
+      "tasks",
     ]);
   });
 
@@ -150,6 +151,125 @@ describe("registry validation", () => {
     expect(appRegistry.moduleForEntityType("project_status")?.key).toBe(
       "projects",
     );
+  });
+
+  it("registers Tasks as an optional module that depends on Projects", () => {
+    const m = appRegistry.getModule("tasks")!;
+    expect(m.label).toBe("Tasks & milestones");
+    expect(m.core).toBe(false);
+    expect(m.defaultEnabled).toBe(true);
+    expect(m.dependsOn).toEqual(["projects"]);
+    expect(Object.keys(m.actions)).toEqual([
+      "view",
+      "create",
+      "update",
+      "assign",
+      "change_status",
+      "cancel",
+      "manage_dependencies",
+      "manage_milestones",
+      "manage_statuses",
+      "view_activity",
+    ]);
+    expect(m.actions.view.scopes).toEqual(["own", "assigned", "all"]);
+    expect(m.actions.view_activity.scopes).toEqual(["own", "assigned", "all"]);
+    expect(m.actions.view_activity.requires).toEqual(["view"]);
+    expect(m.actions.cancel.requires).toEqual(["change_status"]);
+    for (const a of [
+      "create",
+      "update",
+      "assign",
+      "change_status",
+      "manage_dependencies",
+      "manage_milestones",
+      "manage_statuses",
+    ]) {
+      expect(m.actions[a].scopes).toBeUndefined();
+      expect(m.actions[a].requires).toEqual(["view"]);
+    }
+    // No field groups; deferred features (comments, bulk) register nothing.
+    expect(m.fields).toBeUndefined();
+    expect(m.actions.comment).toBeUndefined();
+    expect(m.actions.bulk_update).toBeUndefined();
+    for (const t of ["task", "milestone", "task_status"]) {
+      expect(appRegistry.moduleForEntityType(t)?.key).toBe("tasks");
+    }
+    expect(Object.keys(m.auditRecordScope ?? {})).toEqual([
+      "task",
+      "milestone",
+    ]);
+    expect(m.auditRedaction?.task).toEqual({
+      omit: ["description"],
+      references: { projectId: "project", clientId: "client" },
+    });
+    expect(m.auditRedaction?.milestone).toEqual(m.auditRedaction?.task);
+  });
+
+  it("disabling Projects or Clients disables Tasks", () => {
+    for (const off of ["projects", "clients"]) {
+      const enabled = resolveEnabledModules(
+        appRegistry,
+        new Map([[off, false]]),
+      );
+      expect(enabled.has("tasks"), off).toBe(false);
+    }
+    expect(resolveEnabledModules(appRegistry, new Map()).has("tasks")).toBe(
+      true,
+    );
+  });
+
+  it("Tasks' own and assigned scopes: owned tasks; assignments and the project team", () => {
+    const m = appRegistry.getModule("tasks")!;
+    const subject = { userId: "u", grantScope: () => "all" as const };
+    const own = sqlText(m.scope!.own!(subject));
+    expect(own).toMatch(/"task"\."owner_user_id"/);
+    expect(own).not.toMatch(/assignment/);
+    const assigned = sqlText(m.scope!.assigned!(subject));
+    expect(assigned).toMatch(/task_assignment/);
+    expect(assigned).toMatch(/project_assignment/);
+    expect(assigned).toMatch(/removed_at/);
+    expect(assigned).toMatch(/"project"\."owner_user_id"/);
+  });
+
+  it("Tasks' base scope is the projects.view scope, read through grantScope only", () => {
+    const base = appRegistry.getModule("tasks")!.scope!.base!;
+    const asked: string[] = [];
+    const at = (scope: "own" | "assigned" | "all" | null) =>
+      base({
+        userId: "u",
+        grantScope: (k) => {
+          asked.push(k);
+          return scope;
+        },
+      });
+    // Fails closed without projects.view.
+    const none = at(null)!;
+    expect(sqlText(none)).toMatch(/false/);
+    expect(sqlText(none)).not.toMatch(/project/);
+    // projects.view All: no limit.
+    expect(at("all")).toBeUndefined();
+    // Own: owned projects only; Assigned: owned or team projects.
+    const own = sqlText(at("own")!);
+    expect(own).toMatch(/"project"\."owner_user_id"/);
+    expect(own).not.toMatch(/project_assignment/);
+    const assigned = sqlText(at("assigned")!);
+    expect(assigned).toMatch(/project_assignment/);
+    expect(own).toMatch(/"task"\."project_id"/);
+    expect(new Set(asked)).toEqual(new Set(["projects.view"]));
+  });
+
+  it("milestone audit ids follow the viewer's projects.view scope", () => {
+    const m = appRegistry.getModule("tasks")!;
+    const ids = (scope: "own" | "all" | null) =>
+      sqlText(
+        m.auditRecordScope!.milestone.recordIds(undefined, {
+          userId: "u",
+          grantScope: () => scope,
+        }),
+      );
+    expect(ids(null)).toMatch(/where false/);
+    expect(ids("all")).not.toMatch(/where/);
+    expect(ids("own")).toMatch(/"milestone"\."project_id"/);
   });
 
   it("rejects an audit record scope for an entity type the module does not own", () => {

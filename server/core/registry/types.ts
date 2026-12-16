@@ -61,10 +61,18 @@ export interface ScopeSubject {
 /**
  * Each module defines what "own" and "assigned" mean for its records. The
  * engine composes them: own → own; assigned → own OR assigned; all → none.
+ *
+ * `base`, when defined, is ANDed with the result at every scope, All
+ * included. It is for records that live inside another module's records
+ * and may never be visible outside that module's scope (tasks inside
+ * projects: base = the actor's projects.view scope, read through
+ * `grantScope`). It returns undefined for "no limit" and must fail closed
+ * (SQL false) when the other grant is missing.
  */
 export interface ScopeBuilders {
   own?: (subject: ScopeSubject) => SQL;
   assigned?: (subject: ScopeSubject) => SQL;
+  base?: (subject: ScopeSubject) => SQL | undefined;
 }
 
 /**
@@ -76,7 +84,12 @@ export interface ScopeBuilders {
  */
 export interface AuditRecordScope {
   action: string;
-  recordIds: (scopeCondition: SQL | undefined) => SQL;
+  /**
+   * `subject` is the viewer, for record types whose visibility is not the
+   * action's own record scope (milestones: any tasks.view scope inside the
+   * viewer's visible projects).
+   */
+  recordIds: (scopeCondition: SQL | undefined, subject: ScopeSubject) => SQL;
 }
 
 /**

@@ -33,7 +33,7 @@ Keys are defined in code by the module registry (`server/core/registry/`). The d
 | Assigned | Records assigned to the user, plus their own. Each module defines "assigned". |
 | All      | Every record.                                                                 |
 
-All > Assigned > Own. An action lists the scopes it supports; unscoped actions (for example `roles.edit`) have none. Scopes are applied as SQL conditions by `scopeWhere()`, so lists, counts, exports, search, sorting and totals all see the same rows.
+All > Assigned > Own. An action lists the scopes it supports; unscoped actions (for example `roles.edit`) have none. Scopes are applied as SQL conditions by `scopeWhere()`, so lists, counts, exports, search, sorting and totals all see the same rows. A module may also declare a `base` scope builder, ANDed with the result at every scope, All included. It is used by records that live inside another module's records and must never be visible outside that module's scope: Tasks uses it for the actor's `projects.view` scope.
 
 Current module definitions:
 
@@ -144,9 +144,9 @@ Duplication: the source must be visible; the target client must be active and ow
 
 The employee picker for assignments and owners exposes id and name only. No seeded role receives any Projects action or field permission; Super Admin holds them implicitly.
 
-### Tasks and milestones (planned, not yet implemented)
+### Tasks and milestones
 
-Approved on 2026-12-16 (plan: [plans/task-milestone-management.md](plans/task-milestone-management.md)). Not in the registry until task T3; this section is updated when it is.
+Approved on 2026-12-16 (plan: [plans/task-milestone-management.md](plans/task-milestone-management.md)). Registered in T3 (`server/core/registry/modules/tasks.ts`); the services that use these permissions arrive in T4–T9. The permissions already appear in Administration → Roles and Modules.
 
 Module `tasks` ("Tasks & milestones"), optional, enabled by default, depends on `projects` (so disabling Clients or Projects disables it).
 
@@ -232,7 +232,7 @@ Audit entries are masked using the module that owns the entity type. Masking app
 
 Clients is the first module with field groups. Its services apply them in every list, detail, search, activity view and write; audit payloads keep protected values at the top level only (never nested), and internal-note text is never written to the audit log (only `internalNotesChanged: true`).
 
-**Record scope in the global audit log.** A module can declare `auditRecordScope` in the registry. For Clients, entries with `entity_type = 'client'` are visible in Administration → Audit log and its CSV export only for clients the viewer can see through `clients.view`. Without `clients.view` (or with the module disabled) no client entries are shown, whatever the `audit.view` scope. The registry rejects an `auditRecordScope` whose entity type or action does not belong to the module.
+**Record scope in the global audit log.** A module can declare `auditRecordScope` in the registry. Its `recordIds` builder receives the viewer's scope condition and, since T3 of Tasks, the viewer (`ScopeSubject`), for record types whose visibility is not the action's own scope. Milestones use it: a milestone entry is visible to holders of `tasks.view` (any scope) when the milestone's project is inside their `projects.view` scope. Task entries follow the full task scope, project scope included. Task and milestone payloads drop `description`, and keep `projectId` and `clientId` only for readers who can see that project or client. For Clients, entries with `entity_type = 'client'` are visible in Administration → Audit log and its CSV export only for clients the viewer can see through `clients.view`. Without `clients.view` (or with the module disabled) no client entries are shown, whatever the `audit.view` scope. The registry rejects an `auditRecordScope` whose entity type or action does not belong to the module.
 
 ## Enforcement rules for all code
 
