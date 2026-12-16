@@ -607,3 +607,31 @@ Verification of these corrections: **NOT RUN — Awaiting manual execution by th
 ### Status
 
 Not complete. Review corrections M1, L1, L2 (migration 0008 now written) and L3 await the user's verification run and the application of 0008 to the development database. Not pushed or merged.
+
+## Task & Milestone Management (branch `feat/task-milestone-management`, 2026-12-16)
+
+Working rule unchanged: Claude does not run builds, tests, lint, typecheck, audits, migrations or database commands; the user runs them and commits each approved task.
+
+Plan, decisions D1–D12 and clarifications C1–C7 approved by the user on 2026-12-16: [plans/task-milestone-management.md](plans/task-milestone-management.md). Confirmed rules: [BUSINESS_RULES.md](BUSINESS_RULES.md) ("Tasks and milestones"); planned permissions: [PERMISSIONS.md](PERMISSIONS.md) ("Tasks and milestones (planned)").
+
+### Prerequisite
+
+Migration 0008 (`project_restore_guard`, Project Management review L2) is written but, per the last record above, not yet applied to the development database and not yet verified. Task T2 (migration 0009) starts only after the user confirms both.
+
+### Tasks
+
+| Task                              | Status                                     |
+| --------------------------------- | ------------------------------------------ |
+| T1                                | Done (documentation only), awaiting review |
+| T2                                | Not started (waits for 0008)               |
+| T3–T12, T15                       | Not started                                |
+| T13 comments, T14 bulk operations | Deferred                                   |
+
+### T1 — decisions and plan (documentation only)
+
+- Added `docs/plans/task-milestone-management.md` (decisions, clarifications, schema outline, tasks, verification commands).
+- `BUSINESS_RULES.md`: "Tasks and milestones" rules (ownership vs assignment, team removal, project cancellation cascade, progress display, company-timezone dates, deferred notifications).
+- `PERMISSIONS.md`: planned `tasks` catalogue and scopes (not yet registered).
+- `ROADMAP.md`: Day 5–6 part 2 status note.
+
+No code, schema, migration or test changes. Verification: not applicable (documentation only).

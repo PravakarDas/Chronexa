@@ -144,6 +144,33 @@ Duplication: the source must be visible; the target client must be active and ow
 
 The employee picker for assignments and owners exposes id and name only. No seeded role receives any Projects action or field permission; Super Admin holds them implicitly.
 
+### Tasks and milestones (planned, not yet implemented)
+
+Approved on 2026-12-16 (plan: [plans/task-milestone-management.md](plans/task-milestone-management.md)). Not in the registry until task T3; this section is updated when it is.
+
+Module `tasks` ("Tasks & milestones"), optional, enabled by default, depends on `projects` (so disabling Clients or Projects disables it).
+
+| Action                | Allows                                                                                                                     | Requires        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `view`                | List, board and open tasks and milestones in scope                                                                         | —               |
+| `create`              | Create tasks and subtasks in visible, open, non-archived projects; the creator becomes the owner                           | `view`          |
+| `update`              | Edit name, description, dates, priority, milestone, parent and visibility. Changing the owner also needs `view` at **All** | `view`          |
+| `assign`              | Add and remove task assignees (project owner and team members only)                                                        | `view`          |
+| `change_status`       | Move between statuses, complete and reopen                                                                                 | `view`          |
+| `cancel`              | Cancel tasks, including the optional cancellation of open subtasks                                                         | `change_status` |
+| `manage_dependencies` | Add and remove dependencies                                                                                                | `view`          |
+| `manage_milestones`   | Create, edit, reorder, complete, cancel and reopen milestones                                                              | `view`          |
+| `manage_statuses`     | Administer task statuses (Administration → Task statuses)                                                                  | `view`          |
+| `view_activity`       | See the history of a task or milestone in scope                                                                            | `view`          |
+
+Scopes (`view`, `view_activity`): **Own** = tasks the employee owns. **Assigned** = Own, plus tasks with a current assignment of the employee, plus every task of projects the employee owns or is currently assigned to. **All** = every task. Every scope is intersected with the employee's `projects.view` scope, evaluated in SQL through `ScopeSubject.grantScope("projects.view")` without evaluating the Projects scope builders: a task in a project outside that scope is never visible, and without `projects.view` no task is. Milestones are visible to holders of `tasks.view` (any scope) inside visible projects. Out-of-scope and missing tasks and milestones are both not found.
+
+Ownership and assignment: the owner (one per task) defines the Own scope; assignees (zero or more) widen the Assigned scope. Neither grants a permission. Both must be the project owner or a current project team member when chosen; leaving the team ends task assignments and passes ownership of open tasks to the project owner (BUSINESS_RULES.md). Adding an assignee to the project team at the same time also needs `projects.manage_assignments`.
+
+Project actions: cancelling a project (`projects.cancel`) also cancels its open tasks and open milestones without any task permission; completing a project is refused while it has open tasks.
+
+No field groups. Description text is never written to the audit log. The client of a task's project is shown only when the viewer's `clients.view` covers it (as for projects). Audit: `task` and `milestone` entries are limited to the viewer's task scope in the global audit log and CSV, and the `projectId` in their payloads is returned only to readers who can see that project. The assignee and owner pickers expose id and name only. No seeded role receives these permissions; Super Admin holds them implicitly.
+
 ## Seeded roles (migration 0001)
 
 | Role                    | Grants                                                                                                                                             |
