@@ -445,15 +445,17 @@ Verification of this correction pass: **NOT RUN — Awaiting manual execution by
 
 ### Final review (read-only, `/chronexa-review`, 2026-12-16)
 
-Reviewed: client scope on every read, mutation, Server Action and page; field-level masking in detail, list, search, counts, activity, global audit list and CSV; note text kept out of the audit log; database triggers, constraints and runtime grants; contact locking and the primary-contact rules; compatibility with RBAC, Employees and Audit. No critical, high or medium findings. Low findings, not fixed (recorded for a later pass):
+Reviewed: client scope on every read, mutation, Server Action and page; field-level masking in detail, list, search, counts, activity, global audit list and CSV; note text kept out of the audit log; database triggers, constraints and runtime grants; contact locking and the primary-contact rules; compatibility with RBAC, Employees and Audit. No critical, high or medium findings. Low findings and decisions (user, 2026-12-16):
 
-1. Renaming a phone-only contact without `contact_details.read` can fail with "This contact already exists" when another phone-only contact of the same client has that name and the same (hidden) number. That reveals only that the two hidden numbers are equal, to a user who already manages that client's contacts. Possible fix: block name changes on phone-only contacts for users who cannot read contact details.
-2. `rethrowClientError` reports every PostgreSQL 42501 as "client is archived". A missing runtime grant (for example after forgetting to re-run `runtime-privileges.sql`) would show that misleading message. Possible fix: map 42501 to the archived message only when it comes from the archived guards.
-3. If a user row were ever deleted, `ON DELETE SET NULL` on an archived client or its contacts would be refused by the archived-client guards. The application never deletes users.
-4. The trigger-level primary-contact check is a safety net for direct SQL; concurrent direct-SQL writers are serialised by row locks and the unique index, not by the guard's `FOR SHARE` on the client. The services lock the client row `FOR UPDATE`.
-5. Reference-data audit entries use the pre-lock `actor.userId` rather than the re-loaded actor (same user id; cosmetic).
-6. Clients keep a deactivated employee as owner until someone with All scope reassigns them; there is no bulk reassignment yet.
+1. **Fixed — hidden phone comparison through renames.** Renaming a phone-only contact could fail as a duplicate when another phone-only contact had that name and the same hidden number. `updateContact` now refuses any name change without `clients.fields.contact_details.read` (`FIELD_FORBIDDEN`, same answer for every contact, so it reveals neither matching numbers nor whether a contact has an email). The job title stays editable; the contact form shows the name read-only for these users. Tests: `contacts.test.ts` ("renaming cannot reveal hidden phone numbers").
+2. **Fixed — misleading archived message.** `rethrowClientError` now gives the archived-client message only for the two archived guards of migration 0005 (exact messages in `ARCHIVED_GUARD_MESSAGES`, checked against the database by a test). Other 42501 errors (other guards, missing runtime grants) get the generic "This record is protected and cannot be changed that way." with no database details. Tests: `errors.test.ts`.
+3. **Confirmed, fix proposed, awaiting approval — direct-SQL concurrency.** Through the services the rule holds (every contact change locks the client row `FOR UPDATE`). With direct SQL, two concurrent transactions on one client can both pass the commit-time check on their own snapshots: one inserts an active non-primary contact while the other deactivates the only (primary) contact; both commit and the client has an active contact and no primary. "At most one primary" and "primary is active" cannot be broken (unique index, row check). Proposed additive migration 0006: `CREATE OR REPLACE` of `chronexa_client_contact_primary_check()` taking a per-client transaction advisory lock before counting. Not written to `db/migrations/` until approved.
+4. **Deferred — user deletion against archived clients.** `ON DELETE SET NULL` from `user` would be refused by the archived-client guards. The application never deletes users.
+5. **Deferred — cosmetic audit detail.** Reference-data audit entries use the pre-lock `actor.userId` (same id as the re-loaded actor).
+6. **Deferred — bulk owner reassignment.** Clients keep a deactivated owner until someone with All scope reassigns them one by one.
+
+Verification of fixes 1 and 2: **NOT RUN — Awaiting manual execution by the user.**
 
 ### Status
 
-Client and Company Management is complete and verified on `feat/client-management`. Not committed, pushed or merged. Project Management not started.
+Client and Company Management is complete and verified on `feat/client-management`, except the review fixes 1 and 2 above (verification pending) and the decision on proposed migration 0006. Not committed, pushed or merged. Project Management not started.

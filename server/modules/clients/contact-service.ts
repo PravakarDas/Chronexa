@@ -22,8 +22,13 @@ import { db } from "@/db";
 import { writeAudit } from "@/server/core/audit/write";
 import type { Actor } from "@/server/core/authz/actor";
 import { authorize } from "@/server/core/authz/authorize";
-import { conflict, notFound, validation } from "@/server/core/authz/errors";
-import { assertWritableFields } from "@/server/core/authz/fields";
+import {
+  AppError,
+  conflict,
+  notFound,
+  validation,
+} from "@/server/core/authz/errors";
+import { assertWritableFields, canField } from "@/server/core/authz/fields";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
 import {
@@ -234,6 +239,22 @@ export async function updateContact(
         phone: keys.includes("phone") ? data.phone : contact.phone,
         jobTitle: keys.includes("jobTitle") ? data.jobTitle : contact.jobTitle,
       };
+      // A contact's name is part of the phone-only uniqueness rule (name +
+      // phone digits). Without read access to contact details, a rename
+      // could reveal whether two hidden phone numbers match (through the
+      // duplicate check or the unique index). Refusing only phone-only
+      // contacts would reveal whether a contact has an email, so any name
+      // change needs contact_details.read. Sending the unchanged name is fine.
+      if (
+        next.name !== contact.name &&
+        !canField(me, MODULE, "contact_details", "read", registry)
+      ) {
+        throw new AppError(
+          "FIELD_FORBIDDEN",
+          "Changing a contact's name needs access to contact details.",
+          { field: "name" },
+        );
+      }
       if (next.email === null && next.phone === null) {
         throw validation("Some values are not valid.", {
           issues: [

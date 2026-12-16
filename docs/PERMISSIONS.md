@@ -91,7 +91,7 @@ Client field groups:
 | `internal_notes`  | `internalNotes`                                                                                 |
 | `contact_details` | client `phone` and `address`; contact `email` and `phone`; list `primaryContactEmail` / `Phone` |
 
-Without Read, these values are never sent to the browser and are not searched (so results and totals reveal nothing). Internal notes are never searched or sorted for anyone. Sending a protected property without Edit is refused, even when the value is unchanged. Creating a client with a primary contact needs `manage_contacts` and Edit on `contact_details`.
+Without Read, these values are never sent to the browser and are not searched (so results and totals reveal nothing). Internal notes are never searched or sorted for anyone. Sending a protected property without Edit is refused, even when the value is unchanged. Renaming a contact needs Read on `contact_details` (the name is part of the phone-only duplicate rule, so a rename could otherwise reveal whether two hidden numbers match); the job title stays editable with `manage_contacts` alone. Creating a client with a primary contact needs `manage_contacts` and Edit on `contact_details`.
 
 No seeded role receives any Clients action or field permission; Super Admin holds them implicitly. Reference data (countries, marketplaces, contact channels) is managed with `settings.view` / `settings.manage`; client forms read active options without settings permissions.
 

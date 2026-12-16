@@ -96,19 +96,36 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // ---------------------------------------------------------------- errors
 
-function pgCode(e: unknown): { code?: string; constraint?: string } {
-  const c = (e as { cause?: { code?: string; constraint?: string } })?.cause;
-  const d = e as { code?: string; constraint?: string };
+type PgErrorFields = { code?: string; constraint?: string; message?: string };
+
+function pgCode(e: unknown): PgErrorFields {
+  const c = (e as { cause?: PgErrorFields })?.cause;
+  const d = e as PgErrorFields;
+  // The driver error is either the error itself or its cause (Drizzle wraps it).
+  const pg = c?.code ? c : d;
   return {
-    code: c?.code ?? d?.code,
-    constraint: c?.constraint ?? d?.constraint,
+    code: pg?.code,
+    constraint: pg?.constraint,
+    message: pg?.message,
   };
 }
+
+/**
+ * Exact messages of the archived-client guards in migration 0005
+ * (chronexa_client_guard, chronexa_client_contact_guard). A test triggers
+ * both guards and checks these, so they stay in sync. Every other 42501
+ * (other guards, a missing runtime grant) gets the generic message from
+ * translateDbError, without database details.
+ */
+export const ARCHIVED_GUARD_MESSAGES: readonly string[] = [
+  "An archived client is read-only; restore it first",
+  "Contacts of an archived client cannot be changed",
+];
 
 /** Friendly messages for the client tables' constraints; others are generic. */
 export function rethrowClientError(e: unknown): never {
   if (e instanceof AppError) throw e;
-  const { code, constraint } = pgCode(e);
+  const { code, constraint, message } = pgCode(e);
   if (code === "23505") {
     if (constraint === "client_contact_email_uq") {
       throw conflict(
@@ -129,8 +146,12 @@ export function rethrowClientError(e: unknown): never {
       );
     }
   }
-  if (code === "42501") {
-    throw conflict("This client is archived and read-only. Restore it first.");
+  if (
+    code === "42501" &&
+    message !== undefined &&
+    ARCHIVED_GUARD_MESSAGES.includes(message)
+  ) {
+    throw conflict(ARCHIVED_MESSAGE);
   }
   translateDbError(e);
 }

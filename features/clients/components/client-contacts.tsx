@@ -177,6 +177,7 @@ export function ClientContacts({
         clientId={clientId}
         editing={editing}
         contactEdit={contactEdit}
+        contactRead={contactRead}
         onClose={() => setEditing(null)}
       />
       <DeactivateDialog
@@ -193,11 +194,14 @@ function ContactDialog({
   clientId,
   editing,
   contactEdit,
+  contactRead,
   onClose,
 }: {
   clientId: string;
   editing: Editing;
   contactEdit: boolean;
+  /** Without it, an existing contact's name cannot change (see updateContact). */
+  contactRead: boolean;
   onClose: () => void;
 }) {
   const { run, isPending, error, clearError } = useServerAction();
@@ -237,10 +241,19 @@ function ContactDialog({
     if (res.ok) onClose();
   }
 
+  const nameLocked = editing?.mode === "edit" && !contactRead;
   const input = (k: keyof typeof v, label: string, type = "text", max = 100) => (
     <div className="space-y-1.5">
       <Label htmlFor={`contact-${k}`}>{label}</Label>
-      <Input id={`contact-${k}`} type={type} value={v[k]} onChange={set(k)} maxLength={max} autoComplete="off" />
+      <Input
+        id={`contact-${k}`}
+        type={type}
+        value={v[k]}
+        onChange={set(k)}
+        maxLength={max}
+        autoComplete="off"
+        readOnly={k === "name" && nameLocked}
+      />
     </div>
   );
 
@@ -253,7 +266,9 @@ function ContactDialog({
             <DialogDescription>
               {contactEdit
                 ? "An email address or a phone number is required. Email addresses are stored in lower case."
-                : "You can change the name and job title. Email and phone are hidden for your role."}
+                : nameLocked
+                  ? "You can change the job title. The name, email and phone need access to contact details."
+                  : "You can change the name and job title. Email and phone are hidden for your role."}
             </DialogDescription>
           </DialogHeader>
           <div className="my-4 grid gap-4 sm:grid-cols-2">

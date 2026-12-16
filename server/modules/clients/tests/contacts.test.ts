@@ -425,7 +425,7 @@ describe("editing", () => {
     });
   });
 
-  it("without contact-detail edit access, only name and job title can change", async () => {
+  it("without contact-detail access, only the job title can change", async () => {
     const { clientId } = await makeClient(ctx.superAdmin);
     const a = await addContact(ctx.superAdmin, {
       clientId,
@@ -451,11 +451,141 @@ describe("editing", () => {
         }),
       ),
     ).toBe("FIELD_FORBIDDEN");
+    // Job title changes work; sending the unchanged name (as the form does) is fine.
     await updateContact(limited.actor, {
       contactId: a.contactId,
       expectedVersion: 1,
-      name: "Renamed A",
+      name: "Contact A",
+      jobTitle: "Buyer",
     });
+    // A rename needs contact_details.read (see the next block).
+    expect(
+      await errorCode(
+        updateContact(limited.actor, {
+          contactId: a.contactId,
+          expectedVersion: 2,
+          name: "Renamed A",
+        }),
+      ),
+    ).toBe("FIELD_FORBIDDEN");
+  });
+});
+
+describe("renaming cannot reveal hidden phone numbers", () => {
+  async function refusal(p: Promise<unknown>) {
+    try {
+      await p;
+    } catch (e) {
+      const err = e as AppError;
+      return { code: err.code, message: err.message, details: err.details };
+    }
+    return null;
+  }
+
+  it("without contact_details.read, a rename is refused the same way whether or not the hidden numbers match", async () => {
+    const { clientId } = await makeClient(ctx.superAdmin);
+    const shared = "+44 20 7946 0100";
+    // Two phone-only contacts with the same number, and one with another number.
+    await addContact(ctx.superAdmin, {
+      clientId,
+      name: "Desk Person",
+      phone: shared,
+    });
+    const same = await addContact(ctx.superAdmin, {
+      clientId,
+      name: "Same Number",
+      phone: shared,
+    });
+    const other = await addContact(ctx.superAdmin, {
+      clientId,
+      name: "Other Number",
+      phone: "+44 20 7946 0200",
+    });
+    const limited = await employeeWith(NO_FIELD_GRANTS);
+
+    const matching = await refusal(
+      updateContact(limited.actor, {
+        contactId: same.contactId,
+        expectedVersion: 1,
+        name: "Desk Person",
+      }),
+    );
+    const notMatching = await refusal(
+      updateContact(limited.actor, {
+        contactId: other.contactId,
+        expectedVersion: 1,
+        name: "Desk Person",
+      }),
+    );
+    expect(matching).toEqual({
+      code: "FIELD_FORBIDDEN",
+      message: "Changing a contact's name needs access to contact details.",
+      details: { field: "name" },
+    });
+    expect(notMatching).toEqual(matching);
+
+    // Same answer for a contact that has an email (no hint about email presence).
+    const withEmail = await addContact(ctx.superAdmin, {
+      clientId,
+      name: "Has Email",
+      email: "has.email@example.test",
+    });
+    expect(
+      await refusal(
+        updateContact(limited.actor, {
+          contactId: withEmail.contactId,
+          expectedVersion: 1,
+          name: "New Name",
+        }),
+      ),
+    ).toEqual(matching);
+
+    // Nothing changed.
+    const names = (await contactsOf(clientId)).map((c) => c.name).sort();
+    expect(names).toEqual([
+      "Desk Person",
+      "Has Email",
+      "Other Number",
+      "Same Number",
+    ]);
+  });
+
+  it("with read access (no edit), renames work and duplicates are reported as before", async () => {
+    const { clientId } = await makeClient(ctx.superAdmin);
+    const shared = "+44 20 7946 0300";
+    await addContact(ctx.superAdmin, {
+      clientId,
+      name: "Desk Person",
+      phone: shared,
+    });
+    const same = await addContact(ctx.superAdmin, {
+      clientId,
+      name: "Same Number",
+      phone: shared,
+    });
+    const reader = await employeeWith([
+      ...NO_FIELD_GRANTS,
+      ["clients.fields.contact_details.read", null],
+    ]);
+    expect(
+      await errorCode(
+        updateContact(reader.actor, {
+          contactId: same.contactId,
+          expectedVersion: 1,
+          name: "Desk Person",
+        }),
+      ),
+    ).toBe("CONFLICT");
+    await updateContact(reader.actor, {
+      contactId: same.contactId,
+      expectedVersion: 1,
+      name: "Front Desk",
+    });
+    const [row] = await db
+      .select()
+      .from(clientContact)
+      .where(eq(clientContact.id, same.contactId));
+    expect(row.name).toBe("Front Desk");
   });
 });
 
@@ -661,14 +791,12 @@ describe("concurrency (parent client row lock)", () => {
     }
     const versions = await Promise.all(ids.map(versionOf));
     const results = await Promise.allSettled(
-      ids
-        .slice(1)
-        .map((id, i) =>
-          setPrimaryContact(ctx.superAdmin, {
-            contactId: id,
-            expectedVersion: versions[i + 1],
-          }),
-        ),
+      ids.slice(1).map((id, i) =>
+        setPrimaryContact(ctx.superAdmin, {
+          contactId: id,
+          expectedVersion: versions[i + 1],
+        }),
+      ),
     );
     for (const r of results) {
       if (r.status === "rejected")
