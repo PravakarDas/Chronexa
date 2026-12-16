@@ -251,10 +251,19 @@ describe("L3: client ids in project audit payloads follow client access", () => 
       [...readerGrants, ["clients.view", "all"]],
       "All Client Reader",
     );
+    // Project access at Assigned: view AND view_activity narrowed together
+    // (an action may not be granted wider than its prerequisite, or
+    // authorize() refuses it). Client access comes only from the assignment.
     const assigned = await employeeWith(
       [
         ...readerGrants.map(
-          ([k, s]) => [k, k === "projects.view" ? "assigned" : s] as const,
+          ([k, s]) =>
+            [
+              k,
+              k === "projects.view" || k === "projects.view_activity"
+                ? "assigned"
+                : s,
+            ] as const,
         ),
         ["clients.view", "assigned"],
       ],

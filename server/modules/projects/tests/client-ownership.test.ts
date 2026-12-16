@@ -48,12 +48,11 @@ import {
   makeProject,
 } from "./helpers";
 
-let ctx: Awaited<ReturnType<typeof setupAccess>>;
 let boss: Awaited<ReturnType<typeof employeeWith>>;
 
 beforeEach(async () => {
   await resetDatabase();
-  ctx = await setupAccess();
+  await setupAccess();
   boss = await employeeWith(FULL, "Ownership Boss");
 });
 
@@ -88,9 +87,13 @@ async function rowCounts() {
   };
 }
 
-async function refused(p: Promise<unknown>) {
+/**
+ * Runs `op` only after counting rows, so its rejection is awaited (and
+ * asserted) at once and "before" really precedes the attempt.
+ */
+async function refused(op: () => Promise<unknown>) {
   const before = await rowCounts();
-  const code = await errorCode(p);
+  const code = await errorCode(op());
   expect(await rowCounts()).toEqual(before);
   return code;
 }
@@ -117,13 +120,13 @@ describe("assignment-derived client access cannot create projects", () => {
     // Carol does see the client (read-only).
     expect((await getClient(s.carol.actor, s.clientId)).id).toBe(s.clientId);
     expect(
-      await refused(
+      await refused(() =>
         createProject(s.carol.actor, { clientId: s.clientId, name: "Sneaky" }),
       ),
     ).toBe("FORBIDDEN");
     // Forged extras change nothing (direct requests take the same path).
     expect(
-      await refused(
+      await refused(() =>
         createProject(s.carol.actor, {
           clientId: s.clientId,
           name: "Sneaky 2",
@@ -146,7 +149,7 @@ describe("assignment-derived client access cannot create projects", () => {
       ["description", "links", "assignments", "pricing"],
     ]) {
       expect(
-        await refused(
+        await refused(() =>
           duplicateProject(s.carol.actor, {
             sourceProjectId: s.sourceProjectId,
             clientId: s.clientId,
@@ -171,7 +174,7 @@ describe("assignment-derived client access cannot create projects", () => {
       "NOT_FOUND",
     );
     expect(
-      await refused(
+      await refused(() =>
         createProject(s.carol.actor, { clientId: s.clientId, name: "Later" }),
       ),
     ).toBe("NOT_FOUND");

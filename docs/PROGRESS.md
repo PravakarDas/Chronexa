@@ -584,6 +584,26 @@ Reviewed: project scopes and every service entry point (Server Actions are thin 
 
 Verification of these corrections: **NOT RUN — Awaiting manual execution by the user.**
 
+### Verification of the review corrections (by the user, 2026-12-16, as reported; commit `55959fa` with 0008 still a placeholder)
+
+| Check               | Result                                                |
+| ------------------- | ----------------------------------------------------- |
+| `pnpm typecheck`    | Pass                                                  |
+| `pnpm lint`         | 1 warning: unused `ctx` in `client-ownership.test.ts` |
+| `pnpm test`         | 603 passed, 11 failed                                 |
+| `pnpm test:http`    | 167 / 167 passed                                      |
+| `pnpm build`        | Pass                                                  |
+| `pnpm audit --prod` | Only the known moderate esbuild advisory              |
+
+Causes and corrections:
+
+- **Migration 0008 was still the Drizzle placeholder** (the restore-guard tests failed: no trigger, no message in the file). The approved SQL is now in `db/migrations/0008_project_restore_guard.sql`; journal (idx 8) and `meta/0008_snapshot.json` (equal to 0007 apart from ids) are as generated; migrations 0000–0007 unchanged since `32d2233`. `chronexa_test` is recreated and migrated on every run, so the tests pick it up. The development database must not have recorded the placeholder; check before `pnpm db:migrate` (command in the task report).
+- **`audit-privacy.test.ts` (test fixture).** The "Assigned Reader" narrowed `projects.view` to Assigned but kept `projects.view_activity` at All; `authorize()` refuses an action granted wider than its prerequisite, so `listProjectActivity` refused. Both are now Assigned. Production authorization and redaction rules unchanged; coverage kept (owner, All, assignment-derived, unauthorised readers).
+- **Unhandled rejection in `client-ownership.test.ts` (test helper).** `refused()` received an already-started promise and awaited the row count before attaching a handler, so a fast FORBIDDEN rejected unhandled (and "before" was counted after the attempt began). It now takes a function and starts the operation after counting; every refusal is awaited and asserted.
+- **Lint:** unused `ctx` removed from `client-ownership.test.ts`.
+
+Verification of these corrections: **NOT RUN — Awaiting manual execution by the user.**
+
 ### Status
 
-Project Management is verified up to commit `32d2233`. Review corrections M1, L1 and L3 are written; L2 waits for the user to generate migration 0008 (`pnpm db:generate --custom --name project_restore_guard`), then the SQL is added, applied and everything is verified. Not pushed or merged.
+Not complete. Review corrections M1, L1, L2 (migration 0008 now written) and L3 await the user's verification run and the application of 0008 to the development database. Not pushed or merged.
