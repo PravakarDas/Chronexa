@@ -3,6 +3,7 @@
 import { db, pool } from "@/db";
 import { role, rolePermission } from "@/server/modules/access/schema";
 import { DEFAULT_ROLES } from "@/server/modules/access/defaults";
+import { DEFAULT_PROJECT_STATUSES } from "@/server/modules/projects/constants";
 import { assertConnectedToTestDatabase } from "./test-database";
 
 export async function resetDatabase(): Promise<void> {
@@ -19,8 +20,24 @@ export async function resetDatabase(): Promise<void> {
     await client.query(`
       TRUNCATE TABLE "audit_log", "employee_invitation", "employee", "role_permission", "role",
         "module_setting", "session", "account", "verification", "user",
-        "rate_limit", "client_contact", "client", "reference_item"
+        "rate_limit", "project_status_change", "project_zoho_application",
+        "project_link", "project_pricing", "project_assignment", "project",
+        "project_status", "client_contact", "client", "reference_item"
       RESTART IDENTITY CASCADE`);
+    // Default project statuses (migration 0007), re-inserted in one
+    // statement so the deferred status-set check sees all of them at commit.
+    // RESTART IDENTITY above also restarts project_code_seq.
+    await client.query(
+      `INSERT INTO "project_status" ("label", "category", "color", "sort_order", "is_default")
+       SELECT * FROM unnest($1::text[], $2::project_status_category[], $3::text[], $4::int[], $5::boolean[])`,
+      [
+        DEFAULT_PROJECT_STATUSES.map((s) => s.label),
+        DEFAULT_PROJECT_STATUSES.map((s) => s.category),
+        DEFAULT_PROJECT_STATUSES.map((s) => s.color),
+        DEFAULT_PROJECT_STATUSES.map((s) => s.sortOrder),
+        DEFAULT_PROJECT_STATUSES.map((s) => s.isDefault),
+      ],
+    );
     // The ISO country list is preloaded by migration 0005 and is not
     // truncated; tests that deactivate countries are undone here. RESTART
     // IDENTITY above also restarts client_code_seq (owned by client.code).

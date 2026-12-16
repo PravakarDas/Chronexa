@@ -18,6 +18,13 @@ export const REFERENCE_CATEGORIES = {
     singular: "Contact channel",
     description: "How a client prefers to be contacted.",
   },
+  // Projects (migration 0007): a project may use several applications.
+  // Starts empty; administrators add the names.
+  zoho_application: {
+    label: "Zoho applications",
+    singular: "Zoho application",
+    description: "Zoho products a project works with.",
+  },
 } as const;
 
 export type ReferenceCategory = keyof typeof REFERENCE_CATEGORIES;

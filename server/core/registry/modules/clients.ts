@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { client } from "../../../modules/clients/schema";
+import { clientsReachedThroughProjects } from "../../../modules/projects/scope-sql";
 import { defineModule } from "../registry";
 
 // Clients and their contacts. Optional module (Projects will depend on it).
@@ -8,17 +9,21 @@ import { defineModule } from "../registry";
 //
 // Record scope (clients.view, clients.view_activity):
 //   own      = clients whose owner (owner_user_id) is the employee;
-//   assigned = own, plus clients reached through the employee's authorised
-//              project assignments. Project Management does not exist yet,
-//              so the assigned part matches nothing (fails closed) and
-//              Assigned currently gives exactly the Own clients;
+//   assigned = own, plus clients reached through projects: a non-archived
+//              project of the client that the employee owns or is currently
+//              assigned to, AND that their projects.view grant allows
+//              (clientsReachedThroughProjects). Without projects.view, or
+//              with Projects disabled, Assigned gives exactly the Own
+//              clients;
 //   all      = every client.
 // Developers are assigned to projects, never directly to clients, so client
 // ownership is not an assignment.
 //
 // Mutating actions have no scope of their own: they apply only to clients
-// inside the actor's clients.view scope. Contacts, notes and activity are
-// always reached through their parent client.
+// inside the actor's clients.view scope AND that the actor owns, unless
+// clients.view is held at All (lockClientForChange). Project-derived access
+// is read-only. Contacts, notes and activity are always reached through
+// their parent client.
 export const clientsModule = defineModule({
   key: "clients",
   label: "Clients",
@@ -96,8 +101,13 @@ export const clientsModule = defineModule({
   },
   scope: {
     own: (subject) => eq(client.ownerUserId, subject.userId),
-    // Fails closed until Project Management exists (see above).
-    assigned: () => sql`false`,
+    // Read access through projects (see above). Resolves the projects.view
+    // grant without evaluating the Projects scope builders (no recursion).
+    assigned: (subject) =>
+      clientsReachedThroughProjects(
+        subject.userId,
+        subject.grantScope("projects.view"),
+      ),
   },
   entityTypes: ["client"],
   // Global audit log: client entries are shown only for clients inside the

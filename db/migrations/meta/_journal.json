@@ -43,6 +43,20 @@
       "when": 1797328686349,
       "tag": "0005_shocking_firebrand",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797401034863,
+      "tag": "0006_client_contact_primary_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797401036051,
+      "tag": "0007_project_management",
+      "breakpoints": true
     }
   ]
 }

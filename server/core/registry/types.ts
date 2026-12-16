@@ -48,6 +48,14 @@ export interface FieldGroupDef {
 /** The minimum an actor exposes to a module's scope builders. */
 export interface ScopeSubject {
   userId: string;
+  /**
+   * The actor's effective scope for another module's scoped action (for
+   * example "projects.view"), or null when it is not granted, unknown, its
+   * module is disabled or a prerequisite is missing. Resolved by authorize()
+   * without evaluating any scope builder, so a builder that asks for
+   * another module's grant cannot recurse.
+   */
+  grantScope: (permissionKey: string) => Scope | null;
 }
 
 /**

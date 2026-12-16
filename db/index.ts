@@ -4,6 +4,7 @@ import * as auditSchema from "../server/core/audit/schema";
 import * as accessSchema from "../server/modules/access/schema";
 import * as clientsSchema from "../server/modules/clients/schema";
 import * as employeesSchema from "../server/modules/employees/schema";
+import * as projectsSchema from "../server/modules/projects/schema";
 import * as referenceDataSchema from "../server/modules/reference-data/schema";
 import * as authSchema from "./schema";
 
@@ -13,6 +14,7 @@ const schema = {
   ...employeesSchema,
   ...referenceDataSchema,
   ...clientsSchema,
+  ...projectsSchema,
   ...auditSchema,
 };
 

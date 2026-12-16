@@ -7,7 +7,7 @@ import "server-only";
 import { type SQL, or, sql } from "drizzle-orm";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import type { Actor } from "./actor";
-import type { Grant } from "./authorize";
+import { type Grant, grantOf } from "./authorize";
 
 export function scopeWhere(
   actor: Actor,
@@ -16,7 +16,10 @@ export function scopeWhere(
 ): SQL | undefined {
   if (grant.scope === null || grant.scope === "all") return undefined;
   const builders = registry.getModule(grant.moduleKey)?.scope;
-  const subject = { userId: actor.userId };
+  const subject = {
+    userId: actor.userId,
+    grantScope: (key: string) => grantOf(actor, key, registry)?.scope ?? null,
+  };
   if (grant.scope === "own") {
     return builders?.own ? builders.own(subject) : sql`false`;
   }

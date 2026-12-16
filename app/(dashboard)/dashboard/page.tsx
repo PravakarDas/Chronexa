@@ -13,6 +13,7 @@ import Link from "next/link";
 // exist. Shows only the areas this user can open.
 const AREAS = [
   { href: "/clients", title: "Clients", description: "Client companies, individuals and their contacts.", permission: "clients.view" },
+  { href: "/projects", title: "Projects", description: "Client projects, their teams and progress.", permission: "projects.view" },
   { href: "/admin/roles", title: "Roles", description: "Roles and their permissions.", permission: "roles.view" },
   { href: "/admin/employees", title: "Employees", description: "Employee role assignments.", permission: "employees.view" },
   { href: "/admin/modules", title: "Modules", description: "Company-wide module switches.", permission: "modules.view" },

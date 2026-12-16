@@ -17,6 +17,27 @@
   - **Reference data:** marketplaces and contact channels start empty and are maintained in Administration → Reference data. Items are deactivated or archived, never deleted; records keep them. Labels are unique per list, ignoring case.
   - **Internal notes:** their text is never stored in audit history; only the fact that notes changed.
   - **Welcome email:** deferred to the Client Portal phase. Requirements kept: includes the portal URL; historical imports never send it automatically; authorised manual resend.
+  - **Archiving with projects (2026-12-16):** a client with open or on-hold, non-archived projects cannot be archived. The message names no projects and no count.
+  - **Access through projects (2026-12-16):** owners and current assignees of non-archived projects (any status category) can view the project's client when their role grants `clients.view` at Assigned and `projects.view` with a scope that includes the project. This access is read-only: changing a client needs ownership of the client or `clients.view` at All. It ends on the next request when the assignment is removed, the permission is revoked, the project is archived, the Projects module is disabled or the employee is deactivated (reactivation restores it through assignments that are still current).
+- Projects (confirmed 2026-12-16, Project Management):
+  - **Codes:** `PRJ-00001` upwards from a database sequence; unique, immutable, never reused; gaps allowed; widens past `PRJ-99999`.
+  - **Client:** every project belongs to exactly one client, chosen at creation and never changed (also enforced by the database). New projects need an active, non-archived client that the user can see.
+  - **Owner:** the creator by default. Choosing or changing the owner needs `projects.view` at All, and the owner must be an active employee.
+  - **Statuses:** administered in Administration → Project statuses (`projects.manage_statuses`). Seed: Not Started (default), In Progress, Under Review (open), On Hold (on hold), Completed (completed), Cancelled (cancelled). The category is fixed at creation. Exactly one default status, which is active and open. Every category keeps at least one active status; the default and the last active status of a category cannot be deactivated. Statuses are never deleted. Projects keep an inactive status; it cannot be newly chosen.
+  - **Lifecycle:** completing records the completion date (today in the company timezone by default, earlier dates allowed, never in the future) and who completed it. Cancelling needs `projects.cancel`; the reason is optional and internal. There is no direct move between completed and cancelled: the project must be reopened first. Reopening needs `projects.reopen` and an active client (activate an inactive client first); it clears the completion or cancellation details on the project, which stay in the status history.
+  - **Archive:** only completed or cancelled projects can be archived. Archived projects and all their records (team, links, pricing, notes, Zoho applications) are read-only until an authorised restore. All projects of an archived client are read-only, restore included, until the client is restored.
+  - **Priority:** low, medium (default), high, urgent.
+  - **Team:** assignments are periods; removal is recorded, never deleted; re-adding starts a new period. Only active employees can be newly assigned. An assignment grants no permission by itself; it widens what Assigned-scope permissions cover.
+  - **Description and notes:** Markdown (raw HTML not rendered, only http/https/mailto links, images never loaded). Description up to 20,000 characters; client-visible notes and internal notes up to 10,000. Client-visible notes may be shared with the client later (portal); internal notes never. Their text is never stored in audit history, only that they changed.
+  - **Zoho applications:** reference list `zoho_application`, starting empty. Inactive applications stay on projects but cannot be newly chosen. Removing one from a project deletes only the association (audited).
+  - **Marketplace:** pre-filled from the client's marketplace when it is active; no later synchronisation with the client.
+  - **Pricing:** optional, one per project: fixed (agreed amount), hourly (hourly rate), task-based, monthly (agreed monthly amount), free, internal, non-billable. USD by default; any ISO 4217 currency. Amounts are exact decimals with the currency's own number of decimals, never rounded or stored as floats; an amount may be left empty (not agreed yet), which is not zero. Pricing is a restricted field group. No invoices, payments or totals in this module.
+  - **Links:** http/https only, never fetched by the server; each link is explicitly internal or client-visible. Removal is recorded (soft) and audited.
+  - **Duplication:** new code, default status, the duplicating user as owner. Nothing is copied unless selected; sensitive content needs permission to read it and to write it; copying description, notes or links to a different client needs a confirmation. The audit entry of the new project does not reveal the source.
+  - **Duplicate names:** a warning (projects of the same client, same name ignoring case, within the user's scope) that the user can confirm.
+  - **Progress and hours:** none in this module; they come from Tasks and Timesheets. No placeholder figures.
+  - **Deferred:** attachments (no tables, endpoints, storage or tab), templates, calendar and Gantt views.
+- Company timezone (confirmed 2026-12-16): business dates ("today", overdue deadlines, default completion date) use `COMPANY_TIMEZONE`, default Asia/Dhaka (`lib/company-time.ts`). Timestamps stay in UTC.
 
 ## Decisions to confirm before implementing relevant module
 
@@ -26,6 +47,6 @@
 4. Fee basis: proposed payment processing percentage after marketplace fee; confirm per payment vs order, fixed fees, rounding, exemptions/refunds and exchange direction.
 5. Client email access: proposed direct invitations by authorised client contact, no admin approval; confirm whether every contact can invite/revoke and protect last access contact.
 6. Meeting date: email-only negotiation confirmed; proposed optional manually entered confirmed date for calendar, no reminders/approval. Confirm if desired.
-7. Time rollups: clarify parent estimates vs child totals and billable/non-billable classification when billable differs from actual. Confirm timezone default (proposed Asia/Dhaka).
+7. Time rollups: clarify parent estimates vs child totals and billable/non-billable classification when billable differs from actual. (Timezone default confirmed: Asia/Dhaka.)
 8. Commission eligibility changes after completion, re-tag and reinstatement policy; prevent duplicate reversals.
 9. Define finance report dates (completion vs payment), migration interpretation of ambiguous sheet columns, and visibility of client attachments. Do not assume blank amounts are zero or infer real data.
