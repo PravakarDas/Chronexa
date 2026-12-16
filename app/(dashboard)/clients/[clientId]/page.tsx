@@ -12,19 +12,22 @@ import {
   ClientOverview,
 } from "@/features/clients/components/client-detail";
 import { ClientNotes } from "@/features/clients/components/client-notes";
+import { ClientProjects } from "@/features/projects/components/client-projects";
+import { can } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
 import { listClientActivity } from "@/server/modules/clients/activity-service";
 import { clientFormOptions, getClient } from "@/server/modules/clients/client-service";
+import { listProjects } from "@/server/modules/projects/project-service";
 
 export const metadata: Metadata = { title: "Client" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Tabs are listed in one place so later modules (projects, payments,
-// meetings, portal access, reports) can add theirs when they exist. No
-// placeholder tabs or figures are shown before then.
-const TABS = ["overview", "contacts", "notes", "activity"] as const;
+// Tabs are listed in one place so later modules (payments, meetings,
+// portal access, reports) can add theirs when they exist. No placeholder
+// tabs or figures are shown before then.
+const TABS = ["overview", "contacts", "projects", "notes", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function first(v: string | string[] | undefined) {
@@ -58,6 +61,10 @@ export default async function ClientPage({
       })
     : null;
   const options = c.allowed.update ? await clientFormOptions(actor) : null;
+  // Only projects inside the viewer's projects.view scope (none without it).
+  const projects = can(actor, "projects.view")
+    ? await listProjects(actor, { clientId: c.id, archive: "all", sort: "updatedAt", dir: "desc" })
+    : null;
 
   // Serialized props for the client components. Internal notes and contacts
   // are taken out here (they go only to their own tabs), and masked fields
@@ -81,7 +88,10 @@ export default async function ClientPage({
   };
 
   const available: Tab[] = TABS.filter(
-    (t) => (t !== "notes" || c.fields.notesRead) && (t !== "activity" || activity !== null),
+    (t) =>
+      (t !== "notes" || c.fields.notesRead) &&
+      (t !== "activity" || activity !== null) &&
+      (t !== "projects" || projects !== null),
   );
   const requested = first(sp.tab) as Tab | undefined;
   const tab: Tab = requested && available.includes(requested) ? requested : "overview";
@@ -99,6 +109,7 @@ export default async function ClientPage({
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="contacts">Contacts ({contacts.filter((x) => x.status === "active").length})</TabsTrigger>
+          {projects && <TabsTrigger value="projects">Projects ({projects.total})</TabsTrigger>}
           {c.fields.notesRead && <TabsTrigger value="notes">Internal notes</TabsTrigger>}
           {activity && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
@@ -115,6 +126,16 @@ export default async function ClientPage({
             archived={c.archived}
           />
         </TabsContent>
+        {projects && (
+          <TabsContent value="projects" className="pt-2">
+            <ClientProjects
+              clientId={c.id}
+              rows={projects.rows}
+              total={projects.total}
+              canCreate={c.allowed.createProject}
+            />
+          </TabsContent>
+        )}
         {c.fields.notesRead && (
           <TabsContent value="notes" className="pt-2">
             <ClientNotes

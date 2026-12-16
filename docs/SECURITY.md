@@ -26,11 +26,12 @@ Direct upgrades (exact pins stay exact):
 
 React and React DOM stay on 19.2.0 (matching; not affected). Transitive packages (postcss, sharp 0.35.6, kysely 0.29.9, brace-expansion, minimatch, js-yaml, cross-spawn, Babel, typescript-eslint and others) were refreshed within their existing ranges with `pnpm update --depth Infinity <names>`. No `audit --fix` and no force options were used.
 
-One override, in `pnpm-workspace.yaml`:
+Two overrides, in `pnpm-workspace.yaml`:
 
-| Override                | Reason                                                                                                                                                   | Remove when                                                              |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `browserslist: ^4.29.6` | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g. A dependent pinned 4.28.2 in the lockfile. Build-time only (Babel targets via styled-jsx). Same major version. | `pnpm why browserslist` shows only patched versions without the override |
+| Override                | Reason                                                                                                                                                                                                                                                                                                                           | Remove when                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `browserslist: ^4.29.6` | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g. A dependent pinned 4.28.2 in the lockfile. Build-time only (Babel targets via styled-jsx). Same major version.                                                                                                                                                                         | `pnpm why browserslist` shows only patched versions without the override |
+| `semver@6: ^6.3.2`      | GHSA-rfgr-cjwv-66j6 (vulnerable `>=6.0.0 <6.3.2`). 6.3.1 via Babel (`next > styled-jsx > @babel/core`, `@babel/helper-compilation-targets`) and ESLint plugins; **present in the standalone build**. Same major; semver 7.x unaffected. Added 2026-12-16; verified by the user (standalone output now has 6.3.2 and 7.8.6 only). | `pnpm why semver` shows no 6.x below 6.3.2 without the override          |
 
 ### Remaining advisory (accepted temporarily)
 
@@ -235,6 +236,43 @@ Applied:
 - **Global audit log** shows client entries only for clients the viewer can see with `clients.view`, and masks protected fields there and in the CSV export.
 - **Database:** no deletes or truncation of clients, contacts, countries or reference items; immutable client codes; archived clients read-only; one primary contact enforced by an index and a deferred trigger; category-pinned foreign keys for reference data. The runtime role gets no `DELETE`, no `TRUNCATE` and no `setval` on the code sequence.
 - **No email** is sent when a client is created (welcome email deferred to the portal phase).
+
+## Project data (migrations 0006 and 0007)
+
+- **Server-side only.** Every project page, service and Server Action checks the action and the project's record scope; writes re-load the actor inside the transaction, lock the client (`FOR SHARE`) and the project (`FOR UPDATE`) and check the version. Out-of-scope and missing projects, links and assignments are all not found (404 on pages).
+- **Client privacy.** A project viewer sees the client only with `clients.view` covering it: otherwise no name, code or link in pages, the RSC payload, search, filters, counts, sorting, board cards or audit (project audit entries store only `clientId`, returned only to readers who can see that client, older entries included; review L3). Duplicate-name warnings and filter options list only records in scope.
+- **Client access through projects** is computed in SQL on each request and is read-only (no client or contact changes without ownership or All scope). It fails closed without `projects.view` or with the module disabled.
+- **Protected fields** (`internal_notes` incl. the cancellation reason, `pricing`) are not selected for users who cannot read them, removed from project activity, the global audit log and CSV (top-level audit properties), and refused on write without Edit. Description and note text never reach the audit log (change markers only).
+- **Markdown** (descriptions, notes) is rendered with `react-markdown` without raw HTML (`skipHtml`), with an allow-list of http, https and mailto URLs; images are never loaded (shown as links), so viewing a project cannot call third parties. Links open with `noopener noreferrer`.
+- **Links** accept http/https only, without credentials, and are never fetched by the server (no SSRF surface).
+- **Employee picker** returns id and name only.
+- **Links in audit (review L1):** new link events store only the link id, visibility and change markers; titles and URLs (which may carry tokens, query strings or fragments) are removed on read from older entries in project activity, the global audit list and CSV. Stored entries are not modified (append-only); the old text remains in the database and in backups, readable only with direct database access.
+- **Restore (review L2, migration 0008):** restoring an archived project cannot change any other field in the same statement (42501); not yet applied to the development database.
+- **New work for a client (review M1):** creating or duplicating projects into a client needs ownership of the client or `clients.view` at All, checked inside the transaction with the client row locked; assignment-derived client access stays read-only and ends with the assignment.
+- **Duplication** copies nothing by default; sensitive options need read and write permission; cross-client copies of client-specific content need confirmation; the copy's audit entry does not reveal the source.
+- **Database:** no deletes or truncation (except Zoho application associations), immutable code and client, archived records read-only, status history append-only and written only by a SECURITY DEFINER trigger with a fixed `search_path`, concurrency-safe invariants (see DATABASE.md). The runtime role has no `INSERT` on the history, no `setval` and no `DELETE` beyond the association table.
+- **Attachments are not implemented** (deferred): no upload endpoints or storage exist.
+
+New dependencies (2026-12-16, user-installed): `react-markdown` 10.1.0 and `remark-gfm` 4.0.1, both MIT, exact pins. No other dependency changed (the lockfile only adds their transitive packages).
+
+`pnpm audit --prod` (user, 2026-12-16): the known esbuild advisory plus a **new** moderate advisory, GHSA-rfgr-cjwv-66j6, in `semver` (vulnerable `>=6.0.0 <6.3.2`, installed 6.3.1). It is new in the advisory database, not caused by this branch: `semver@6.3.1` was already in `main`'s lockfile and the branch's lockfile diff only adds packages. Paths: `next > styled-jsx > @babel/core` (an optional peer that pnpm links because ESLint tooling installs Babel), `@babel/helper-compilation-targets`, and ESLint plugins. **Correction:** an earlier note here assumed Babel, and so semver 6, would not be in the standalone production output. The user checked the standalone build: it contains both `semver@7.8.6` and the vulnerable `semver@6.3.1`, so the vulnerable version does ship. `semver@7.8.6` (sharp, typescript-eslint) is not affected. Remediation (approved by the user, 2026-12-16): the same-major override `semver@6: ^6.3.2` in `pnpm-workspace.yaml` (see the overrides table). Verified by the user after `pnpm install`: the standalone output contains `semver` 6.3.2 and 7.8.6 only (6.3.1 is gone), and `pnpm audit --prod` reports only the known esbuild advisory. The lockfile change for the override is limited to `semver@6.3.1` → `6.3.2` (resolution and dependents) and the new `overrides` entry.
+
+### Project Management verification (user, 2026-12-16)
+
+| Check                                     | Result                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------ |
+| `pnpm install` (with the semver override) | Pass                                                                           |
+| `pnpm lint`                               | 0 errors, 0 warnings                                                           |
+| `pnpm typecheck`                          | Pass                                                                           |
+| `pnpm test`                               | 587 / 587 passed (43 files)                                                    |
+| `pnpm test:http`                          | 165 / 165 passed (5 files)                                                     |
+| `pnpm build`                              | Pass                                                                           |
+| `pnpm audit --prod`                       | Only the known moderate esbuild advisory (GHSA-67mh-4wv8-2f99, accepted below) |
+| Standalone output                         | `semver` 6.3.2 and 7.8.6; no vulnerable version                                |
+| Manual browser checks                     | 7 / 7 passed                                                                   |
+| Migrations 0006 and 0007                  | Applied to the development database; hashes match the files                    |
+
+Final read-only review (2026-12-16): no critical or high findings; one medium and several low findings, awaiting the user's decisions (PROGRESS.md).
 
 ## Verification results (2026-12-15)
 

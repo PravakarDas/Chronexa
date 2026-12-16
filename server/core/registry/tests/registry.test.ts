@@ -6,7 +6,8 @@ import {
   RegistryError,
   resolveEnabledModules,
 } from "@/server/core/registry/registry";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import type { ModuleDef } from "@/server/core/registry/types";
 
 const base = (over: Partial<ModuleDef> = {}): ModuleDef =>
@@ -30,6 +31,7 @@ describe("registry validation", () => {
       "audit",
       "settings",
       "clients",
+      "projects",
     ]);
   });
 
@@ -67,16 +69,87 @@ describe("registry validation", () => {
     expect(appRegistry.moduleForEntityType("country")?.key).toBe("settings");
   });
 
-  it("Clients' assigned scope fails closed until projects exist", () => {
+  // Compiles the condition with the PostgreSQL dialect (table and column
+  // names are rendered; values become $n parameters).
+  const dialect = new PgDialect();
+  const sqlText = (q: SQL) => dialect.sqlToQuery(q).sql;
+
+  it("Clients' assigned scope fails closed without projects.view", () => {
     const m = appRegistry.getModule("clients")!;
-    const assigned = m.scope!.assigned!({ userId: "u" });
-    // A plain SQL "false": no client is reached through an assignment.
-    expect(assigned.queryChunks.map((c) => JSON.stringify(c)).join("")).toMatch(
-      /false/,
+    const assigned = m.scope!.assigned!({
+      userId: "u",
+      grantScope: () => null,
+    });
+    // A plain SQL "false": no client is reached through a project.
+    expect(sqlText(assigned)).toMatch(/false/);
+    expect(sqlText(assigned)).not.toMatch(/project/);
+  });
+
+  it("Clients' assigned scope reaches clients through non-archived owned or assigned projects", () => {
+    const m = appRegistry.getModule("clients")!;
+    const asked: string[] = [];
+    const withAssigned = m.scope!.assigned!({
+      userId: "u",
+      grantScope: (k) => {
+        asked.push(k);
+        return "assigned";
+      },
+    });
+    // Only the projects.view grant is consulted (no scope recursion).
+    expect(asked).toEqual(["projects.view"]);
+    const text = sqlText(withAssigned);
+    expect(text).toMatch(/archived_at/);
+    expect(text).toMatch(/owner_user_id/);
+    expect(text).toMatch(/project_assignment/);
+    expect(text).toMatch(/removed_at/);
+    // projects.view at Own: only owned projects count, never assignments.
+    const withOwn = m.scope!.assigned!({
+      userId: "u",
+      grantScope: () => "own",
+    });
+    expect(sqlText(withOwn)).toMatch(/owner_user_id/);
+    expect(sqlText(withOwn)).not.toMatch(/project_assignment/);
+  });
+
+  it("registers Projects as an optional module that depends on Clients", () => {
+    const m = appRegistry.getModule("projects")!;
+    expect(m.core).toBe(false);
+    expect(m.defaultEnabled).toBe(true);
+    expect(m.dependsOn).toEqual(["clients"]);
+    expect(m.actions.view.scopes).toEqual(["own", "assigned", "all"]);
+    expect(m.actions.view_activity.scopes).toEqual(["own", "assigned", "all"]);
+    expect(m.actions.cancel.requires).toEqual(["change_status"]);
+    expect(m.actions.reopen.requires).toEqual(["change_status"]);
+    expect(m.actions.duplicate.requires).toEqual(["view", "create"]);
+    for (const a of [
+      "create",
+      "update",
+      "manage_assignments",
+      "change_status",
+      "archive",
+      "restore",
+      "manage_links",
+      "manage_statuses",
+    ]) {
+      expect(m.actions[a].scopes).toBeUndefined();
+      expect(m.actions[a].requires).toEqual(["view"]);
+    }
+    // Deferred features register nothing yet.
+    expect(m.actions.manage_templates).toBeUndefined();
+    expect(m.actions.manage_attachments).toBeUndefined();
+    expect(Object.keys(m.fields ?? {})).toEqual(["internal_notes", "pricing"]);
+    expect(m.fields!.internal_notes.properties).toEqual([
+      "internalNotes",
+      "cancellationReason",
+    ]);
+    expect(m.fields!.pricing.sensitivity).toBe("financial");
+    expect(m.fields!.pricing.properties).toEqual(
+      expect.arrayContaining(["pricing", "agreedAmount", "hourlyRate"]),
     );
-    expect(
-      assigned.queryChunks.map((c) => JSON.stringify(c)).join(""),
-    ).not.toMatch(/owner_user_id|client/);
+    expect(appRegistry.moduleForEntityType("project")?.key).toBe("projects");
+    expect(appRegistry.moduleForEntityType("project_status")?.key).toBe(
+      "projects",
+    );
   });
 
   it("rejects an audit record scope for an entity type the module does not own", () => {

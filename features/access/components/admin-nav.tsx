@@ -11,6 +11,7 @@ const LINKS = [
   { href: "/admin/modules", label: "Modules", permission: "modules.view" },
   { href: "/admin/audit", label: "Audit log", permission: "audit.view" },
   { href: "/admin/reference-data", label: "Reference data", permission: "settings.view" },
+  { href: "/admin/project-statuses", label: "Project statuses", permission: "projects.manage_statuses" },
 ];
 
 export function AdminNav() {

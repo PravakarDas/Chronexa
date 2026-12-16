@@ -45,3 +45,17 @@ GRANT SELECT, UPDATE ON TABLE "country" TO chronexa_app;
 -- Client codes: chronexa_next_client_code() calls nextval() with the
 -- caller's privileges. USAGE allows nextval/currval only (not setval).
 GRANT USAGE ON SEQUENCE "client_code_seq" TO chronexa_app;
+
+-- Project Management (migration 0007). Projects, statuses, assignments,
+-- pricing and links are closed, deactivated, archived or soft-removed, never
+-- deleted (guard triggers as well).
+GRANT SELECT, INSERT, UPDATE ON TABLE "project", "project_status", "project_assignment", "project_pricing", "project_link" TO chronexa_app;
+-- Zoho application selections are associations only: removing one deletes
+-- the association row (the reference item stays). The only DELETE grant on
+-- business data.
+GRANT SELECT, INSERT, DELETE ON TABLE "project_zoho_application" TO chronexa_app;
+-- Status history is written only by a SECURITY DEFINER trigger; the runtime
+-- role can read it but not insert, update or delete rows.
+GRANT SELECT ON TABLE "project_status_change" TO chronexa_app;
+-- Project codes: nextval only (no setval).
+GRANT USAGE ON SEQUENCE "project_code_seq" TO chronexa_app;

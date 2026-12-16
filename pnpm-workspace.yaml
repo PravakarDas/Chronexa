@@ -9,3 +9,6 @@ overrides:
   # GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g: build-time only (Babel targets,
   # styled-jsx via next). A lockfile entry pinned 4.28.2; same major.
   browserslist: ^4.29.6
+  # GHSA-rfgr-cjwv-66j6: semver 6.3.1 (Babel via next > styled-jsx, ESLint
+  # plugins) is present in the standalone output. Same major; 7.x untouched.
+  semver@6: ^6.3.2

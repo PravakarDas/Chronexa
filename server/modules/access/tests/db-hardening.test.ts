@@ -329,6 +329,115 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
 
     await client.query("ROLLBACK");
   });
+
+  it("project tables (migration 0007): normal writes allowed; deletes, history writes and sequence tampering refused", async () => {
+    const { client } = await connection();
+    const runtime = `chronexa_app_t${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const grants = readFileSync(
+      path.resolve(process.cwd(), "db/provisioning/runtime-privileges.sql"),
+      "utf8",
+    ).replace(/\bchronexa_app\b/g, runtime);
+    await client.query("BEGIN");
+    await client.query(`CREATE ROLE ${runtime} NOLOGIN NOSUPERUSER NOINHERIT`);
+    await client.query(grants);
+    const emp = await client.query<{ user_id: string }>(
+      "select user_id from employee where is_protected",
+    );
+    const owner = emp.rows[0].user_id;
+    await client.query(`SET LOCAL ROLE ${runtime}`);
+
+    const allowed = {
+      insertClient: await codeOf(
+        client,
+        "insert into client (type, name) values ('company', 'Runtime Project Client')",
+      ),
+      insertZohoApp: await codeOf(
+        client,
+        "insert into reference_item (category, label) values ('zoho_application', 'Runtime Zoho')",
+      ),
+      // Uses the code sequence through chronexa_next_project_code(); the
+      // status history row is written by the SECURITY DEFINER trigger.
+      insertProject: await codeOf(
+        client,
+        `insert into project (name, client_id, owner_user_id, status_id, status_category, created_by, updated_by)
+         select 'Runtime Project', c.id, '${owner}', s.id, s.category, '${owner}', '${owner}'
+           from client c, project_status s where c.name = 'Runtime Project Client' and s.is_default`,
+      ),
+      changeStatus: await codeOf(
+        client,
+        `update project set status_id = s.id, status_category = s.category, updated_by = '${owner}'
+           from project_status s where s.label = 'In Progress' and project.name = 'Runtime Project'`,
+      ),
+      readHistory: await codeOf(
+        client,
+        "select count(*) from project_status_change",
+      ),
+      assign: await codeOf(
+        client,
+        `insert into project_assignment (project_id, user_id) select id, '${owner}' from project where name = 'Runtime Project'`,
+      ),
+      removeAssignment: await codeOf(
+        client,
+        `update project_assignment set removed_at = now(), removed_by = '${owner}' where user_id = '${owner}'`,
+      ),
+      addLink: await codeOf(
+        client,
+        "insert into project_link (project_id, title, url) select id, 'Doc', 'https://example.test' from project where name = 'Runtime Project'",
+      ),
+      setPricing: await codeOf(
+        client,
+        "insert into project_pricing (project_id, pricing_model, currency_code, agreed_amount) select id, 'fixed', 'USD', 10 from project where name = 'Runtime Project'",
+      ),
+      addZoho: await codeOf(
+        client,
+        "insert into project_zoho_application (project_id, reference_item_id) select p.id, r.id from project p, reference_item r where p.name = 'Runtime Project' and r.label = 'Runtime Zoho'",
+      ),
+      removeZoho: await codeOf(client, "delete from project_zoho_application"),
+      insertStatus: await codeOf(
+        client,
+        "insert into project_status (label, category, sort_order) values ('Runtime Status', 'open', 900)",
+      ),
+      updateStatus: await codeOf(
+        client,
+        "update project_status set color = 'teal' where label = 'Runtime Status'",
+      ),
+    };
+    expect(allowed).toEqual(
+      Object.fromEntries(Object.keys(allowed).map((k) => [k, "OK"])),
+    );
+
+    const denied = {
+      deleteProject: await codeOf(client, "delete from project"),
+      deleteStatus: await codeOf(client, "delete from project_status"),
+      deleteAssignment: await codeOf(client, "delete from project_assignment"),
+      deletePricing: await codeOf(client, "delete from project_pricing"),
+      deleteLink: await codeOf(client, "delete from project_link"),
+      insertHistory: await codeOf(
+        client,
+        "insert into project_status_change (project_id, to_status_id, to_category) select p.id, p.status_id, p.status_category from project p",
+      ),
+      updateHistory: await codeOf(
+        client,
+        "update project_status_change set changed_at = now()",
+      ),
+      deleteHistory: await codeOf(client, "delete from project_status_change"),
+      truncateProject: await codeOf(client, "truncate project cascade"),
+      setvalCode: await codeOf(client, "select setval('project_code_seq', 1)"),
+      alterSequence: await codeOf(
+        client,
+        "alter sequence project_code_seq restart",
+      ),
+      changeClient: await codeOf(
+        client,
+        "update project set client_id = gen_random_uuid() where name = 'Runtime Project'",
+      ),
+    };
+    expect(
+      Object.entries(denied).filter(([, code]) => code !== "42501"),
+    ).toEqual([]);
+
+    await client.query("ROLLBACK");
+  });
 });
 
 describe("assignment racing a role change, at the database level (two connections)", () => {

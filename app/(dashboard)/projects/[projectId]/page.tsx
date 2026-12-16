@@ -1,0 +1,196 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PageHeader } from "@/features/access/components/page-header";
+import { ProjectActivity } from "@/features/projects/components/project-activity";
+import {
+  type ProjectDetailData,
+  ProjectHeaderBadges,
+  ProjectOverview,
+  ReadOnlyNotice,
+} from "@/features/projects/components/project-detail";
+import { ProjectLifecycleActions } from "@/features/projects/components/project-lifecycle";
+import { ProjectLinks } from "@/features/projects/components/project-links";
+import { ProjectNotes } from "@/features/projects/components/project-notes";
+import { ProjectPricing } from "@/features/projects/components/project-pricing";
+import { ProjectTeam } from "@/features/projects/components/project-team";
+import { can } from "@/server/core/authz/authorize";
+import { isAppError } from "@/server/core/authz/errors";
+import { requirePagePermission } from "@/server/core/authz/current-actor";
+import { listProjectActivity } from "@/server/modules/projects/activity-service";
+import { assignableEmployees } from "@/server/modules/projects/assignment-service";
+import type { DuplicateCopyOption } from "@/server/modules/projects/constants";
+import { getProject, projectFormOptions, statusOptions } from "@/server/modules/projects/project-service";
+
+export const metadata: Metadata = { title: "Project" };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// No placeholder tabs: Tasks, Milestones, Timesheets, Attachments and
+// Finance add theirs when they exist.
+const TABS = ["overview", "team", "notes", "links", "pricing", "activity"] as const;
+type Tab = (typeof TABS)[number];
+
+function first(v: string | string[] | undefined) {
+  return Array.isArray(v) ? v[0] : v;
+}
+const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
+
+export default async function ProjectPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { projectId } = await params;
+  const sp = await searchParams;
+  const { actor } = await requirePagePermission("projects.view");
+  if (!UUID.test(projectId)) notFound();
+
+  // Out-of-scope projects are NOT_FOUND, exactly like missing ones.
+  const p = await getProject(actor, projectId).catch((err) => {
+    if (isAppError(err) && (err.code === "NOT_FOUND" || err.code === "VALIDATION")) notFound();
+    throw err;
+  });
+
+  const activityPage = Math.min(10_000, Math.max(1, Number.parseInt(first(sp.page) ?? "1", 10) || 1));
+  const activity = p.allowed.viewActivity
+    ? await listProjectActivity(actor, { projectId: p.id, page: activityPage }).catch((err) => {
+        // view_activity may have a narrower scope than view.
+        if (isAppError(err) && err.code === "NOT_FOUND") return null;
+        throw err;
+      })
+    : null;
+  const needsFormOptions = p.allowed.update || p.allowed.duplicate;
+  const formOptions = needsFormOptions ? await projectFormOptions(actor) : null;
+  const employees = p.allowed.manageAssignments ? await assignableEmployees(actor) : null;
+  const statuses = p.allowed.changeStatus ? await statusOptions() : [];
+
+  // Serialized props. Notes, pricing, links and assignments go only to
+  // their own tabs; masked values are already absent from `p`.
+  const {
+    clientNotes,
+    internalNotes,
+    pricing,
+    links,
+    assignments,
+    completedAt,
+    cancelledAt,
+    archivedAt,
+    createdAt,
+    updatedAt,
+    ...rest
+  } = p;
+  const data: ProjectDetailData = {
+    ...rest,
+    completedAt: iso(completedAt),
+    cancelledAt: iso(cancelledAt),
+    archivedAt: iso(archivedAt),
+    createdAt: createdAt.toISOString(),
+    updatedAt: updatedAt.toISOString(),
+  };
+
+  const copyable: DuplicateCopyOption[] = [
+    "description",
+    "clientNotes",
+    ...(p.fields.notesRead && p.fields.notesEdit ? (["internalNotes"] as const) : []),
+    ...(can(actor, "projects.manage_links") ? (["links"] as const) : []),
+    ...(p.fields.pricingRead && p.fields.pricingEdit ? (["pricing"] as const) : []),
+    ...(can(actor, "projects.manage_assignments") ? (["assignments"] as const) : []),
+    "zohoApplications",
+  ];
+
+  const available: Tab[] = TABS.filter(
+    (t) => (t !== "pricing" || p.fields.pricingRead) && (t !== "activity" || activity !== null),
+  );
+  const requested = first(sp.tab) as Tab | undefined;
+  const tab: Tab = requested && available.includes(requested) ? requested : "overview";
+  const currentTeam = assignments.filter((a) => !a.removedAt).length;
+
+  return (
+    <div className="space-y-4">
+      <Link href="/projects" className="text-sm text-muted-foreground hover:underline">
+        ← Projects
+      </Link>
+      <PageHeader title={p.name} description={<ProjectHeaderBadges p={data} />}>
+        <ProjectLifecycleActions
+          p={data}
+          statuses={statuses}
+          duplicate={
+            p.allowed.duplicate && formOptions
+              ? {
+                  source: { id: p.id, name: p.name, clientId: p.client?.id ?? null },
+                  clients: formOptions.clients,
+                  copyable,
+                }
+              : null
+          }
+        />
+      </PageHeader>
+      <ReadOnlyNotice p={data} />
+
+      <Tabs defaultValue={tab}>
+        <TabsList className="flex-wrap">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="team">Team ({currentTeam})</TabsTrigger>
+          <TabsTrigger value="notes">Notes</TabsTrigger>
+          <TabsTrigger value="links">Links ({links.length})</TabsTrigger>
+          {p.fields.pricingRead && <TabsTrigger value="pricing">Pricing</TabsTrigger>}
+          {activity && <TabsTrigger value="activity">Activity</TabsTrigger>}
+        </TabsList>
+        <TabsContent value="overview" className="pt-2">
+          <ProjectOverview p={data} options={p.allowed.update ? formOptions : null} />
+        </TabsContent>
+        <TabsContent value="team" className="pt-2">
+          <ProjectTeam
+            projectId={p.id}
+            ownerName={`${p.owner.name}${p.owner.active ? "" : " (inactive)"}`}
+            assignments={assignments.map((a) => ({
+              ...a,
+              assignedAt: a.assignedAt.toISOString(),
+              removedAt: iso(a.removedAt),
+            }))}
+            canManage={p.allowed.manageAssignments}
+            employees={employees}
+          />
+        </TabsContent>
+        <TabsContent value="notes" className="pt-2">
+          <ProjectNotes
+            projectId={p.id}
+            version={p.version}
+            clientNotes={clientNotes}
+            internalNotes={internalNotes}
+            canUpdate={p.allowed.update}
+            notesRead={p.fields.notesRead}
+            notesEdit={p.fields.notesEdit}
+          />
+        </TabsContent>
+        <TabsContent value="links" className="pt-2">
+          <ProjectLinks
+            projectId={p.id}
+            links={links.map((l) => ({ ...l, createdAt: l.createdAt.toISOString() }))}
+            canManage={p.allowed.manageLinks}
+          />
+        </TabsContent>
+        {p.fields.pricingRead && (
+          <TabsContent value="pricing" className="pt-2">
+            <ProjectPricing projectId={p.id} pricing={pricing ?? null} canEdit={p.allowed.editPricing} />
+          </TabsContent>
+        )}
+        {activity && (
+          <TabsContent value="activity" className="pt-2">
+            <ProjectActivity
+              rows={activity.rows}
+              page={activity.page}
+              total={activity.total}
+              pageSize={activity.pageSize}
+              basePath={`/projects/${p.id}`}
+            />
+          </TabsContent>
+        )}
+      </Tabs>
+    </div>
+  );
+}

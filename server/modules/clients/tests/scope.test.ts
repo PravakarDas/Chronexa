@@ -1,5 +1,6 @@
 // Record scope for clients: Own = owner_user_id is the actor; Assigned adds
-// nothing until Projects exist; All sees everything. Out-of-scope clients are
+// clients of projects the actor owns or is assigned to (covered in
+// project-access.test.ts); All sees everything. Out-of-scope clients are
 // NOT_FOUND everywhere. Also: module switch, prerequisites, activity scope
 // and access revoked between page load and submit.
 import { and, eq, isNotNull } from "drizzle-orm";
@@ -134,7 +135,7 @@ describe("own scope", () => {
 });
 
 describe("assigned scope", () => {
-  it("adds nothing beyond own until Projects exist", async () => {
+  it("adds nothing beyond own without a project relation", async () => {
     const carol = await employeeWith(
       withScope(FULL_CLIENT_GRANTS, "assigned"),
       "Carol Assigned",

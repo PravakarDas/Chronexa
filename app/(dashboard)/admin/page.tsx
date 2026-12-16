@@ -8,6 +8,7 @@ const PAGES = [
   ["/admin/modules", "modules.view"],
   ["/admin/audit", "audit.view"],
   ["/admin/reference-data", "settings.view"],
+  ["/admin/project-statuses", "projects.manage_statuses"],
 ] as const;
 
 export default async function AdminIndex() {

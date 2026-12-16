@@ -459,3 +459,151 @@ Verification of fixes 1 and 2: **NOT RUN — Awaiting manual execution by the us
 ### Status
 
 Client and Company Management is complete and verified on `feat/client-management`, except the review fixes 1 and 2 above (verification pending) and the decision on proposed migration 0006. Not committed, pushed or merged. Project Management not started.
+
+## Project Management (branch `feat/project-management`, 2026-12-16)
+
+Working rule unchanged: Claude does not run builds, tests, lint, typecheck, audits, migrations or database commands. The user generated migrations 0006 and 0007 with `pnpm db:generate` and installed `react-markdown@10.1.0` and `remark-gfm@4.0.1`. Migrations 0006 and 0007 were later applied to the development database by the user (see "First verification run" below).
+
+Decisions D1–D10 approved by the user on 2026-12-16. Details: [PERMISSIONS.md](PERMISSIONS.md), [DATABASE.md](DATABASE.md), [BUSINESS_RULES.md](BUSINESS_RULES.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md).
+
+### Migrations
+
+- **0006 `client_contact_primary_lock`** (closes review finding 3 of the client module): `CREATE OR REPLACE` of `chronexa_client_contact_primary_check()` taking a per-client transaction advisory lock before recounting. Correct under READ COMMITTED (fresh snapshot per statement), SERIALIZABLE (SSI aborts one transaction, 40001), refused under REPEATABLE READ (0A000). Snapshot `0006` equals `0005` apart from ids.
+- **0007 `project_management`**: tables `project_status`, `project`, `project_assignment`, `project_link`, `project_pricing`, `project_zoho_application`, `project_status_history`; `chronexa_next_project_code()` created after its sequence and before `CREATE TABLE "project"`; guards for client immutability, archived projects and archived clients (child records included), status rules (one active open default, last active per category, inactive not newly selectable), reopen rules, no deletes except Zoho associations; status seed; Zoho application reference category (empty).
+- Migrations 0000–0005 and their snapshots: unchanged (read-only `git diff`). Journal has idx 6 and 7.
+- `db/provisioning/runtime-privileges.sql` and `test/db.ts` updated for the new tables and sequence.
+
+### Implemented
+
+- **Projects module** (`server/core/registry/modules/projects.ts`, `server/modules/projects/`): CRUD, lifecycle (status changes, completion date in Asia/Dhaka, archive / restore, reopen), team assignment, Markdown notes, links (http/https only, never fetched, internal / client-visible, removal history), optional pricing (`project_pricing`, exact decimals per currency minor units, field-permission controlled), Zoho applications, status administration (`projects.manage_statuses`), activity, duplication with opt-in copying.
+- **Clients integration:** Assigned scope now includes clients of non-archived projects the employee owns or is assigned to, read-only (D2a–D2c), everywhere clients are read; client archive blocked while the client has open projects; client page Projects tab.
+- **UI** (`features/projects/`, `app/(dashboard)/projects/`, `/admin/project-statuses`): list and Kanban (dnd-kit with keyboard "Move to"), filters, create / edit form, detail tabs (overview, team, notes, links, pricing, activity), safe Markdown viewer and editor, duplicate dialog; sidebar, dashboard and admin links.
+- **Docs:** PERMISSIONS, DATABASE, BUSINESS_RULES, ARCHITECTURE, SECURITY, ROADMAP, PROGRESS.
+- **Dependencies:** only `react-markdown@10.1.0` and `remark-gfm@4.0.1` added; the lock file adds 162 packages and changes or removes none. No other dependency changed.
+
+### Tests written (NOT RUN)
+
+- `server/modules/projects/tests/`: `project-service`, `lifecycle`, `statuses`, `database` (direct-SQL rules and deterministic concurrency with `waitUntilBlocked`), `scope`, `pricing-fields`, `links-duplicate`, `currency-time`.
+- `server/modules/clients/tests/contact-primary-lock.test.ts` (0006 under each isolation level) and `project-access.test.ts` (client access through projects, read-only, revocation on the next request).
+- `features/projects/lib/tests/safe-url.test.ts`.
+- Additions to `server/modules/access/tests/db-hardening.test.ts`, `server/core/registry/tests/registry.test.ts`, `server/modules/clients/tests/scope.test.ts`; helpers in `test/locks.ts`.
+- `test/http/projects.test.ts`.
+
+### Verification
+
+All checks — `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:http`, `pnpm build`, `pnpm audit --prod`, migration apply, manual browser checks: **NOT RUN — Awaiting manual execution by the user.**
+
+### Deferred (as agreed)
+
+Attachments, project templates, Calendar and Gantt views, hours and progress (D7), Tasks, Milestones, Finance, staff 2FA.
+
+### First verification run (by the user, 2026-12-16, as reported)
+
+| Check                          | Result                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm lint`                    | Pass, no warnings                                                                                                                                                                                                                                                                                                                                             |
+| `pnpm typecheck`               | 1 error: `server/modules/projects/validation.ts:172` (TS2345, `.pipe(optionalDateSchema)`)                                                                                                                                                                                                                                                                    |
+| `pnpm test`                    | 554 passed, 6 failed (560); 37 files passed, 5 failed. All 5 primary-contact concurrency tests and all 17 project database tests passed                                                                                                                                                                                                                       |
+| `pnpm test:http`, `pnpm build` | Blocked by the type error                                                                                                                                                                                                                                                                                                                                     |
+| `pnpm audit --prod`            | 2 moderate: known esbuild (GHSA-67mh-4wv8-2f99) and new semver (GHSA-rfgr-cjwv-66j6)                                                                                                                                                                                                                                                                          |
+| Manual browser checks          | All seven passed: create / edit / duplicate (including cross-client confirmation); Kanban drag and drop and keyboard "Move to"; complete, cancel, archive, restore, reopen; Markdown notes load no images; pricing hidden without the pricing permission; status admin guards; Assigned-scope employee sees the client read-only and loses it once unassigned |
+| Development database           | `pnpm db:migrate` run by the user (unplanned, at the end of the command list). `drizzle.__drizzle_migrations` has 8 rows; rows 7 and 8 match the SHA-256 of the 0006 and 0007 files; the six statuses are seeded with Not Started as the only default. **0006 and 0007 are treated as applied and must not be edited.**                                       |
+
+### Corrections (2026-12-16)
+
+- **Type error (application code).** `completionDateSchema` piped `z.string()` (input `string`) into `optionalDateSchema` (input `string | null | undefined`); Zod 4 types a pipe's second schema input against the first's output, so the input types clashed. It is now `optionalDateSchema.transform(...)` that adds "Enter the completion date." and returns `z.NEVER` for an empty value, so the output type is `string`; the `as string` cast in `setCompletionDate` is removed. Same calendar, range, trimming and empty rules; the future-date check (Asia/Dhaka) stays in the service. Missing or `null` input now gets the "Enter the completion date." message instead of a type error.
+- **Registry test.** `sqlText` serialised Drizzle chunks with `JSON.stringify` (circular column ↔ table references). It now compiles the condition with `new PgDialect().sqlToQuery(q).sql`. Assertions unchanged.
+- **Field-permission tests (test mistakes; service behaviour correct).** Missing field-group Edit refuses with `FIELD_FORBIDDEN` (the contract of `assertWritableFields`, as in the clients module); missing actions refuse with `FORBIDDEN`. Tests corrected:
+  - `clients/tests/project-access.test.ts`: the employee lacked `clients.fields.contact_details.edit`, so `addContact` with an email stopped at the field check. The employee now holds every client action and field permission at Assigned scope (no ownership, no All), so each mutation reaches the read-only rule; covers client update (with internal notes), add / update / set-primary / deactivate contact, activate, deactivate, archive; asserts client and contact rows are unchanged.
+  - `projects/tests/lifecycle.test.ts`: split into missing `projects.cancel` (FORBIDDEN, with and without a reason, holding the notes field), reason without notes Edit (FIELD_FORBIDDEN; cancelling without a reason succeeds), and full success (reason stored, never audited, hidden without Read).
+  - `projects/tests/links-duplicate.test.ts`: one test per option: hidden source (NOT_FOUND), internal notes and pricing without Edit or with Read only (FIELD_FORBIDDEN), links and assignments without the action (FORBIDDEN), mixed selection, the same limited actor succeeding without the gated options, missing `projects.create` (MISSING_PREREQUISITE), cross-client confirmation for each client-specific option. Every refusal asserts unchanged row counts in all five project tables.
+  - `projects/tests/pricing-fields.test.ts`: FIELD_FORBIDDEN for no access and Read-only, for first and existing pricing, rows unchanged; internal notes refused for set, clear and create with no access and with Read only; nothing written, no "Sneaky" project, no note text in the audit.
+- **New tests:** `projects/tests/validation.test.ts` (completion-date schemas) and a service-level regression in `lifecycle.test.ts` (empty, null, invalid, non-ISO and future corrections refused with the row unchanged; padded valid date accepted).
+- **No schema change** and no new migration needed.
+
+### Second verification run (by the user, 2026-12-16, as reported)
+
+| Check                              | Result                                                                                                                                                               |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Git diff check                     | Pass                                                                                                                                                                 |
+| `pnpm lint`                        | Pass: 0 errors, 0 warnings                                                                                                                                           |
+| `pnpm typecheck`                   | Pass                                                                                                                                                                 |
+| `pnpm test` (unit and integration) | 587 / 587 passed                                                                                                                                                     |
+| `pnpm test:http`                   | 165 / 165 passed                                                                                                                                                     |
+| Total automated tests              | 752 / 752 passed                                                                                                                                                     |
+| `pnpm build`                       | Pass                                                                                                                                                                 |
+| Manual browser checks              | 7 / 7 passed (both rounds)                                                                                                                                           |
+| Standalone output                  | Contains `semver@7.8.6` **and the vulnerable `semver@6.3.1`**; the earlier assumption that it is build-time only was wrong (corrected in [SECURITY.md](SECURITY.md)) |
+
+### semver advisory (GHSA-rfgr-cjwv-66j6)
+
+Not introduced by this branch (already in `main`'s lockfile; newly published), but it ships in the standalone build. Approved by the user on 2026-12-16; added to `overrides` in `pnpm-workspace.yaml` next to the existing `browserslist` entry (no other override, dependency or version changed):
+
+```yaml
+semver@6: ^6.3.2
+```
+
+`pnpm-lock.yaml` is not yet updated: the user runs `pnpm install`.
+
+### Post-override verification (by the user, 2026-12-16, as reported)
+
+| Check                    | Result                                                       |
+| ------------------------ | ------------------------------------------------------------ |
+| `pnpm install`           | Pass                                                         |
+| `pnpm lint`              | 0 errors, 0 warnings                                         |
+| `pnpm typecheck`         | Pass                                                         |
+| `pnpm test`              | 587 / 587 passed (43 files)                                  |
+| `pnpm test:http`         | 165 / 165 passed (5 files)                                   |
+| Total automated tests    | 752 / 752 passed                                             |
+| `pnpm build`             | Pass                                                         |
+| Standalone output        | `semver` 6.3.2 and 7.8.6; vulnerable 6.3.1 no longer present |
+| `pnpm audit --prod`      | Only the known moderate esbuild advisory                     |
+| Manual browser checks    | 7 / 7 passed (previous rounds)                               |
+| Migrations 0006 and 0007 | Applied and verified on the development database             |
+
+Committed by the user as `32d2233` (`feat(projects): implement project management and security hardening`). Lockfile check (read-only, against `926e78b`): the only removed lines are `semver@6.3.1` entries, replaced by `6.3.2`, plus the new `overrides` entry; every other lockfile change is an addition from `react-markdown` / `remark-gfm`. `package.json` adds only those two packages.
+
+### Final review (read-only, `/chronexa-review`, 2026-12-16)
+
+Reviewed: project scopes and every service entry point (Server Actions are thin adapters over `runAction`); client hiding in project detail, list, board, search, sort and filters; assignment-derived client access, read-only rule and revocation; field groups (internal notes, pricing) in reads, writes, duplication and audit masking; pricing decimals; duplication; Markdown and URL policy; audit and CSV privacy; migrations 0006 and 0007 (guards, lock order, isolation levels, SECURITY DEFINER history); runtime grants and the test reset; dependencies; compatibility with Clients, Employees, RBAC and Audit. **No critical or high findings.** Awaiting the user's decisions; nothing fixed.
+
+- **M1 (Medium) — assignment-derived client access can be made permanent.** `assertClientForNewProject` (`server/modules/projects/project-service.ts`) accepts any client inside the actor's `clients.view` scope, including clients reached only through a project assignment. An assignee who also holds `projects.create` (or `projects.duplicate`) can create a project for that client, becomes its owner, and keeps client access after being unassigned (owners qualify under D2b) until that project is archived, which needs it to be closed. The client page also shows "New project" to them. Proposed fix: creating or duplicating into a client needs the client to be in the actor's Own or All client scope (owner or `clients.view` at All, as `mayManageClient`), not access derived from projects; add tests. Alternative: accept and document as intended.
+- **L1 (Low) — link URLs and titles are stored in the audit log.** Add, edit and remove events record `title` and `url`, so a URL that contains a share token stays in project activity, the global audit list and CSV after the link is removed (visible to the same project readers). Option: record only the host, or a marker, in the audit.
+- **L2 (Low) — direct-SQL restore can carry other changes.** `chronexa_project_guard` refuses changes while archived, but a single UPDATE that clears `archived_at` and also changes other columns passes. The services never do this. Option: an additive migration that refuses other column changes in the restoring UPDATE.
+- **L3 (Low) — project audit payloads include `clientId`.** Project activity readers without client access see the opaque client UUID (never name or code), which lets them tell that two projects share a client. Option: omit `clientId` from project audit payloads, or mask it for readers without client access.
+- **L4 (Low, known) — Kanban column caps** of 100 open / 50 closed cards, with no "load more".
+- **Info — status configuration in the global audit** (`project_status` entries) has no record scope; any `audit.view` holder sees status label and colour changes. Not sensitive.
+
+### Review corrections (2026-12-16, approved: fix M1, L1, L2, L3; defer L4; status audit visibility accepted)
+
+- **M1 — fixed.** `assertClientForNewProject` (create and duplicate) now locks the client row FOR SHARE inside the transaction and requires `mayManageClient` (owner, or `clients.view` at All; no `clients.update` needed); assignment-derived visibility gets FORBIDDEN. `mayManageClient` moved to `clients/public-api.ts` (with `manageableClientCondition` for SQL). Form options list only such clients; `getClient().allowed.createProject` drives the client page's "New project" button; duplication checks the target client before the cross-client confirmation. Tests: `projects/tests/client-ownership.test.ts` (assigned-only create and duplicate refused with no rows written, forged extras, owner and All allowed without `clients.update`, assignment removal ends access, concurrent owner change and concurrent narrowing of `clients.view` both refused, deterministic with `backendBlockedBy`); HTTP: no button and no option for an assigned-only employee, both present with All.
+- **L1 — fixed.** Link add / update / remove audit entries store `linkId`, `visibility` and `titleChanged` / `urlChanged` markers only; duplication records only `linkCount`. Older entries: `title` and `url` are removed on read (registry `auditRedaction.omit`) in project activity, the global audit list and CSV. Stored entries unchanged. Limitation: the old text stays in the database and backups (append-only), visible only with direct database access. Tests: `projects/tests/audit-privacy.test.ts`.
+- **L3 — fixed.** New registry hook `auditRedaction.references` (`clientId` → `client`): the audit service (`redactAuditPayloads`) keeps a referenced id only when the reader can see that record through the referenced type's `auditRecordScope`, batched per page; fails closed. Applied to the global audit list, CSV and project activity, including older entries. Tests: unauthorised readers (no `clients.view`, Own of another client, Assigned without relation) and authorised readers (owner, All, assignment-derived).
+- **L2 — tests written, migration pending generation.** `projects/tests/restore-guard.test.ts` (plain restore; restore with name, priority, description, internal notes, deadline, completion date, owner or status change; `archived_by` / version rules; archived client; 0007 guard unchanged; restore service unchanged). The SQL for migration 0008 is in the task report and DATABASE.md; it is written into the file after the user generates it.
+- **L4 — deferred** (Kanban column caps documented; future "Load more" per column). Status configuration audit visibility: accepted as intended.
+
+Verification of these corrections: **NOT RUN — Awaiting manual execution by the user.**
+
+### Verification of the review corrections (by the user, 2026-12-16, as reported; commit `55959fa` with 0008 still a placeholder)
+
+| Check               | Result                                                |
+| ------------------- | ----------------------------------------------------- |
+| `pnpm typecheck`    | Pass                                                  |
+| `pnpm lint`         | 1 warning: unused `ctx` in `client-ownership.test.ts` |
+| `pnpm test`         | 603 passed, 11 failed                                 |
+| `pnpm test:http`    | 167 / 167 passed                                      |
+| `pnpm build`        | Pass                                                  |
+| `pnpm audit --prod` | Only the known moderate esbuild advisory              |
+
+Causes and corrections:
+
+- **Migration 0008 was still the Drizzle placeholder** (the restore-guard tests failed: no trigger, no message in the file). The approved SQL is now in `db/migrations/0008_project_restore_guard.sql`; journal (idx 8) and `meta/0008_snapshot.json` (equal to 0007 apart from ids) are as generated; migrations 0000–0007 unchanged since `32d2233`. `chronexa_test` is recreated and migrated on every run, so the tests pick it up. The development database must not have recorded the placeholder; check before `pnpm db:migrate` (command in the task report).
+- **`audit-privacy.test.ts` (test fixture).** The "Assigned Reader" narrowed `projects.view` to Assigned but kept `projects.view_activity` at All; `authorize()` refuses an action granted wider than its prerequisite, so `listProjectActivity` refused. Both are now Assigned. Production authorization and redaction rules unchanged; coverage kept (owner, All, assignment-derived, unauthorised readers).
+- **Unhandled rejection in `client-ownership.test.ts` (test helper).** `refused()` received an already-started promise and awaited the row count before attaching a handler, so a fast FORBIDDEN rejected unhandled (and "before" was counted after the attempt began). It now takes a function and starts the operation after counting; every refusal is awaited and asserted.
+- **Lint:** unused `ctx` removed from `client-ownership.test.ts`.
+
+Verification of these corrections: **NOT RUN — Awaiting manual execution by the user.**
+
+### Status
+
+Not complete. Review corrections M1, L1, L2 (migration 0008 now written) and L3 await the user's verification run and the application of 0008 to the development database. Not pushed or merged.

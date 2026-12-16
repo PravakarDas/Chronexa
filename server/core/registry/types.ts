@@ -48,6 +48,14 @@ export interface FieldGroupDef {
 /** The minimum an actor exposes to a module's scope builders. */
 export interface ScopeSubject {
   userId: string;
+  /**
+   * The actor's effective scope for another module's scoped action (for
+   * example "projects.view"), or null when it is not granted, unknown, its
+   * module is disabled or a prerequisite is missing. Resolved by authorize()
+   * without evaluating any scope builder, so a builder that asks for
+   * another module's grant cannot recurse.
+   */
+  grantScope: (permissionKey: string) => Scope | null;
 }
 
 /**
@@ -71,6 +79,23 @@ export interface AuditRecordScope {
   recordIds: (scopeCondition: SQL | undefined) => SQL;
 }
 
+/**
+ * Read-time redaction of stored audit payloads of one entity type, applied
+ * to every reader (global audit list, CSV export, module activity tabs).
+ * It also covers entries written before a privacy rule existed; stored
+ * entries are never changed (the audit log is append-only).
+ * - `omit`: top-level properties never returned (for example link URLs).
+ * - `references`: top-level properties holding the id of another entity
+ *   type's record (for example `clientId` → "client"). Returned only when the
+ *   reader can see that record through the referenced type's
+ *   `auditRecordScope`; otherwise removed (fails closed when the type has no
+ *   record scope).
+ */
+export interface AuditRedaction {
+  omit?: readonly string[];
+  references?: Readonly<Record<string, string>>;
+}
+
 export interface ModuleDef {
   key: string;
   label: string;
@@ -90,6 +115,8 @@ export interface ModuleDef {
    * `entityTypes`). Without it, audit.view alone decides what is visible.
    */
   auditRecordScope?: Readonly<Record<string, AuditRecordScope>>;
+  /** Read-time redaction of audit payloads (keys must be in `entityTypes`). */
+  auditRedaction?: Readonly<Record<string, AuditRedaction>>;
 }
 
 export type ParsedPermissionKey =

@@ -43,16 +43,17 @@ Current module definitions:
 
 ## Current catalogue
 
-| Module                       | Core | Actions                                                                                                        | Scopes                                      |
-| ---------------------------- | ---- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Roles (`roles`)              | yes  | `view`, `create`, `edit`, `archive`                                                                            | none                                        |
-| Employees (`employees`)      | yes  | `view`, `create`, `update`, `assign_role`, `invite`, `deactivate`, `activate`, `view_activity`                 | `view`, `view_activity`: own, all           |
-| Modules (`modules`)          | yes  | `view`, `manage`                                                                                               | none                                        |
-| Audit log (`audit`)          | yes  | `view`, `export`                                                                                               | own, all                                    |
-| System settings (`settings`) | yes  | `view`, `manage`                                                                                               | none                                        |
-| Clients (`clients`)          | no   | `view`, `create`, `update`, `manage_contacts`, `activate`, `deactivate`, `archive`, `restore`, `view_activity` | `view`, `view_activity`: own, assigned, all |
+| Module                       | Core | Actions                                                                                                                                                                      | Scopes                                      |
+| ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Roles (`roles`)              | yes  | `view`, `create`, `edit`, `archive`                                                                                                                                          | none                                        |
+| Employees (`employees`)      | yes  | `view`, `create`, `update`, `assign_role`, `invite`, `deactivate`, `activate`, `view_activity`                                                                               | `view`, `view_activity`: own, all           |
+| Modules (`modules`)          | yes  | `view`, `manage`                                                                                                                                                             | none                                        |
+| Audit log (`audit`)          | yes  | `view`, `export`                                                                                                                                                             | own, all                                    |
+| System settings (`settings`) | yes  | `view`, `manage`                                                                                                                                                             | none                                        |
+| Clients (`clients`)          | no   | `view`, `create`, `update`, `manage_contacts`, `activate`, `deactivate`, `archive`, `restore`, `view_activity`                                                               | `view`, `view_activity`: own, assigned, all |
+| Projects (`projects`)        | no   | `view`, `create`, `update`, `manage_assignments`, `change_status`, `cancel`, `reopen`, `archive`, `restore`, `manage_links`, `duplicate`, `manage_statuses`, `view_activity` | `view`, `view_activity`: own, assigned, all |
 
-Every action except `view` requires `<module>.view`, at the same or a wider scope. Only Clients defines field groups (below). Core modules cannot be disabled; Clients is optional and enabled by default.
+Every action except `view` requires `<module>.view`, at the same or a wider scope. Clients and Projects define field groups (below). Core modules cannot be disabled; Clients and Projects are optional and enabled by default. Projects depends on Clients: disabling Clients disables Projects.
 
 Employee actions (migration 0004, Employee Management):
 
@@ -82,7 +83,7 @@ Client actions (migration 0005, Client and Company Management):
 | `restore`         | Restore an archived client; it returns as inactive                                                     | `view`   |
 | `view_activity`   | See the audit history of a client in scope                                                             | `view`   |
 
-Client scopes: **Own** = clients whose `owner_user_id` is the employee. **Assigned** grants exactly what Own grants until Project Management exists (then it adds clients of projects the employee is assigned to). **All** = every client. Ownership is an account-management responsibility, not developer assignment. Out-of-scope and missing clients are both reported as not found, on pages and in every service and Server Action, including contacts (always checked through their client) and the client's activity.
+Client scopes: **Own** = clients whose `owner_user_id` is the employee. **Assigned** = Own plus clients reached through projects (below). **All** = every client. Ownership is an account-management responsibility, not developer assignment. Out-of-scope and missing clients are both reported as not found, on pages and in every service and Server Action, including contacts (always checked through their client) and the client's activity.
 
 Client field groups:
 
@@ -94,6 +95,54 @@ Client field groups:
 Without Read, these values are never sent to the browser and are not searched (so results and totals reveal nothing). Internal notes are never searched or sorted for anyone. Sending a protected property without Edit is refused, even when the value is unchanged. Renaming a contact needs Read on `contact_details` (the name is part of the phone-only duplicate rule, so a rename could otherwise reveal whether two hidden numbers match); the job title stays editable with `manage_contacts` alone. Creating a client with a primary contact needs `manage_contacts` and Edit on `contact_details`.
 
 No seeded role receives any Clients action or field permission; Super Admin holds them implicitly. Reference data (countries, marketplaces, contact channels) is managed with `settings.view` / `settings.manage`; client forms read active options without settings permissions.
+
+### Clients reached through projects (migration 0007)
+
+`clients.view` (and `clients.view_activity`) at **Assigned** adds the clients of projects that the employee owns or is currently assigned to, under all of these conditions, evaluated in SQL on every request:
+
+- the project is not archived (any status category counts, including completed and cancelled);
+- the assignment is current (removed assignments grant nothing);
+- the employee also holds `projects.view`, and its scope includes the project: at **Own** only owned projects count, at **Assigned** or **All** owned and assigned projects count; without `projects.view`, or with the Projects module disabled, nothing is added;
+- the employee is active (inactive employees have no access at all; reactivation restores access through assignments that are still current).
+
+The condition is evaluated once, in `clientsReachedThroughProjects()` (`server/modules/projects/scope-sql.ts`); the Projects scope is never evaluated recursively through Clients. It applies everywhere clients appear: list, detail, contacts, counts, search, activity, the global audit log and its CSV export.
+
+Access reached through projects is **read-only**. Every client mutation (update, contacts, activate, deactivate, archive, restore) needs the action permission **and** either ownership of the client or `clients.view` at **All** (`mayManageClient()`); otherwise it is refused as forbidden. The same relationship rule (without `clients.update`) applies to creating or duplicating projects into a client (review M1, 2026-12-16): otherwise an assignee could create an owned project and keep the client after being unassigned.
+
+Project actions (migration 0007, Project Management):
+
+| Action               | Allows                                                                                                                                                                                            | Requires         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `view`               | List, board and open projects in scope                                                                                                                                                            | —                |
+| `create`             | Create a project for an active client the employee owns, or any visible active client with `clients.view` at **All**. Clients reached only through project assignments are not enough (review M1) | `view`           |
+| `update`             | Edit details, client-visible notes, description, Zoho applications. Changing the owner needs `view` at **All**                                                                                    | `view`           |
+| `manage_assignments` | Add and remove team members (current assignments)                                                                                                                                                 | `view`           |
+| `change_status`      | Move between statuses, complete, correct the completion date                                                                                                                                      | `view`           |
+| `cancel`             | Move to a cancelled status                                                                                                                                                                        | `change_status`  |
+| `reopen`             | Move a completed or cancelled project back to an open or on-hold status (client must be active)                                                                                                   | `change_status`  |
+| `archive`            | Archive a completed or cancelled project (read-only, hidden from defaults and the board)                                                                                                          | `view`           |
+| `restore`            | Restore an archived project                                                                                                                                                                       | `view`           |
+| `manage_links`       | Add, edit and remove links                                                                                                                                                                        | `view`           |
+| `duplicate`          | Duplicate a visible project (also needs `create`)                                                                                                                                                 | `view`, `create` |
+| `manage_statuses`    | Administer project statuses (Administration → Project statuses)                                                                                                                                   | `view`           |
+| `view_activity`      | See the audit history of a project in scope (checked against the project with both `view` and `view_activity`)                                                                                    | `view`           |
+
+Project scopes: **Own** = projects whose `owner_user_id` is the employee. **Assigned** = Own plus projects with a current assignment of the employee. **All** = every project. Out-of-scope and missing projects are both not found, everywhere (pages, services, Server Actions, links, assignments, activity).
+
+Project field groups:
+
+| Group            | Properties                                                                          |
+| ---------------- | ----------------------------------------------------------------------------------- |
+| `internal_notes` | `internalNotes`, `cancellationReason`                                               |
+| `pricing`        | `pricing`, `pricingModel`, `currencyCode`, `agreedAmount`, `hourlyRate` (financial) |
+
+Without Read, these values are never selected for the browser (pricing is not even queried) and are removed from project activity, the global audit log and CSV. Writing them (create, update, cancel with a reason, set pricing, duplicate with internal notes or pricing) needs Edit. Descriptions and client-visible notes need no field permission.
+
+Client privacy for project viewers: the project's client (id, name, code, links) is shown only when the viewer can see the client through `clients.view`. Otherwise the DTO has `client: null`, client names and codes are not searched, the client filter and sort treat it as hidden, filter options omit it, and board cards show "Restricted client". Project audit entries store only `clientId`, and it is returned (project activity, global audit list, CSV, older entries included) only to readers whose `clients.view` scope covers that client (review L3; registry `auditRedaction`). Link titles and URLs are never in project audit responses (review L1).
+
+Duplication: the source must be visible; the target client must be active and owned by the employee, or visible with `clients.view` at All (never through project assignments alone); the new project gets a new code, the default status and the employee as owner. Nothing is copied unless selected. Copying internal notes or pricing needs Read and Edit on the field group; links need `manage_links`; team needs `manage_assignments`. Copying description, notes or links to a **different** client needs an explicit confirmation. The new project's audit entry does not name the source.
+
+The employee picker for assignments and owners exposes id and name only. No seeded role receives any Projects action or field permission; Super Admin holds them implicitly.
 
 ## Seeded roles (migration 0001)
 

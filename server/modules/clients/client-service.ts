@@ -61,6 +61,10 @@ import {
 } from "@/server/core/service-utils";
 import { employee, role } from "../access/schema";
 import {
+  CLIENT_OPEN_PROJECTS_GUARD_MESSAGE,
+  clientHasOpenProjects,
+} from "../projects/public-api";
+import {
   type Option,
   activeCountryOptions,
   allCountryOptions,
@@ -77,6 +81,7 @@ import {
   findClientInScope,
   sameNameClientsInScope,
 } from "./repository";
+import { mayManageClient } from "./public-api";
 import { client, clientContact } from "./schema";
 import {
   CLIENT_FIELDS,
@@ -153,6 +158,9 @@ export function rethrowClientError(e: unknown): never {
   ) {
     throw conflict(ARCHIVED_MESSAGE);
   }
+  if (code === "23514" && message === CLIENT_OPEN_PROJECTS_GUARD_MESSAGE) {
+    throw conflict(OPEN_PROJECTS_MESSAGE);
+  }
   translateDbError(e);
 }
 
@@ -160,6 +168,9 @@ export function rethrowClientError(e: unknown): never {
 
 const ARCHIVED_MESSAGE =
   "This client is archived and read-only. Restore it first.";
+
+export const OPEN_PROJECTS_MESSAGE =
+  "This client has open projects. Complete or cancel them before archiving the client.";
 
 /**
  * Shared start of every client mutation: re-reads the actor under lock,
@@ -186,6 +197,13 @@ export async function lockClientForChange(
     true,
   );
   if (!target) throw notFound("Client not found.");
+  // Access through project assignments (Assigned scope) is read-only:
+  // changing a client needs clients.view at All or ownership of it.
+  if (!mayManageClient(me, viewGrant, target.ownerUserId)) {
+    throw forbidden(
+      "You can view this client through a project, but only its owner or someone with access to all clients can change it.",
+    );
+  }
   if (target.archivedAt && !opts.allowArchived)
     throw conflict(ARCHIVED_MESSAGE);
   if (
@@ -619,8 +637,12 @@ async function changeLifecycle(
         case "archive":
           if (target.archivedAt)
             throw conflict("This client is already archived.");
-          // When Project Management exists: refuse while the client has open
-          // projects (a check in the projects module's public API, here).
+          // The client row is locked FOR UPDATE, so no project can be
+          // created or reopened for it until this transaction ends. The
+          // message names no projects and no count: the actor may not be
+          // allowed to see them.
+          if (await clientHasOpenProjects(tx, target.id))
+            throw conflict(OPEN_PROJECTS_MESSAGE);
           set = {
             status: "inactive",
             deactivatedAt: target.deactivatedAt ?? now,
@@ -766,6 +788,8 @@ export interface ClientDetail {
     archive: boolean;
     restore: boolean;
     viewActivity: boolean;
+    /** projects.create, and the client accepts new projects from this actor. */
+    createProject: boolean;
   };
 }
 
@@ -804,7 +828,9 @@ export async function getClient(
   const c = row.c;
   const contacts = await contactsOf(db, c.id);
   const archived = c.archivedAt !== null;
-  const allowed = (key: string) => !archived && can(actor, key, registry);
+  const manageable = mayManageClient(actor, viewGrant, c.ownerUserId);
+  const allowed = (key: string) =>
+    !archived && manageable && can(actor, key, registry);
 
   const detail = {
     id: c.id,
@@ -873,8 +899,11 @@ export async function getClient(
       activate: allowed("clients.activate") && c.status === "inactive",
       deactivate: allowed("clients.deactivate") && c.status === "active",
       archive: allowed("clients.archive"),
-      restore: archived && can(actor, "clients.restore", registry),
+      restore:
+        archived && manageable && can(actor, "clients.restore", registry),
       viewActivity: can(actor, "clients.view_activity", registry),
+      // Same rule as assertClientForNewProject: owner or clients.view at All.
+      createProject: allowed("projects.create") && c.status === "active",
     },
   };
 }

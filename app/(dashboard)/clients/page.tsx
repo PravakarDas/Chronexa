@@ -56,7 +56,9 @@ export default async function ClientsPage({
         description={
           grant.scope === "all"
             ? "Client companies and individuals."
-            : "Clients you own. Clients reached through project assignments will appear here once projects exist."
+            : grant.scope === "assigned"
+              ? "Clients you own, and clients of projects you own or are assigned to (view only)."
+              : "Clients you own."
         }
       >
         {can(actor, "clients.create") && (
