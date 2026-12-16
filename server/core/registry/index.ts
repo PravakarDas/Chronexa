@@ -5,6 +5,7 @@ import "server-only";
 // permissions, and no existing role receives them automatically.
 import { createRegistry } from "./registry";
 import { auditModule } from "./modules/audit";
+import { clientsModule } from "./modules/clients";
 import { employeesModule } from "./modules/employees";
 import { modulesModule } from "./modules/modules";
 import { rolesModule } from "./modules/roles";
@@ -16,6 +17,7 @@ export const APP_MODULES = [
   modulesModule,
   auditModule,
   settingsModule,
+  clientsModule,
 ] as const;
 
 export const appRegistry = createRegistry(APP_MODULES);

@@ -35,3 +35,13 @@ GRANT SELECT, INSERT, UPDATE ON TABLE "employee_invitation" TO chronexa_app;
 GRANT SELECT, INSERT, UPDATE ON TABLE "module_setting" TO chronexa_app;
 -- Append-only: no UPDATE or DELETE, in addition to the triggers.
 GRANT SELECT, INSERT ON TABLE "audit_log" TO chronexa_app;
+
+-- Client management (migration 0005). Clients and contacts are deactivated
+-- or archived, never deleted. Reference items are archived, never deleted.
+GRANT SELECT, INSERT, UPDATE ON TABLE "client", "client_contact", "reference_item" TO chronexa_app;
+-- Countries are preloaded by the migration; the application only reads them
+-- and switches them on or off.
+GRANT SELECT, UPDATE ON TABLE "country" TO chronexa_app;
+-- Client codes: chronexa_next_client_code() calls nextval() with the
+-- caller's privileges. USAGE allows nextval/currval only (not setval).
+GRANT USAGE ON SEQUENCE "client_code_seq" TO chronexa_app;

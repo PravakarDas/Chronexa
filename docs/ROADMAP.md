@@ -1,4 +1,5 @@
 # 14-day target — phased implementation
+
 Use a checkpoint at end of each phase. Dates are targets, not guarantees. Protect security and correctness before adding features.
 | Day | Deliverable | Acceptance gate |
 |---|---|---|
@@ -15,3 +16,9 @@ Use a checkpoint at end of each phase. Dates are targets, not guarantees. Protec
 | 14 | Backup/restore, E2E, security review, local pilot | Restore works, known gaps listed, no live demo accounts |
 
 Defer advanced recurrence, Gantt dependency editing, full webhook management, extensive reports, write MCP tools and UI polish if necessary. Never defer access control or financial tests. Use synthetic data until security review. Do not replace Sheets until verified import and pilot reconciliation. Full production go-live requires separate acceptance.
+
+## Status notes
+
+- Day 2–3: roles, module registry, employee management and audit are done. **Staff 2FA is still pending** (required by BUSINESS_RULES; postponed by agreement).
+- Day 4: Client and Company Management implemented and verified on `feat/client-management` (clients, contacts, countries, reference data; 598/598 automated tests, migration 0005 on the development database); see PROGRESS.md. Client portal membership isolation belongs to Day 11.
+- Carried to later phases: client welcome email (Day 11, portal), Assigned client scope via project assignments and "no archive while open projects exist" (Day 5–6).

@@ -89,7 +89,7 @@ describe("loadActor", () => {
     await bootstrapProtectedAdmin(db, u.email);
     await db
       .insert(moduleSetting)
-      .values({ moduleKey: "clients", enabled: false });
+      .values({ moduleKey: "parents", enabled: false });
     const a = await loadActor(db, u.id, ctx, testRegistry);
     expect(can(a, "things.view", testRegistry)).toBe(false);
   });
@@ -110,7 +110,7 @@ describe("loadActor", () => {
       testRegistry,
     );
     expect(can(a, "things.view", testRegistry)).toBe(false);
-    expect(can(a, "clients.view", testRegistry)).toBe(false);
+    expect(can(a, "parents.view", testRegistry)).toBe(false);
   });
 
   it("permission changes apply on the next load without re-login", async () => {

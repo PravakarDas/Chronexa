@@ -43,15 +43,16 @@ Current module definitions:
 
 ## Current catalogue
 
-| Module                       | Core | Actions                                                                                        | Scopes                            |
-| ---------------------------- | ---- | ---------------------------------------------------------------------------------------------- | --------------------------------- |
-| Roles (`roles`)              | yes  | `view`, `create`, `edit`, `archive`                                                            | none                              |
-| Employees (`employees`)      | yes  | `view`, `create`, `update`, `assign_role`, `invite`, `deactivate`, `activate`, `view_activity` | `view`, `view_activity`: own, all |
-| Modules (`modules`)          | yes  | `view`, `manage`                                                                               | none                              |
-| Audit log (`audit`)          | yes  | `view`, `export`                                                                               | own, all                          |
-| System settings (`settings`) | yes  | `view`, `manage`                                                                               | none                              |
+| Module                       | Core | Actions                                                                                                        | Scopes                                      |
+| ---------------------------- | ---- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Roles (`roles`)              | yes  | `view`, `create`, `edit`, `archive`                                                                            | none                                        |
+| Employees (`employees`)      | yes  | `view`, `create`, `update`, `assign_role`, `invite`, `deactivate`, `activate`, `view_activity`                 | `view`, `view_activity`: own, all           |
+| Modules (`modules`)          | yes  | `view`, `manage`                                                                                               | none                                        |
+| Audit log (`audit`)          | yes  | `view`, `export`                                                                                               | own, all                                    |
+| System settings (`settings`) | yes  | `view`, `manage`                                                                                               | none                                        |
+| Clients (`clients`)          | no   | `view`, `create`, `update`, `manage_contacts`, `activate`, `deactivate`, `archive`, `restore`, `view_activity` | `view`, `view_activity`: own, assigned, all |
 
-Every action except `view` requires `<module>.view`, at the same or a wider scope. None of these modules defines field groups yet. Core modules cannot be disabled.
+Every action except `view` requires `<module>.view`, at the same or a wider scope. Only Clients defines field groups (below). Core modules cannot be disabled; Clients is optional and enabled by default.
 
 Employee actions (migration 0004, Employee Management):
 
@@ -66,6 +67,33 @@ Employee actions (migration 0004, Employee Management):
 | `view_activity` | See the audit history of an employee record                                            | `view`           |
 
 No seeded role receives the new actions; Super Admin holds them implicitly. Grant them in Administration → Roles. The escalation rule applies to employee management too: an actor can only create, edit, invite, deactivate or activate an employee whose role grants nothing the actor lacks. Nobody changes the protected account's status or email, and nobody edits or changes the status of their own record through these actions.
+
+Client actions (migration 0005, Client and Company Management):
+
+| Action            | Allows                                                                                                 | Requires |
+| ----------------- | ------------------------------------------------------------------------------------------------------ | -------- |
+| `view`            | List and open clients in scope                                                                         | —        |
+| `create`          | Create a client; the creator becomes the owner. With a primary contact it also needs `manage_contacts` | `view`   |
+| `update`          | Edit client details. Changing the owner also needs `view` at **All** scope                             | `view`   |
+| `manage_contacts` | Add, edit, make primary, deactivate and reactivate contacts                                            | `view`   |
+| `activate`        | Make an inactive client active                                                                         | `view`   |
+| `deactivate`      | Make a client inactive (paused; future project creation blocked)                                       | `view`   |
+| `archive`         | Archive a client (read-only, hidden from defaults and pickers)                                         | `view`   |
+| `restore`         | Restore an archived client; it returns as inactive                                                     | `view`   |
+| `view_activity`   | See the audit history of a client in scope                                                             | `view`   |
+
+Client scopes: **Own** = clients whose `owner_user_id` is the employee. **Assigned** grants exactly what Own grants until Project Management exists (then it adds clients of projects the employee is assigned to). **All** = every client. Ownership is an account-management responsibility, not developer assignment. Out-of-scope and missing clients are both reported as not found, on pages and in every service and Server Action, including contacts (always checked through their client) and the client's activity.
+
+Client field groups:
+
+| Group             | Properties                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------- |
+| `internal_notes`  | `internalNotes`                                                                                 |
+| `contact_details` | client `phone` and `address`; contact `email` and `phone`; list `primaryContactEmail` / `Phone` |
+
+Without Read, these values are never sent to the browser and are not searched (so results and totals reveal nothing). Internal notes are never searched or sorted for anyone. Sending a protected property without Edit is refused, even when the value is unchanged. Creating a client with a primary contact needs `manage_contacts` and Edit on `contact_details`.
+
+No seeded role receives any Clients action or field permission; Super Admin holds them implicitly. Reference data (countries, marketplaces, contact channels) is managed with `settings.view` / `settings.manage`; client forms read active options without settings permissions.
 
 ## Seeded roles (migration 0001)
 
@@ -119,7 +147,9 @@ Each field group is None, Read or Edit:
 
 Audit entries are masked using the module that owns the entity type. Masking applies to top-level properties of the before/after payload only.
 
-No module defines field groups yet, so these helpers are not yet applied to real data. The first business module with sensitive fields must call them in every list, export, search, sort, filter and total, and must keep sensitive values out of nested audit payloads.
+Clients is the first module with field groups. Its services apply them in every list, detail, search, activity view and write; audit payloads keep protected values at the top level only (never nested), and internal-note text is never written to the audit log (only `internalNotesChanged: true`).
+
+**Record scope in the global audit log.** A module can declare `auditRecordScope` in the registry. For Clients, entries with `entity_type = 'client'` are visible in Administration → Audit log and its CSV export only for clients the viewer can see through `clients.view`. Without `clients.view` (or with the module disabled) no client entries are shown, whatever the `audit.view` scope. The registry rejects an `auditRecordScope` whose entity type or action does not belong to the module.
 
 ## Enforcement rules for all code
 

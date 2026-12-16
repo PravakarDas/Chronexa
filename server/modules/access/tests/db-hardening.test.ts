@@ -238,6 +238,97 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
     );
     expect(rows).toEqual([]);
   });
+
+  it("client management tables (migration 0005): normal writes allowed, deletes and sequence tampering refused", async () => {
+    const { client } = await connection();
+    const runtime = `chronexa_app_t${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const grants = readFileSync(
+      path.resolve(process.cwd(), "db/provisioning/runtime-privileges.sql"),
+      "utf8",
+    ).replace(/\bchronexa_app\b/g, runtime);
+    await client.query("BEGIN");
+    await client.query(`CREATE ROLE ${runtime} NOLOGIN NOSUPERUSER NOINHERIT`);
+    await client.query(grants);
+    await client.query(`SET LOCAL ROLE ${runtime}`);
+
+    const allowed = {
+      insertReferenceItem: await codeOf(
+        client,
+        "insert into reference_item (category, label) values ('marketplace', 'Runtime Market')",
+      ),
+      updateReferenceItem: await codeOf(
+        client,
+        "update reference_item set sort_order = 5 where label = 'Runtime Market'",
+      ),
+      // Uses the code sequence through chronexa_next_client_code().
+      insertClient: await codeOf(
+        client,
+        "insert into client (type, name, country_code, marketplace_id) select 'company', 'Runtime Client', 'GB', id from reference_item where label = 'Runtime Market'",
+      ),
+      lockClient: await codeOf(
+        client,
+        "select id from client where name = 'Runtime Client' for update",
+      ),
+      updateClient: await codeOf(
+        client,
+        "update client set industry = 'Probe' where name = 'Runtime Client'",
+      ),
+      insertContact: await codeOf(
+        client,
+        "insert into client_contact (client_id, name, email, is_primary) select id, 'Runtime Contact', 'runtime@example.test', true from client where name = 'Runtime Client'",
+      ),
+      updateContact: await codeOf(
+        client,
+        "update client_contact set job_title = 'Probe' where email = 'runtime@example.test'",
+      ),
+      updateCountry: await codeOf(
+        client,
+        "update country set is_active = false, version = version + 1 where code = 'GB'",
+      ),
+      shareCountry: await codeOf(
+        client,
+        "select code from country where code = 'FR' for share",
+      ),
+    };
+    expect(allowed).toEqual(
+      Object.fromEntries(Object.keys(allowed).map((k) => [k, "OK"])),
+    );
+
+    const denied = {
+      deleteClient: await codeOf(client, "delete from client"),
+      deleteContact: await codeOf(client, "delete from client_contact"),
+      deleteCountry: await codeOf(
+        client,
+        "delete from country where code = 'FR'",
+      ),
+      deleteReferenceItem: await codeOf(client, "delete from reference_item"),
+      insertCountry: await codeOf(
+        client,
+        "insert into country (code, name) values ('XQ', 'Probe Land')",
+      ),
+      truncateClient: await codeOf(client, "truncate client cascade"),
+      truncateContact: await codeOf(client, "truncate client_contact"),
+      truncateCountry: await codeOf(client, "truncate country cascade"),
+      truncateReferenceItem: await codeOf(
+        client,
+        "truncate reference_item cascade",
+      ),
+      setvalCode: await codeOf(client, "select setval('client_code_seq', 1)"),
+      alterSequence: await codeOf(
+        client,
+        "alter sequence client_code_seq restart",
+      ),
+      changeCode: await codeOf(
+        client,
+        "update client set code = 'CL-99999' where name = 'Runtime Client'",
+      ),
+    };
+    expect(
+      Object.entries(denied).filter(([, code]) => code !== "42501"),
+    ).toEqual([]);
+
+    await client.query("ROLLBACK");
+  });
 });
 
 describe("assignment racing a role change, at the database level (two connections)", () => {

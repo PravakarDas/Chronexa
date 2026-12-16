@@ -2,14 +2,25 @@
 // signed-in employee performed; "all" = every entry. Sensitive fields of the
 // audited entity are masked with the viewer's field permissions.
 import "server-only";
-import { type SQL, and, count, desc, eq, gte, lte, or, sql } from "drizzle-orm";
+import {
+  type SQL,
+  and,
+  count,
+  desc,
+  eq,
+  gte,
+  lte,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { user } from "@/db/schema";
 import { auditLog } from "@/server/core/audit/schema";
 import { writeAudit } from "@/server/core/audit/write";
 import type { Actor } from "@/server/core/authz/actor";
-import { type Grant, authorize } from "@/server/core/authz/authorize";
+import { type Grant, authorize, grantOf } from "@/server/core/authz/authorize";
 import { maskFields } from "@/server/core/authz/fields";
 import { scopeWhere } from "@/server/core/authz/scope";
 import { appRegistry, type Registry } from "@/server/core/registry";
@@ -51,13 +62,48 @@ export interface AuditEntryView {
   context: Record<string, unknown> | null;
 }
 
+/**
+ * Record scope of the audited entities. A module can declare that entries
+ * about its records (for example clients) are visible only for records the
+ * viewer can see through one of its scoped actions. Without that action, or
+ * with the module disabled, such entries are hidden. audit.view alone never
+ * reveals records outside the owning module's scope.
+ */
+export function entityScopeWhere(
+  actor: Actor,
+  registry: Registry,
+): SQL | undefined {
+  const parts: SQL[] = [];
+  for (const m of registry.modules.values()) {
+    for (const [entityType, def] of Object.entries(m.auditRecordScope ?? {})) {
+      const g = grantOf(actor, `${m.key}.${def.action}`, registry);
+      if (!g) {
+        parts.push(ne(auditLog.entityType, entityType));
+        continue;
+      }
+      const cond = scopeWhere(actor, g, registry);
+      if (cond === undefined) continue; // "all": every record of this type
+      parts.push(
+        or(
+          ne(auditLog.entityType, entityType),
+          sql`${auditLog.entityId} in (${def.recordIds(cond)})`,
+        )!,
+      );
+    }
+  }
+  return parts.length ? and(...parts) : undefined;
+}
+
 function buildWhere(
   actor: Actor,
   grant: Grant,
   f: z.output<typeof filterSchema>,
   registry: Registry,
 ) {
-  const c: (SQL | undefined)[] = [scopeWhere(actor, grant, registry)];
+  const c: (SQL | undefined)[] = [
+    scopeWhere(actor, grant, registry),
+    entityScopeWhere(actor, registry),
+  ];
   if (f.action) c.push(eq(auditLog.action, f.action));
   if (f.entityType) c.push(eq(auditLog.entityType, f.entityType));
   if (f.entityId) c.push(eq(auditLog.entityId, f.entityId));

@@ -227,6 +227,15 @@ Applied:
 | Local development (`chronexa`) | 2026-12-15 | Applied with `pnpm db:migrate` after a verified backup (`~/chronexa-backups/`, mode 0600, outside the repository, test-restored into a temporary database with matching row counts). A second `pnpm db:migrate` applied nothing. Users, accounts, sessions, employees, roles, role permissions and audit entries kept the same counts. |
 | Production                     | —          | Not deployed. Apply as the owner, then re-run `runtime-privileges.sql`.                                                                                                                                                                                                                                                                |
 
+## Client data (migration 0005)
+
+- **Server-side only.** Every client page, service and Server Action checks the action and the client's record scope. Writes re-load the actor inside the transaction (`lockActor`), lock the client row and check its version, so access revoked or narrowed after a page load is enforced on submit.
+- **No existence leaks.** Out-of-scope and missing clients both return not found (404 on pages); contacts are always checked through their client. Duplicate-name warnings list only clients in the user's scope.
+- **Protected fields** (`internal_notes`, `contact_details`) are removed on the server before anything is sent to the browser, are not searched or counted for users who cannot read them, and are refused on write without Edit, even when unchanged. Internal-note text never reaches the audit log.
+- **Global audit log** shows client entries only for clients the viewer can see with `clients.view`, and masks protected fields there and in the CSV export.
+- **Database:** no deletes or truncation of clients, contacts, countries or reference items; immutable client codes; archived clients read-only; one primary contact enforced by an index and a deferred trigger; category-pinned foreign keys for reference data. The runtime role gets no `DELETE`, no `TRUNCATE` and no `setval` on the code sequence.
+- **No email** is sent when a client is created (welcome email deferred to the portal phase).
+
 ## Verification results (2026-12-15)
 
 | Check                                                                  | Result                                                                                                                                                                                                                                                                                                                           |

@@ -120,6 +120,21 @@ export function validateModules(defs: readonly ModuleDef[]): void {
         throw new RegistryError(`entity type "${t}" claimed twice`);
       entityTypes.add(t);
     }
+    for (const [t, def] of Object.entries(m.auditRecordScope ?? {})) {
+      if (!(m.entityTypes ?? []).includes(t)) {
+        throw new RegistryError(
+          `audit record scope of "${m.key}" names entity type "${t}" it does not own`,
+        );
+      }
+      if (
+        !Object.hasOwn(m.actions, def.action) ||
+        !m.actions[def.action].scopes
+      ) {
+        throw new RegistryError(
+          `audit record scope of "${m.key}.${t}" needs a scoped action, not "${def.action}"`,
+        );
+      }
+    }
   }
 
   const byKey = new Map(defs.map((m) => [m.key, m]));

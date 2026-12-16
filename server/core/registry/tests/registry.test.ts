@@ -29,7 +29,81 @@ describe("registry validation", () => {
       "modules",
       "audit",
       "settings",
+      "clients",
     ]);
+  });
+
+  it("registers Clients as an optional module with scoped view and field groups", () => {
+    const m = appRegistry.getModule("clients")!;
+    expect(m.core).toBe(false);
+    expect(m.defaultEnabled).toBe(true);
+    expect(m.actions.view.scopes).toEqual(["own", "assigned", "all"]);
+    expect(m.actions.view_activity.scopes).toEqual(["own", "assigned", "all"]);
+    for (const a of [
+      "create",
+      "update",
+      "manage_contacts",
+      "activate",
+      "deactivate",
+      "archive",
+      "restore",
+    ]) {
+      expect(m.actions[a].scopes).toBeUndefined();
+      expect(m.actions[a].requires).toEqual(["view"]);
+    }
+    expect(Object.keys(m.fields ?? {})).toEqual([
+      "internal_notes",
+      "contact_details",
+    ]);
+    expect(m.fields!.internal_notes.properties).toEqual(["internalNotes"]);
+    expect(m.fields!.contact_details.properties).toEqual(
+      expect.arrayContaining(["phone", "address", "email"]),
+    );
+    expect(appRegistry.moduleForEntityType("client")?.key).toBe("clients");
+    // Reference data belongs to exactly one module (settings).
+    expect(appRegistry.moduleForEntityType("reference_item")?.key).toBe(
+      "settings",
+    );
+    expect(appRegistry.moduleForEntityType("country")?.key).toBe("settings");
+  });
+
+  it("Clients' assigned scope fails closed until projects exist", () => {
+    const m = appRegistry.getModule("clients")!;
+    const assigned = m.scope!.assigned!({ userId: "u" });
+    // A plain SQL "false": no client is reached through an assignment.
+    expect(assigned.queryChunks.map((c) => JSON.stringify(c)).join("")).toMatch(
+      /false/,
+    );
+    expect(
+      assigned.queryChunks.map((c) => JSON.stringify(c)).join(""),
+    ).not.toMatch(/owner_user_id|client/);
+  });
+
+  it("rejects an audit record scope for an entity type the module does not own", () => {
+    expect(() =>
+      createRegistry([
+        base({
+          actions: { view: { label: "View", scopes: ["all"] } },
+          entityTypes: ["thing"],
+          auditRecordScope: {
+            other: { action: "view", recordIds: () => sql`select 1` },
+          },
+        }),
+      ]),
+    ).toThrow(RegistryError);
+  });
+
+  it("rejects an audit record scope that names an unscoped action", () => {
+    expect(() =>
+      createRegistry([
+        base({
+          entityTypes: ["thing"],
+          auditRecordScope: {
+            thing: { action: "view", recordIds: () => sql`select 1` },
+          },
+        }),
+      ]),
+    ).toThrow(RegistryError);
   });
 
   it("marks roles, employees, modules, audit and settings as core", () => {
