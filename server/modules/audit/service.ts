@@ -144,6 +144,92 @@ export function maskAuditPayload(
     : payload;
 }
 
+/**
+ * Ids among `ids` of `entityType` records the reader can see, through the
+ * owning module's auditRecordScope (the same rule as entry visibility).
+ * Fails closed: no record scope, no grant or a disabled module → none.
+ */
+async function visibleRecordIds(
+  actor: Actor,
+  entityType: string,
+  ids: readonly string[],
+  registry: Registry,
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  for (const m of registry.modules.values()) {
+    const def = m.auditRecordScope?.[entityType];
+    if (!def) continue;
+    const g = grantOf(actor, `${m.key}.${def.action}`, registry);
+    if (!g) return new Set();
+    const cond = scopeWhere(actor, g, registry);
+    const list = sql.join(
+      ids.map((id) => sql`${id}`),
+      sql`, `,
+    );
+    const result = await db.execute<{ id: string }>(
+      sql`select r.id from (${def.recordIds(cond)}) as r(id) where r.id in (${list})`,
+    );
+    return new Set(result.rows.map((r) => r.id));
+  }
+  return new Set();
+}
+
+type Payload = Record<string, unknown> | null;
+
+/**
+ * Applies the modules' auditRedaction rules to a batch of entries (see
+ * AuditRedaction): omitted properties are dropped for every reader, and
+ * reference properties are kept only when the reader can see the
+ * referenced record. Stored entries are not changed. Combine with
+ * maskAuditPayload (field permissions).
+ */
+export async function redactAuditPayloads<
+  T extends { entityType: string; before: Payload; after: Payload },
+>(actor: Actor, entries: readonly T[], registry: Registry): Promise<T[]> {
+  const rules = entries.map((e) => {
+    const m = registry.moduleForEntityType(e.entityType);
+    return m?.auditRedaction?.[e.entityType];
+  });
+  // Batch the reference checks: one query per referenced entity type.
+  const wanted = new Map<string, Set<string>>();
+  entries.forEach((e, i) => {
+    for (const [prop, refType] of Object.entries(rules[i]?.references ?? {})) {
+      for (const p of [e.before, e.after]) {
+        const v = p?.[prop];
+        if (typeof v === "string") {
+          if (!wanted.has(refType)) wanted.set(refType, new Set());
+          wanted.get(refType)!.add(v);
+        }
+      }
+    }
+  });
+  const visible = new Map<string, Set<string>>();
+  for (const [refType, ids] of wanted) {
+    visible.set(
+      refType,
+      await visibleRecordIds(actor, refType, [...ids], registry),
+    );
+  }
+  return entries.map((e, i) => {
+    const rule = rules[i];
+    if (!rule) return e;
+    const clean = (p: Payload): Payload => {
+      if (!p) return p;
+      const out = { ...p };
+      for (const prop of rule.omit ?? []) delete out[prop];
+      for (const [prop, refType] of Object.entries(rule.references ?? {})) {
+        if (!Object.hasOwn(out, prop) || out[prop] === null) continue;
+        const v = out[prop];
+        if (typeof v !== "string" || !visible.get(refType)?.has(v)) {
+          delete out[prop];
+        }
+      }
+      return out;
+    };
+    return { ...e, before: clean(e.before), after: clean(e.after) };
+  });
+}
+
 async function query(
   actor: Actor,
   grant: Grant,
@@ -160,7 +246,7 @@ async function query(
     .orderBy(desc(auditLog.occurredAt), desc(auditLog.id))
     .limit(limit)
     .offset(offset);
-  return rows.map(({ entry, actorName }) => ({
+  const views = rows.map(({ entry, actorName }) => ({
     id: entry.id,
     occurredAt: entry.occurredAt,
     actorUserId: entry.actorUserId,
@@ -183,6 +269,7 @@ async function query(
     ),
     context: (entry.context as Record<string, unknown> | null) ?? null,
   }));
+  return redactAuditPayloads(actor, views, registry);
 }
 
 export async function listAuditEntries(

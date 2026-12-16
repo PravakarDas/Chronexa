@@ -139,4 +139,18 @@ export const projectsModule = defineModule({
         sql`select ${project.id}::text from ${project}${where ? sql` where ${where}` : sql``}`,
     },
   },
+  // Read-time privacy of project audit payloads (review L1 and L3,
+  // 2026-12-16), including entries written before these rules:
+  // - link titles and URLs are never shown (they may carry tokens or
+  //   client details); new link entries store only the link id,
+  //   visibility and change markers;
+  // - the client id is shown only to readers who can see that client
+  //   (clients.view scope), so project readers cannot learn which projects
+  //   share a client.
+  auditRedaction: {
+    project: {
+      omit: ["title", "url"],
+      references: { clientId: "client" },
+    },
+  },
 });

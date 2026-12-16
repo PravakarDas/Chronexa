@@ -1,7 +1,8 @@
 // Project duplication (projects.duplicate, which requires view and create).
 //
 // The source must be inside the actor's projects.view scope. The target
-// client must be visible to the actor (clients.view) and active. The new
+// client must be visible to the actor (clients.view), owned by the actor or
+// clients.view held at All (never access derived from projects), and active. The new
 // project gets a new code, the default status and the actor as owner;
 // priority is copied. NOTHING else is copied unless selected, and each
 // selection needs both reading the source and writing the destination:
@@ -121,6 +122,11 @@ export async function duplicateProject(
       );
       if (!source) throw notFound("Project not found.");
 
+      // Target client first: visible, owned or clients.view at All, active.
+      // Checked before the cross-client confirmation, so a refused target is
+      // never offered a confirmation.
+      await assertClientForNewProject(tx, me, data.clientId, registry);
+
       const crossClient = data.clientId !== source.clientId;
       const clientSpecific = data.copy.filter((c) =>
         CLIENT_SPECIFIC_COPY_OPTIONS.includes(c),
@@ -136,7 +142,6 @@ export async function duplicateProject(
         );
       }
 
-      await assertClientForNewProject(tx, me, data.clientId, registry);
       const status = await defaultStatus(tx);
       if (!data.confirmDuplicate) {
         await assertNoDuplicateName(

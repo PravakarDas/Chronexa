@@ -35,6 +35,7 @@ type Who =
   | "developer"
   | "projectsAll"
   | "assignee"
+  | "assignedCreator"
   | "statusAdmin";
 
 const password = randomBytes(18).toString("base64url");
@@ -44,6 +45,7 @@ let superAdmin: Actor;
 let assignedProjectId: string;
 let otherProjectId: string;
 let assigneeRoleId: string;
+let hiddenClientId: string;
 
 const CLIENT_NAME = "HTTP Hidden Client 7a2f";
 const INTERNAL = "Synthetic internal note 93be";
@@ -94,6 +96,18 @@ beforeAll(async () => {
     "HTTP Projects Assignee",
   );
 
+  // Client access only through a project assignment, plus projects.create:
+  // may see the client but never create projects for it (review M1).
+  await createRoleWithGrants("http_projects_assigned_creator", [
+    ["projects.view", "assigned"],
+    ["projects.create", null],
+    ["clients.view", "assigned"],
+  ]);
+  users.assignedCreator = await employee(
+    "http_projects_assigned_creator",
+    "HTTP Assigned Creator",
+  );
+
   await createRoleWithGrants("http_project_statuses", [
     ["projects.view", "own"],
     ["projects.manage_statuses", null],
@@ -108,6 +122,7 @@ beforeAll(async () => {
     type: "company",
     name: CLIENT_NAME,
   });
+  hiddenClientId = clientId;
   assignedProjectId = (
     await createProject(superAdmin, {
       clientId,
@@ -127,6 +142,10 @@ beforeAll(async () => {
   await addAssignment(superAdmin, {
     projectId: assignedProjectId,
     userId: users.assignee.id,
+  });
+  await addAssignment(superAdmin, {
+    projectId: assignedProjectId,
+    userId: users.assignedCreator.id,
   });
   otherProjectId = (
     await createProject(superAdmin, { clientId, name: "HTTP Other Project" })
@@ -290,5 +309,38 @@ describe("changes apply on the next request", () => {
       });
     }
     expect(await summary("/projects", cookies.superAdmin)).toBe("200");
+  });
+});
+
+describe("new projects need client ownership or All client scope (review M1)", () => {
+  const newProjectLink = () => `/projects/new?clientId=${hiddenClientId}`;
+
+  it("a client reached through an assignment shows no New project button and is not offered", async () => {
+    const page = await html(
+      `/clients/${hiddenClientId}?tab=projects`,
+      cookies.assignedCreator,
+    );
+    expect(page).toContain(CLIENT_NAME);
+    expect(page).toContain("HTTP Assigned Project");
+    expect(page).not.toContain(newProjectLink());
+
+    // The form is reachable (projects.create) but never offers the client,
+    // even when it is requested in the URL.
+    const form = await html(newProjectLink(), cookies.assignedCreator);
+    expect(form).not.toContain(CLIENT_NAME);
+    expect(form).toContain(
+      "There is no active client you can create projects for.",
+    );
+  });
+
+  it("All client scope keeps the button and the option", async () => {
+    const page = await html(
+      `/clients/${hiddenClientId}?tab=projects`,
+      cookies.projectsAll,
+    );
+    expect(page).toContain(newProjectLink());
+    expect(await html(newProjectLink(), cookies.projectsAll)).toContain(
+      CLIENT_NAME,
+    );
   });
 });

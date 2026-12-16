@@ -13,8 +13,10 @@ const FIELD_LABELS: Record<string, string> = {
   archived: "Archived",
   employeeName: "Employee",
   ownerName: "Owner",
-  title: "Title",
-  url: "Address",
+  // Link titles and addresses are never in the activity (removed by the
+  // server, also from older entries); only change markers.
+  titleChanged: "Title changed",
+  urlChanged: "Address changed",
   visibility: "Visibility",
   pricingModel: "Pricing model",
   currencyCode: "Currency",

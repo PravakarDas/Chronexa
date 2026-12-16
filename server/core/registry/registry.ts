@@ -135,6 +135,13 @@ export function validateModules(defs: readonly ModuleDef[]): void {
         );
       }
     }
+    for (const t of Object.keys(m.auditRedaction ?? {})) {
+      if (!(m.entityTypes ?? []).includes(t)) {
+        throw new RegistryError(
+          `audit redaction of "${m.key}" names entity type "${t}" it does not own`,
+        );
+      }
+    }
   }
 
   const byKey = new Map(defs.map((m) => [m.key, m]));

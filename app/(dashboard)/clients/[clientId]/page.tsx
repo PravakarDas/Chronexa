@@ -132,7 +132,7 @@ export default async function ClientPage({
               clientId={c.id}
               rows={projects.rows}
               total={projects.total}
-              canCreate={can(actor, "projects.create") && c.status === "active" && !c.archived}
+              canCreate={c.allowed.createProject}
             />
           </TabsContent>
         )}

@@ -194,6 +194,10 @@ Test resets truncate the project tables and re-seed `DEFAULT_PROJECT_STATUSES`.
 
 Status: **applied** to the development database (user, 2026-12-16). `drizzle.__drizzle_migrations` has 8 rows; rows 7 and 8 carry the SHA-256 of `0006_client_contact_primary_lock.sql` (`18f1e6f3…`) and `0007_project_management.sql` (`6493b8f3…`), identical to the files. The six seeded statuses are present with Not Started as the only default. Because they are applied, 0006, 0007, their snapshots and journal entries must not be edited; any correction is a new additive migration. Tests apply them to `chronexa_test` automatically.
 
+## Project restore guard (migration 0008, review L2)
+
+Status: **not generated yet** (custom migration; the user runs `pnpm db:generate --custom --name project_restore_guard`). Additive: 0007 is unchanged. Adds `chronexa_project_restore_guard()` and the BEFORE UPDATE trigger `project_restore_guard` on `project`: an UPDATE that clears `archived_at` must clear `archived_by`, add exactly one to `version`, and change nothing else except `updated_by` / `updated_at` (compared as `to_jsonb(NEW) - bookkeeping` vs `to_jsonb(OLD) - bookkeeping`); otherwise 42501. BEFORE triggers run in name order, so `project_guard` (0007) still refuses a restore under an archived client first. Tests: `server/modules/projects/tests/restore-guard.test.ts`.
+
 ## Limits
 
 Triggers do not give complete protection against everyone:

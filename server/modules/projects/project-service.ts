@@ -60,7 +60,11 @@ import { scopeWhere } from "@/server/core/authz/scope";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
 import { employee } from "../access/schema";
-import { assertClientOpenForNewWork } from "../clients/public-api";
+import {
+  assertClientOpenForNewWork,
+  manageableClientCondition,
+  mayManageClient,
+} from "../clients/public-api";
 import { client } from "../clients/schema";
 import {
   type Option,
@@ -251,12 +255,25 @@ export async function assertClientForNewProject(
 ) {
   const clientGrant = grantOf(me, "clients.view", registry);
   if (!clientGrant) throw notFound("Client not found.");
-  const [visible] = await tx
-    .select({ id: client.id })
+  // Locked FOR SHARE: a concurrent owner change, deactivation or archive of
+  // the client waits for this transaction, or is seen after it commits (a
+  // new READ COMMITTED snapshot once the lock is granted). The actor's
+  // grants are locked by lockActor, so a revocation cannot interleave.
+  const [target] = await tx
+    .select({ id: client.id, ownerUserId: client.ownerUserId })
     .from(client)
     .where(and(eq(client.id, clientId), scopeWhere(me, clientGrant, registry)))
-    .limit(1);
-  if (!visible) throw notFound("Client not found.");
+    .limit(1)
+    .for("share");
+  if (!target) throw notFound("Client not found.");
+  // Visibility through a project assignment is read-only: new projects need
+  // ownership of the client or clients.view at All (approved 2026-12-16).
+  if (!mayManageClient(me, clientGrant, target.ownerUserId)) {
+    throw forbidden(
+      "Only the client's owner or someone with access to all clients can create projects for this client.",
+      { field: "clientId" },
+    );
+  }
   try {
     await assertClientOpenForNewWork(tx, clientId);
   } catch (e) {
@@ -1464,6 +1481,9 @@ export async function projectFormOptions(
           eq(client.status, "active"),
           isNull(client.archivedAt),
           scopeWhere(actor, clientGrant, registry),
+          // Only clients that accept new projects from this actor (owned,
+          // or clients.view at All); not those reached through projects.
+          manageableClientCondition(actor, clientGrant),
         ),
       )
       .orderBy(asc(sql`lower(${client.name})`), asc(client.code))

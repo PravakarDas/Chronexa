@@ -107,25 +107,25 @@ No seeded role receives any Clients action or field permission; Super Admin hold
 
 The condition is evaluated once, in `clientsReachedThroughProjects()` (`server/modules/projects/scope-sql.ts`); the Projects scope is never evaluated recursively through Clients. It applies everywhere clients appear: list, detail, contacts, counts, search, activity, the global audit log and its CSV export.
 
-Access reached through projects is **read-only**. Every client mutation (update, contacts, activate, deactivate, archive, restore) needs the action permission **and** either ownership of the client or `clients.view` at **All** (`mayManageClient()`); otherwise it is refused as forbidden.
+Access reached through projects is **read-only**. Every client mutation (update, contacts, activate, deactivate, archive, restore) needs the action permission **and** either ownership of the client or `clients.view` at **All** (`mayManageClient()`); otherwise it is refused as forbidden. The same relationship rule (without `clients.update`) applies to creating or duplicating projects into a client (review M1, 2026-12-16): otherwise an assignee could create an owned project and keep the client after being unassigned.
 
 Project actions (migration 0007, Project Management):
 
-| Action               | Allows                                                                                                         | Requires         |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------- |
-| `view`               | List, board and open projects in scope                                                                         | —                |
-| `create`             | Create a project for an active client the employee can see (`clients.view`, any scope)                         | `view`           |
-| `update`             | Edit details, client-visible notes, description, Zoho applications. Changing the owner needs `view` at **All** | `view`           |
-| `manage_assignments` | Add and remove team members (current assignments)                                                              | `view`           |
-| `change_status`      | Move between statuses, complete, correct the completion date                                                   | `view`           |
-| `cancel`             | Move to a cancelled status                                                                                     | `change_status`  |
-| `reopen`             | Move a completed or cancelled project back to an open or on-hold status (client must be active)                | `change_status`  |
-| `archive`            | Archive a completed or cancelled project (read-only, hidden from defaults and the board)                       | `view`           |
-| `restore`            | Restore an archived project                                                                                    | `view`           |
-| `manage_links`       | Add, edit and remove links                                                                                     | `view`           |
-| `duplicate`          | Duplicate a visible project (also needs `create`)                                                              | `view`, `create` |
-| `manage_statuses`    | Administer project statuses (Administration → Project statuses)                                                | `view`           |
-| `view_activity`      | See the audit history of a project in scope (checked against the project with both `view` and `view_activity`) | `view`           |
+| Action               | Allows                                                                                                                                                                                            | Requires         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| `view`               | List, board and open projects in scope                                                                                                                                                            | —                |
+| `create`             | Create a project for an active client the employee owns, or any visible active client with `clients.view` at **All**. Clients reached only through project assignments are not enough (review M1) | `view`           |
+| `update`             | Edit details, client-visible notes, description, Zoho applications. Changing the owner needs `view` at **All**                                                                                    | `view`           |
+| `manage_assignments` | Add and remove team members (current assignments)                                                                                                                                                 | `view`           |
+| `change_status`      | Move between statuses, complete, correct the completion date                                                                                                                                      | `view`           |
+| `cancel`             | Move to a cancelled status                                                                                                                                                                        | `change_status`  |
+| `reopen`             | Move a completed or cancelled project back to an open or on-hold status (client must be active)                                                                                                   | `change_status`  |
+| `archive`            | Archive a completed or cancelled project (read-only, hidden from defaults and the board)                                                                                                          | `view`           |
+| `restore`            | Restore an archived project                                                                                                                                                                       | `view`           |
+| `manage_links`       | Add, edit and remove links                                                                                                                                                                        | `view`           |
+| `duplicate`          | Duplicate a visible project (also needs `create`)                                                                                                                                                 | `view`, `create` |
+| `manage_statuses`    | Administer project statuses (Administration → Project statuses)                                                                                                                                   | `view`           |
+| `view_activity`      | See the audit history of a project in scope (checked against the project with both `view` and `view_activity`)                                                                                    | `view`           |
 
 Project scopes: **Own** = projects whose `owner_user_id` is the employee. **Assigned** = Own plus projects with a current assignment of the employee. **All** = every project. Out-of-scope and missing projects are both not found, everywhere (pages, services, Server Actions, links, assignments, activity).
 
@@ -138,9 +138,9 @@ Project field groups:
 
 Without Read, these values are never selected for the browser (pricing is not even queried) and are removed from project activity, the global audit log and CSV. Writing them (create, update, cancel with a reason, set pricing, duplicate with internal notes or pricing) needs Edit. Descriptions and client-visible notes need no field permission.
 
-Client privacy for project viewers: the project's client (id, name, code, links) is shown only when the viewer can see the client through `clients.view`. Otherwise the DTO has `client: null`, client names and codes are not searched, the client filter and sort treat it as hidden, filter options omit it, and board cards show "Restricted client". Project audit entries store only `clientId`.
+Client privacy for project viewers: the project's client (id, name, code, links) is shown only when the viewer can see the client through `clients.view`. Otherwise the DTO has `client: null`, client names and codes are not searched, the client filter and sort treat it as hidden, filter options omit it, and board cards show "Restricted client". Project audit entries store only `clientId`, and it is returned (project activity, global audit list, CSV, older entries included) only to readers whose `clients.view` scope covers that client (review L3; registry `auditRedaction`). Link titles and URLs are never in project audit responses (review L1).
 
-Duplication: the source must be visible; the target client must be active and in the employee's `clients.view` scope; the new project gets a new code, the default status and the employee as owner. Nothing is copied unless selected. Copying internal notes or pricing needs Read and Edit on the field group; links need `manage_links`; team needs `manage_assignments`. Copying description, notes or links to a **different** client needs an explicit confirmation. The new project's audit entry does not name the source.
+Duplication: the source must be visible; the target client must be active and owned by the employee, or visible with `clients.view` at All (never through project assignments alone); the new project gets a new code, the default status and the employee as owner. Nothing is copied unless selected. Copying internal notes or pricing needs Read and Edit on the field group; links need `manage_links`; team needs `manage_assignments`. Copying description, notes or links to a **different** client needs an explicit confirmation. The new project's audit entry does not name the source.
 
 The employee picker for assignments and owners exposes id and name only. No seeded role receives any Projects action or field permission; Super Admin holds them implicitly.
 

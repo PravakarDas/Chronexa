@@ -220,7 +220,7 @@ export function ProjectForm(props: Props) {
           <Label htmlFor="project-client">Client</Label>
           {clientOptions.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              There is no active client you can create projects for. Projects need an active client that you can see.
+              There is no active client you can create projects for. Projects need an active client that you own, or access to all clients.
             </p>
           ) : (
             <OptionCombobox

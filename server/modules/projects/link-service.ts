@@ -1,6 +1,8 @@
 // External links (title + http/https URL, internal or client-visible). The
 // server never fetches a link. Removing a link keeps the row (removed_at)
-// and the audit history. A link is always changed through its project
+// and the audit history. Audit entries record the link id, its visibility
+// and change markers, never the title or URL (they may carry tokens or
+// client details; review L1). A link is always changed through its project
 // (scope, archived and lock checks of lockProjectForChange).
 import "server-only";
 import { and, eq } from "drizzle-orm";
@@ -50,12 +52,9 @@ export async function addLink(
         action: "project.link_added",
         entityType: "project",
         entityId: target.id,
-        after: {
-          linkId: row.id,
-          title: data.title,
-          url: data.url,
-          visibility: data.visibility,
-        },
+        // Never the title or URL (they may carry tokens or client
+        // details): the link id and its visibility only.
+        after: { linkId: row.id, visibility: data.visibility },
         context: auditContext(me),
       });
       return { linkId: row.id };
@@ -135,8 +134,13 @@ export async function updateLink(
         const v = data[k];
         if (v === undefined || v === link[k]) continue;
         set[k] = v;
-        before[k] = link[k];
-        after[k] = v;
+        if (k === "visibility") {
+          before[k] = link[k];
+          after[k] = v;
+        } else {
+          // Title and URL: a change marker only, never the text.
+          after[`${k}Changed`] = true;
+        }
       }
       if (Object.keys(set).length === 0)
         return { changed: false, version: link.version };
@@ -195,12 +199,7 @@ export async function removeLink(
         action: "project.link_removed",
         entityType: "project",
         entityId: target.id,
-        before: {
-          linkId: link.id,
-          title: link.title,
-          url: link.url,
-          visibility: link.visibility,
-        },
+        before: { linkId: link.id, visibility: link.visibility },
         context: auditContext(me),
       });
       return { removed: true as const };

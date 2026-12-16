@@ -81,6 +81,7 @@ import {
   findClientInScope,
   sameNameClientsInScope,
 } from "./repository";
+import { mayManageClient } from "./public-api";
 import { client, clientContact } from "./schema";
 import {
   CLIENT_FIELDS,
@@ -214,19 +215,6 @@ export async function lockClientForChange(
     );
   }
   return { me, viewGrant, target };
-}
-
-/**
- * Client administration (edit, contacts, lifecycle) is limited to clients
- * the actor owns, unless clients.view is held at All. Clients reached only
- * through projects (Assigned scope) are read-only.
- */
-export function mayManageClient(
-  actor: Pick<Actor, "userId">,
-  viewGrant: Grant,
-  ownerUserId: string | null,
-): boolean {
-  return viewGrant.scope === "all" || ownerUserId === actor.userId;
 }
 
 /** Field-permission check on every property that is being written. */
@@ -800,6 +788,8 @@ export interface ClientDetail {
     archive: boolean;
     restore: boolean;
     viewActivity: boolean;
+    /** projects.create, and the client accepts new projects from this actor. */
+    createProject: boolean;
   };
 }
 
@@ -912,6 +902,8 @@ export async function getClient(
       restore:
         archived && manageable && can(actor, "clients.restore", registry),
       viewActivity: can(actor, "clients.view_activity", registry),
+      // Same rule as assertClientForNewProject: owner or clients.view at All.
+      createProject: allowed("projects.create") && c.status === "active",
     },
   };
 }

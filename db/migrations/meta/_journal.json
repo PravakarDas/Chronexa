@@ -57,6 +57,13 @@
       "when": 1797401036051,
       "tag": "0007_project_management",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797409444635,
+      "tag": "0008_project_restore_guard",
+      "breakpoints": true
     }
   ]
 }

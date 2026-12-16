@@ -15,7 +15,7 @@ import { authorize } from "@/server/core/authz/authorize";
 import { notFound } from "@/server/core/authz/errors";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { parseInput } from "@/server/core/service-utils";
-import { maskAuditPayload } from "../audit/service";
+import { maskAuditPayload, redactAuditPayloads } from "../audit/service";
 import { findProjectInScope } from "./repository";
 import { activityListSchema } from "./validation";
 
@@ -74,22 +74,25 @@ export async function listProjectActivity(
     .limit(PROJECT_ACTIVITY_PAGE_SIZE)
     .offset((page - 1) * PROJECT_ACTIVITY_PAGE_SIZE);
 
+  const entries = rows.map(({ entry, actorName }) => ({
+    id: entry.id,
+    occurredAt: entry.occurredAt,
+    action: entry.action,
+    actorUserId: entry.actorUserId,
+    actorName: actorName ?? null,
+    actorType: entry.actorType,
+    entityType: "project",
+    before: maskAuditPayload(actor, "project", entry.before ?? null, registry),
+    after: maskAuditPayload(actor, "project", entry.after ?? null, registry),
+  }));
+  // Link titles / URLs and inaccessible client ids are removed (also from
+  // entries written before these rules).
+  const redacted = await redactAuditPayloads(actor, entries, registry);
   return {
-    rows: rows.map(({ entry, actorName }) => ({
-      id: entry.id,
-      occurredAt: entry.occurredAt,
-      action: entry.action,
-      actorUserId: entry.actorUserId,
-      actorName: actorName ?? null,
-      actorType: entry.actorType,
-      before: maskAuditPayload(
-        actor,
-        "project",
-        entry.before ?? null,
-        registry,
-      ),
-      after: maskAuditPayload(actor, "project", entry.after ?? null, registry),
-    })),
+    rows: redacted.map(({ entityType: _t, ...e }) => {
+      void _t;
+      return e;
+    }),
     total: Number(total),
     page,
     pageSize: PROJECT_ACTIVITY_PAGE_SIZE,
