@@ -165,9 +165,15 @@ Module `tasks` ("Tasks & milestones"), optional, enabled by default, depends on 
 
 Scopes (`view`, `view_activity`): **Own** = tasks the employee owns. **Assigned** = Own, plus tasks with a current assignment of the employee, plus every task of projects the employee owns or is currently assigned to. **All** = every task. Every scope is intersected with the employee's `projects.view` scope, evaluated in SQL through `ScopeSubject.grantScope("projects.view")` without evaluating the Projects scope builders: a task in a project outside that scope is never visible, and without `projects.view` no task is. Milestones are visible to holders of `tasks.view` (any scope) inside visible projects. Out-of-scope and missing tasks and milestones are both not found.
 
-Ownership and assignment: the owner (one per task) defines the Own scope; assignees (zero or more) widen the Assigned scope. Neither grants a permission. Both must be the project owner or a current project team member when chosen; leaving the team ends task assignments and passes ownership of open tasks to the project owner (BUSINESS_RULES.md). Adding an assignee to the project team at the same time also needs `projects.manage_assignments`.
+Ownership and assignment: the owner (one per task) defines the Own scope; assignees (zero or more) widen the Assigned scope. Neither grants a permission. Both must be eligible: an active employee who is the project owner or a current project team member. Adding an assignee to the project team at the same time also needs `projects.manage_assignments`.
 
-Project actions: cancelling a project (`projects.cancel`) also cancels its open tasks and open milestones without any task permission; completing a project is refused while it has open tasks.
+Consequences of other actions (no task permission needed; audited with a reason; BUSINESS_RULES.md):
+
+- `projects.manage_assignments` (team removal): ends the employee's task assignments in the project and passes their open tasks to the project owner, unless the employee is the project owner.
+- `projects.update` (owner change, needs `projects.view` at All): passes the previous owner's open tasks to the new owner unless the previous owner is still on the team.
+- `employees.deactivate`: ends all the employee's task assignments and passes their open tasks to each project's active owner. The confirmation shows task counts only to actors with `tasks.view` at All.
+- `tasks.change_status` (reopening): passes a reopened task to the active project owner when its owner is no longer eligible.
+- `projects.cancel`: when open tasks or milestones exist, needs an explicit confirmation of their counts and then cancels them in the same transaction; without confirmation nothing changes. Completing a project is refused while open tasks (and, if approved, open milestones) remain.
 
 No field groups. Description text is never written to the audit log. The client of a task's project is shown only when the viewer's `clients.view` covers it (as for projects). Audit: `task` and `milestone` entries are limited to the viewer's task scope in the global audit log and CSV, and the `projectId` in their payloads is returned only to readers who can see that project. The assignee and owner pickers expose id and name only. No seeded role receives these permissions; Super Admin holds them implicitly.
 

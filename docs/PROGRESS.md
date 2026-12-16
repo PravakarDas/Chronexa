@@ -633,5 +633,6 @@ Migration 0008 (`project_restore_guard`, Project Management review L2) is writte
 - `BUSINESS_RULES.md`: "Tasks and milestones" rules (ownership vs assignment, team removal, project cancellation cascade, progress display, company-timezone dates, deferred notifications).
 - `PERMISSIONS.md`: planned `tasks` catalogue and scopes (not yet registered).
 - `ROADMAP.md`: Day 5–6 part 2 status note.
+- Corrections after the user's review (2026-12-16): project cancellation needs an explicit confirmation of the open task and milestone counts (declining changes nothing; C5); one eligibility rule for task owners and assignees covering team removal, employee deactivation (T7 now also changes `employees/employee-service.ts`), project owner change and reopening, enforced by deferred database checks at commit (C3). Proposed, awaiting approval: the "Needs owner" fallback when the project owner is inactive, and refusing project completion while open milestones remain.
 
 No code, schema, migration or test changes. Verification: not applicable (documentation only).
