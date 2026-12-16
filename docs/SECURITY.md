@@ -28,10 +28,10 @@ React and React DOM stay on 19.2.0 (matching; not affected). Transitive packages
 
 Two overrides, in `pnpm-workspace.yaml`:
 
-| Override                | Reason                                                                                                                                                                                                                                                                                      | Remove when                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `browserslist: ^4.29.6` | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g. A dependent pinned 4.28.2 in the lockfile. Build-time only (Babel targets via styled-jsx). Same major version.                                                                                                                                    | `pnpm why browserslist` shows only patched versions without the override |
-| `semver@6: ^6.3.2`      | GHSA-rfgr-cjwv-66j6 (vulnerable `>=6.0.0 <6.3.2`). 6.3.1 via Babel (`next > styled-jsx > @babel/core`, `@babel/helper-compilation-targets`) and ESLint plugins; **present in the standalone build**. Same major; semver 7.x unaffected. Added 2026-12-16, install and verification pending. | `pnpm why semver` shows no 6.x below 6.3.2 without the override          |
+| Override                | Reason                                                                                                                                                                                                                                                                                                                           | Remove when                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `browserslist: ^4.29.6` | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g. A dependent pinned 4.28.2 in the lockfile. Build-time only (Babel targets via styled-jsx). Same major version.                                                                                                                                                                         | `pnpm why browserslist` shows only patched versions without the override |
+| `semver@6: ^6.3.2`      | GHSA-rfgr-cjwv-66j6 (vulnerable `>=6.0.0 <6.3.2`). 6.3.1 via Babel (`next > styled-jsx > @babel/core`, `@babel/helper-compilation-targets`) and ESLint plugins; **present in the standalone build**. Same major; semver 7.x unaffected. Added 2026-12-16; verified by the user (standalone output now has 6.3.2 and 7.8.6 only). | `pnpm why semver` shows no 6.x below 6.3.2 without the override          |
 
 ### Remaining advisory (accepted temporarily)
 
@@ -252,7 +252,24 @@ Applied:
 
 New dependencies (2026-12-16, user-installed): `react-markdown` 10.1.0 and `remark-gfm` 4.0.1, both MIT, exact pins. No other dependency changed (the lockfile only adds their transitive packages).
 
-`pnpm audit --prod` (user, 2026-12-16): the known esbuild advisory plus a **new** moderate advisory, GHSA-rfgr-cjwv-66j6, in `semver` (vulnerable `>=6.0.0 <6.3.2`, installed 6.3.1). It is new in the advisory database, not caused by this branch: `semver@6.3.1` was already in `main`'s lockfile and the branch's lockfile diff only adds packages. Paths: `next > styled-jsx > @babel/core` (an optional peer that pnpm links because ESLint tooling installs Babel), `@babel/helper-compilation-targets`, and ESLint plugins. **Correction:** an earlier note here assumed Babel, and so semver 6, would not be in the standalone production output. The user checked the standalone build: it contains both `semver@7.8.6` and the vulnerable `semver@6.3.1`, so the vulnerable version does ship. `semver@7.8.6` (sharp, typescript-eslint) is not affected. Remediation (approved by the user, 2026-12-16): the same-major override `semver@6: ^6.3.2` in `pnpm-workspace.yaml` (see the overrides table). `pnpm install`, `pnpm why semver`, `pnpm audit --prod` and a rebuild check of the standalone output are pending.
+`pnpm audit --prod` (user, 2026-12-16): the known esbuild advisory plus a **new** moderate advisory, GHSA-rfgr-cjwv-66j6, in `semver` (vulnerable `>=6.0.0 <6.3.2`, installed 6.3.1). It is new in the advisory database, not caused by this branch: `semver@6.3.1` was already in `main`'s lockfile and the branch's lockfile diff only adds packages. Paths: `next > styled-jsx > @babel/core` (an optional peer that pnpm links because ESLint tooling installs Babel), `@babel/helper-compilation-targets`, and ESLint plugins. **Correction:** an earlier note here assumed Babel, and so semver 6, would not be in the standalone production output. The user checked the standalone build: it contains both `semver@7.8.6` and the vulnerable `semver@6.3.1`, so the vulnerable version does ship. `semver@7.8.6` (sharp, typescript-eslint) is not affected. Remediation (approved by the user, 2026-12-16): the same-major override `semver@6: ^6.3.2` in `pnpm-workspace.yaml` (see the overrides table). Verified by the user after `pnpm install`: the standalone output contains `semver` 6.3.2 and 7.8.6 only (6.3.1 is gone), and `pnpm audit --prod` reports only the known esbuild advisory. The lockfile change for the override is limited to `semver@6.3.1` → `6.3.2` (resolution and dependents) and the new `overrides` entry.
+
+### Project Management verification (user, 2026-12-16)
+
+| Check                                     | Result                                                                         |
+| ----------------------------------------- | ------------------------------------------------------------------------------ |
+| `pnpm install` (with the semver override) | Pass                                                                           |
+| `pnpm lint`                               | 0 errors, 0 warnings                                                           |
+| `pnpm typecheck`                          | Pass                                                                           |
+| `pnpm test`                               | 587 / 587 passed (43 files)                                                    |
+| `pnpm test:http`                          | 165 / 165 passed (5 files)                                                     |
+| `pnpm build`                              | Pass                                                                           |
+| `pnpm audit --prod`                       | Only the known moderate esbuild advisory (GHSA-67mh-4wv8-2f99, accepted below) |
+| Standalone output                         | `semver` 6.3.2 and 7.8.6; no vulnerable version                                |
+| Manual browser checks                     | 7 / 7 passed                                                                   |
+| Migrations 0006 and 0007                  | Applied to the development database; hashes match the files                    |
+
+Final read-only review (2026-12-16): no critical or high findings; one medium and several low findings, awaiting the user's decisions (PROGRESS.md).
 
 ## Verification results (2026-12-15)
 

@@ -545,8 +545,35 @@ semver@6: ^6.3.2
 
 `pnpm-lock.yaml` is not yet updated: the user runs `pnpm install`.
 
-Post-override verification (`pnpm install`, `pnpm why semver`, `pnpm audit --prod`, lint, typecheck, tests, HTTP tests, build, standalone semver check): **NOT RUN — Awaiting manual execution by the user.**
+### Post-override verification (by the user, 2026-12-16, as reported)
+
+| Check                    | Result                                                       |
+| ------------------------ | ------------------------------------------------------------ |
+| `pnpm install`           | Pass                                                         |
+| `pnpm lint`              | 0 errors, 0 warnings                                         |
+| `pnpm typecheck`         | Pass                                                         |
+| `pnpm test`              | 587 / 587 passed (43 files)                                  |
+| `pnpm test:http`         | 165 / 165 passed (5 files)                                   |
+| Total automated tests    | 752 / 752 passed                                             |
+| `pnpm build`             | Pass                                                         |
+| Standalone output        | `semver` 6.3.2 and 7.8.6; vulnerable 6.3.1 no longer present |
+| `pnpm audit --prod`      | Only the known moderate esbuild advisory                     |
+| Manual browser checks    | 7 / 7 passed (previous rounds)                               |
+| Migrations 0006 and 0007 | Applied and verified on the development database             |
+
+Committed by the user as `32d2233` (`feat(projects): implement project management and security hardening`). Lockfile check (read-only, against `926e78b`): the only removed lines are `semver@6.3.1` entries, replaced by `6.3.2`, plus the new `overrides` entry; every other lockfile change is an addition from `react-markdown` / `remark-gfm`. `package.json` adds only those two packages.
+
+### Final review (read-only, `/chronexa-review`, 2026-12-16)
+
+Reviewed: project scopes and every service entry point (Server Actions are thin adapters over `runAction`); client hiding in project detail, list, board, search, sort and filters; assignment-derived client access, read-only rule and revocation; field groups (internal notes, pricing) in reads, writes, duplication and audit masking; pricing decimals; duplication; Markdown and URL policy; audit and CSV privacy; migrations 0006 and 0007 (guards, lock order, isolation levels, SECURITY DEFINER history); runtime grants and the test reset; dependencies; compatibility with Clients, Employees, RBAC and Audit. **No critical or high findings.** Awaiting the user's decisions; nothing fixed.
+
+- **M1 (Medium) — assignment-derived client access can be made permanent.** `assertClientForNewProject` (`server/modules/projects/project-service.ts`) accepts any client inside the actor's `clients.view` scope, including clients reached only through a project assignment. An assignee who also holds `projects.create` (or `projects.duplicate`) can create a project for that client, becomes its owner, and keeps client access after being unassigned (owners qualify under D2b) until that project is archived, which needs it to be closed. The client page also shows "New project" to them. Proposed fix: creating or duplicating into a client needs the client to be in the actor's Own or All client scope (owner or `clients.view` at All, as `mayManageClient`), not access derived from projects; add tests. Alternative: accept and document as intended.
+- **L1 (Low) — link URLs and titles are stored in the audit log.** Add, edit and remove events record `title` and `url`, so a URL that contains a share token stays in project activity, the global audit list and CSV after the link is removed (visible to the same project readers). Option: record only the host, or a marker, in the audit.
+- **L2 (Low) — direct-SQL restore can carry other changes.** `chronexa_project_guard` refuses changes while archived, but a single UPDATE that clears `archived_at` and also changes other columns passes. The services never do this. Option: an additive migration that refuses other column changes in the restoring UPDATE.
+- **L3 (Low) — project audit payloads include `clientId`.** Project activity readers without client access see the opaque client UUID (never name or code), which lets them tell that two projects share a client. Option: omit `clientId` from project audit payloads, or mask it for readers without client access.
+- **L4 (Low, known) — Kanban column caps** of 100 open / 50 closed cards, with no "load more".
+- **Info — status configuration in the global audit** (`project_status` entries) has no record scope; any `audit.view` holder sees status label and colour changes. Not sensitive.
 
 ### Status
 
-Project Management verified by the user (second run above). Pending: install and verification after the semver override. Not committed, pushed or merged.
+Project Management is complete and verified (752 / 752 automated tests, 7 / 7 browser checks, audit clean apart from the accepted esbuild advisory) and committed by the user on `feat/project-management`. Open: the decision on M1 (recommended before merge) and the low findings. Not pushed or merged.
