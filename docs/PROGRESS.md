@@ -729,6 +729,41 @@ Implemented in one session at the user's request ("complete all four tasks in on
 - Decision to confirm (not in the plan): new assignees are refused on completed and cancelled tasks ("Reopen the task first"); removing an assignee stays allowed on any task of a writable project.
 - Known limitations: an employee who owns a non-archived project of an archived client cannot be deactivated (the database refuses the project owner change on an archived client; the message is translated); the inactive-owner count on the dashboard is T12; the open-task count shown in a milestone confirmation can change before submission, in which case the server asks again.
 - The T2 note "Known effect until T7" no longer applies: the Employees deactivation now asks for a replacement project owner.
-- Tests written (**NOT RUN**): `tasks/tests/statuses.test.ts`, `milestones.test.ts`, `validation.test.ts`, `task-service.test.ts`, `assignments.test.ts`, `ownership.test.ts`; `employees/tests/employee-service.test.ts` updated for the new deactivation result (`projectsTransferred`).
+- Tests written: `tasks/tests/statuses.test.ts`, `milestones.test.ts`, `validation.test.ts`, `task-service.test.ts`, `assignments.test.ts`, `ownership.test.ts`; `employees/tests/employee-service.test.ts` updated for the new deactivation result (`projectsTransferred`).
+
+#### Verification run by the user (2026-12-17), before the corrections below
+
+| Check                                          | Result                           |
+| ---------------------------------------------- | -------------------------------- |
+| Lint                                           | Passed                           |
+| T2 tests                                       | 55 passed                        |
+| T3 tests                                       | 60 passed                        |
+| T4 tests (`statuses.test.ts`)                  | 14 passed, 2 failed              |
+| T5 tests (`milestones.test.ts`)                | 14 passed, 1 failed              |
+| T6 tests                                       | 27 passed                        |
+| T7 tests                                       | 22 passed                        |
+| Existing Employees, Projects and Clients tests | 288 passed                       |
+| Full suite                                     | 773 passed, 3 failed             |
+| Typecheck                                      | Failed, 3 errors                 |
+| Build                                          | Failed (follows the type errors) |
+| HTTP tests                                     | Not completed                    |
+
+#### Corrections (2026-12-17), NOT RUN
+
+- Typecheck, `features/tasks/components/task-status-admin.tsx`: the row interface had been mis-named `TaskTaskStatusAdminRowData` while the edit state used `TaskStatusAdminRowData` (undeclared), which also broke the `STATUS_CATEGORY_LABELS[editing.row.category]` lookup. The row type is now `TaskStatusAdminRowData = TaskStatusAdminRow`, a type-only import of the service result. Task and project status categories are the same enum type, so the labels map applies unchanged.
+- Typecheck, `server/modules/tasks/actions.ts`: `getTaskAction` passed `unknown` to `getTask(…, taskId: string)`; it now validates the id with `parseInput(taskIdSchema, …)` (a VALIDATION result for bad input), no cast.
+- Module switch tests: the services were correct (writes re-read the actor and module settings under lock; reads authorise the actor of the request, which production loads per request). The failing assertions called read services with actors loaded before the switch. The tests now reload the actor for reads (as `clients/tests/scope.test.ts` does), keep the stale-actor checks for writes and add more of them (an employee status admin; a milestone edit), and check Super Admin reads and that nothing was written.
+- Status usage count, `server/modules/tasks/status-service.ts`: the correlated subquery in the select list of a single-table Drizzle query lost its table qualifiers (`"status_id" = "id"` inside the subquery, comparing the task with itself), so every count was 0. Counts now come from a separate grouped query over all tasks, inactive statuses included. Business rule unchanged.
+- `taskStatusOptions()` (no actor) is no longer exported; only `listTaskStatuses` (authorised) uses it.
+- Pre-existing in Projects: `server/modules/projects/status-service.ts` built `projectCount` with the same subquery pattern; fixed separately at the user's request, see "Project status usage count fix" below.
+
+Verification after the corrections: **NOT RUN — Awaiting manual execution by the user.**
+
+### Project status usage count fix (2026-12-17, requested by the user; not part of T4–T7)
+
+- Problem: Administration → Project statuses showed 0 projects for every status. `listStatusesForAdmin` selected `(select count(*) from project where project.status_id = project_status.id)` as a field of a single-table query; Drizzle 0.45 (`pg-core/dialect.js`, `buildSelection` with `isSingleTable`) strips table qualifiers from columns inside SQL select fields, so PostgreSQL received `where "status_id" = "id"`, resolved both to `project`, and never matched. Confirmed by reading the Drizzle source; existing tests did not assert the count.
+- Fix: `server/modules/projects/status-service.ts` counts with a separate grouped query over `project` (every project using the status, archived included, active or inactive status — the same meaning as before) and maps the counts onto the status rows. No other behaviour, permission or rule changed; the count is display-only (`features/projects/components/status-admin.tsx`).
+- Regression test: `server/modules/projects/tests/statuses.test.ts`, "the administration list counts every project per status, active and inactive" (inactive status keeps its count, default status count, unused status 0, every row equal to a SQL ground truth, count kept after reactivation).
+- No other select-list correlated subqueries remain under `server/`.
 
 Verification: **NOT RUN — Awaiting manual execution by the user.**
