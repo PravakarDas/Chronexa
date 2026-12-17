@@ -146,7 +146,7 @@ The employee picker for assignments and owners exposes id and name only. No seed
 
 ### Tasks and milestones
 
-Approved on 2026-12-16 (plan: [plans/task-milestone-management.md](plans/task-milestone-management.md)). Registered in T3 (`server/core/registry/modules/tasks.ts`); the services that use these permissions arrive in T4–T9. The permissions already appear in Administration → Roles and Modules.
+Approved on 2026-12-16 (plan: [plans/task-milestone-management.md](plans/task-milestone-management.md)). Registered in T3 (`server/core/registry/modules/tasks.ts`). Services written in T4–T7 (statuses, milestones, tasks, assignees and the ownership consequences in Projects and Employees; tests NOT RUN); status changes, dependencies and activity follow in T8–T9. The permissions already appear in Administration → Roles and Modules.
 
 Module `tasks` ("Tasks & milestones"), optional, enabled by default, depends on `projects` (so disabling Clients or Projects disables it).
 

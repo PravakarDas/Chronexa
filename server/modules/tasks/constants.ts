@@ -141,3 +141,28 @@ export const TASK_DB_MESSAGES = {
     "Every task status category needs at least one active status",
   statusSetDefault: "Exactly one default task status is required",
 } as const;
+
+/** Markdown description limits (database checks agree). */
+export const TASK_DESCRIPTION_MAX = 20_000;
+export const MILESTONE_DESCRIPTION_MAX = 10_000;
+
+/** Rows per page of the task list. */
+export const TASK_PAGE_SIZE = 25;
+
+export const MILESTONE_STATUS_LABELS: Record<MilestoneStatus, string> = {
+  open: "Open",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+/**
+ * Reasons recorded with ownership transfers and ended assignments (C3).
+ * `task_reopened` is used by the task lifecycle (T8).
+ */
+export const OWNERSHIP_REASONS = [
+  "team_removal",
+  "employee_deactivated",
+  "project_owner_changed",
+  "task_reopened",
+] as const;
+export type OwnershipReason = (typeof OWNERSHIP_REASONS)[number];

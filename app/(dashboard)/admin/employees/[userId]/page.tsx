@@ -14,7 +14,7 @@ import { isAppError } from "@/server/core/authz/errors";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
 import { listAssignableRoles } from "@/server/modules/access/assignment-service";
 import { listEmployeeActivity } from "@/server/modules/employees/activity-service";
-import { getEmployee } from "@/server/modules/employees/employee-service";
+import { deactivationPreview, getEmployee } from "@/server/modules/employees/employee-service";
 
 export const metadata: Metadata = { title: "Employee" };
 
@@ -50,6 +50,9 @@ export default async function EmployeePage({
       })
     : null;
   const assignable = e.allowed.assignRole ? await listAssignableRoles(actor) : [];
+  // What deactivating would change (projects and tasks, C3); counts only for
+  // viewers allowed to see them.
+  const deactivation = e.allowed.deactivate ? await deactivationPreview(actor, e.userId) : null;
 
   const data: EmployeeDetailData = {
     userId: e.userId,
@@ -78,6 +81,7 @@ export default async function EmployeePage({
           lastSendFailed: e.invitation.lastSendFailed,
         }
       : null,
+    deactivation,
     allowed: {
       update: e.allowed.update,
       changeEmail: e.allowed.changeEmail,

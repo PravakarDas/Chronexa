@@ -14,6 +14,14 @@
 // (lockActor) and assignees' rows FOR SHARE. Shared locks never conflict
 // with each other, so two employees assigning each other at the same time
 // cannot deadlock; a deactivation (row lock) simply waits.
+//
+// Tasks (C3): removing someone from the team ends their task assignments in
+// the project and passes their open tasks to the project owner, in the same
+// transaction (audited with the reason team_removal). Nothing changes when
+// the removed employee is the project owner (they stay eligible). Their
+// tasks and task assignments are locked after the project (FOR UPDATE, id
+// order) and changed after the removal is recorded. This needs only
+// projects.manage_assignments, also when the Tasks module is disabled.
 import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
@@ -23,6 +31,11 @@ import { authorize } from "@/server/core/authz/authorize";
 import { conflict, notFound } from "@/server/core/authz/errors";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
+import {
+  applyTeamRemoval,
+  lockMemberWork,
+  throwTaskGuardError,
+} from "../tasks/public-api";
 import {
   activeEmployeeOptions,
   lockActiveEmployees,
@@ -93,6 +106,7 @@ export async function addAssignment(
       return { assignmentId: row.id };
     });
   } catch (e) {
+    throwTaskGuardError(e);
     rethrowProjectError(e);
   }
 }
@@ -129,10 +143,24 @@ export async function removeAssignment(
         .for("update");
       if (!a) throw notFound("Assignment not found.");
       if (a.removedAt) throw conflict("This assignment was already removed.");
+      // Their open tasks and task assignments here (none to change when they
+      // own the project: they stay eligible).
+      const work =
+        a.userId === target.ownerUserId
+          ? null
+          : await lockMemberWork(tx, target.id, a.userId);
       await tx
         .update(projectAssignment)
         .set({ removedAt: new Date(), removedBy: me.userId })
         .where(eq(projectAssignment.id, a.id));
+      if (work) {
+        await applyTeamRemoval(
+          tx,
+          { userId: me.userId, context: auditContext(me) },
+          work,
+          target.ownerUserId,
+        );
+      }
       const names = await userNames(tx, [a.userId]);
       await writeAudit(tx, {
         actorUserId: me.userId,
@@ -150,6 +178,7 @@ export async function removeAssignment(
       return { removed: true as const };
     });
   } catch (e) {
+    throwTaskGuardError(e);
     rethrowProjectError(e);
   }
 }

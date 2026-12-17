@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/admin/audit", label: "Audit log", permission: "audit.view" },
   { href: "/admin/reference-data", label: "Reference data", permission: "settings.view" },
   { href: "/admin/project-statuses", label: "Project statuses", permission: "projects.manage_statuses" },
+  { href: "/admin/task-statuses", label: "Task statuses", permission: "tasks.manage_statuses" },
 ];
 
 export function AdminNav() {

@@ -33,12 +33,14 @@ import type { AssignmentData } from "./project-detail";
  */
 export function ProjectTeam({
   projectId,
+  ownerUserId,
   ownerName,
   assignments,
   canManage,
   employees,
 }: {
   projectId: string;
+  ownerUserId: string;
   ownerName: string;
   assignments: AssignmentData[];
   canManage: boolean;
@@ -162,7 +164,10 @@ export function ProjectTeam({
             <AlertDialogTitle>Remove {removing?.name} from the team?</AlertDialogTitle>
             <AlertDialogDescription>
               They lose access that came only from this assignment (including to the client through this project). The
-              assignment stays in the history.
+              assignment stays in the history.{" "}
+              {removing?.userId === ownerUserId
+                ? "They own this project, so they keep its tasks and task assignments."
+                : `Their task assignments in this project end, and the open tasks they own pass to the project owner (${ownerName}).`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

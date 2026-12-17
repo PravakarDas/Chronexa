@@ -12,7 +12,17 @@
 //   6. status, milestone and employee rows FOR SHARE (employees in id order)
 // Out-of-scope and missing tasks, milestones and projects are all NOT_FOUND.
 import "server-only";
-import { type SQL, and, asc, eq, inArray } from "drizzle-orm";
+import {
+  type SQL,
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  notExists,
+  sql,
+} from "drizzle-orm";
+import { type AnyPgColumn, alias } from "drizzle-orm/pg-core";
 import type { DbExecutor } from "@/db";
 import { type Actor, lockActor } from "@/server/core/authz/actor";
 import { type Grant, authorize } from "@/server/core/authz/authorize";
@@ -21,10 +31,13 @@ import { scopeSubject, scopeWhere } from "@/server/core/authz/scope";
 import type { Registry } from "@/server/core/registry";
 import { employee } from "../access/schema";
 import { client } from "../clients/schema";
-import { project } from "../projects/schema";
+import { rethrowProjectError } from "../projects/repository";
+import { project, projectAssignment } from "../projects/schema";
 import { projectScopeCondition } from "../projects/scope-sql";
+import { taskGuardError } from "./errors";
 import { milestone, task, taskStatus } from "./schema";
 import { milestonesInVisibleProjects } from "./scope-sql";
+import type { LeafCounts } from "./progress";
 
 export const taskColumns = {
   id: task.id,
@@ -418,7 +431,11 @@ export async function lockMilestoneShared(
   milestoneId: string,
 ) {
   const [row] = await tx
-    .select({ id: milestone.id, status: milestone.status })
+    .select({
+      id: milestone.id,
+      status: milestone.status,
+      dueDate: milestone.dueDate,
+    })
     .from(milestone)
     .where(
       and(eq(milestone.id, milestoneId), eq(milestone.projectId, projectId)),
@@ -445,4 +462,128 @@ export async function lockEmployeesShared(
     .orderBy(asc(employee.userId))
     .for("share");
   return new Map(rows.map((r) => [r.userId, r.status]));
+}
+
+/**
+ * Translates any error of a task or milestone transaction: AppErrors pass
+ * through, task trigger messages and constraints get friendly messages, then
+ * the project messages, then the generic translation (no database details).
+ */
+export function rethrowTaskError(e: unknown): never {
+  const err = taskGuardError(e);
+  if (err) throw err;
+  rethrowProjectError(e);
+}
+
+/**
+ * Leaf-task counts (C4: tasks without subtasks, so nothing is counted twice)
+ * grouped by a task column (milestone_id, project_id). `where` is applied to
+ * the counted tasks; pass the viewer's task scope so counts never include
+ * tasks they cannot see. Rows with a null key are skipped.
+ */
+export async function leafCounts(
+  tx: DbExecutor,
+  groupBy: AnyPgColumn,
+  where: SQL | undefined,
+): Promise<Map<string, LeafCounts>> {
+  const child = alias(task, "leaf_child");
+  const rows = await tx
+    .select({
+      key: sql<string | null>`${groupBy}`,
+      leaves: sql<number>`count(*)::int`,
+      completed: sql<number>`count(*) filter (where ${task.statusCategory} = 'completed')::int`,
+      cancelled: sql<number>`count(*) filter (where ${task.statusCategory} = 'cancelled')::int`,
+    })
+    .from(task)
+    .where(
+      and(
+        where,
+        notExists(
+          tx
+            .select({ one: sql`1` })
+            .from(child)
+            .where(eq(child.parentTaskId, task.id)),
+        ),
+      ),
+    )
+    .groupBy(groupBy);
+  const out = new Map<string, LeafCounts>();
+  for (const r of rows) {
+    if (r.key === null) continue;
+    out.set(r.key, {
+      leaves: Number(r.leaves),
+      completed: Number(r.completed),
+      cancelled: Number(r.cancelled),
+    });
+  }
+  return out;
+}
+
+/**
+ * Current project team members among `userIds`, their team assignment rows
+ * locked FOR SHARE (as the database's eligibility check does), so a
+ * concurrent team removal waits for this transaction or is seen.
+ */
+export async function lockCurrentTeam(
+  tx: DbExecutor,
+  projectId: string,
+  userIds: readonly string[],
+): Promise<Set<string>> {
+  const ids = [...new Set(userIds)].sort();
+  if (ids.length === 0) return new Set();
+  const rows = await tx
+    .select({ userId: projectAssignment.userId })
+    .from(projectAssignment)
+    .where(
+      and(
+        eq(projectAssignment.projectId, projectId),
+        inArray(projectAssignment.userId, ids),
+        isNull(projectAssignment.removedAt),
+      ),
+    )
+    .orderBy(asc(projectAssignment.id))
+    .for("share");
+  return new Set(rows.map((r) => r.userId));
+}
+
+/**
+ * Eligibility (C3) of employees in a project, checked under lock: active and
+ * the project owner or a current team member. Locks the employee rows FOR
+ * SHARE (id order, project owner included) and the team assignments FOR
+ * SHARE. Refuses with the database's wording when the project owner is
+ * inactive (older projects): no task can be created there.
+ */
+export async function lockEligibility(
+  tx: DbExecutor,
+  project: Pick<ProjectState, "id" | "ownerUserId">,
+  userIds: readonly string[],
+): Promise<{ ownerActive: boolean; eligible: Set<string> }> {
+  const statuses = await lockEmployeesShared(tx, [
+    project.ownerUserId,
+    ...userIds,
+  ]);
+  const team = await lockCurrentTeam(tx, project.id, userIds);
+  const eligible = new Set(
+    userIds.filter(
+      (u) =>
+        statuses.get(u) === "active" &&
+        (u === project.ownerUserId || team.has(u)),
+    ),
+  );
+  return {
+    ownerActive: statuses.get(project.ownerUserId) === "active",
+    eligible,
+  };
+}
+
+/** The project's deadline (warnings only). */
+export async function projectDeadline(
+  tx: DbExecutor,
+  projectId: string,
+): Promise<string | null> {
+  const [r] = await tx
+    .select({ deadline: project.deadline })
+    .from(project)
+    .where(eq(project.id, projectId));
+  return r?.deadline ?? null;
 }

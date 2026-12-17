@@ -29,6 +29,8 @@ import {
 function refresh() {
   revalidatePath("/projects", "layout");
   revalidatePath("/clients", "layout");
+  // Team removals and owner changes may move tasks (C3).
+  revalidatePath("/tasks", "layout");
 }
 
 async function run<T>(

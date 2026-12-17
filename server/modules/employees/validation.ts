@@ -79,6 +79,17 @@ export const employeeStatusChangeSchema = z.object({
   expectedVersion: z.number().int().min(1),
 });
 
+/**
+ * Deactivation. When the employee owns non-archived projects, an active
+ * replacement project owner is required (C3); empty means none chosen.
+ */
+export const deactivateEmployeeSchema = employeeStatusChangeSchema.extend({
+  replacementOwnerUserId: z
+    .union([uuid, z.literal(""), z.null()])
+    .optional()
+    .transform((v) => (v ? v : null)),
+});
+
 export const employeeRefSchema = z.object({ employeeUserId: uuid });
 
 export const EMPLOYEE_LIST_STATUSES = [

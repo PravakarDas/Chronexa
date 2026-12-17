@@ -625,7 +625,8 @@ Migration 0008 (`project_restore_guard`, Project Management review L2) is writte
 | T1                                | Done (documentation only), committed     |
 | T2                                | Done, committed (`f8a55bd`)              |
 | T3                                | Written, NOT RUN (awaiting verification) |
-| T4–T12, T15                       | Not started                              |
+| T4–T7                             | Written, NOT RUN (awaiting verification) |
+| T8–T12, T15                       | Not started                              |
 | T13 comments, T14 bulk operations | Deferred                                 |
 
 ### T1 — decisions and plan (documentation only)
@@ -714,5 +715,20 @@ Scope confirmed with the user: the plan's T3 only. Task and milestone services a
   - `server/core/registry/tests/registry.test.ts`: module list; the Tasks definition; disabling Projects or Clients disables Tasks; own, assigned and base SQL; milestone audit ids;
   - `server/modules/tasks/tests/scope.test.ts`: Own, Assigned and All; the project-scope intersection, including All with `projects.view` Own or Assigned; no `projects.view`; Super Admin; `view_activity`; revocation by team removal; Tasks or Projects disabled; inactive employee; repository lookups and locks (not found, version, forbidden key, closed project); milestone visibility; task and milestone entries in the global audit log, and payload redaction.
 - Visible effect before T4: Tasks appears in Administration → Modules and its permissions in the role editor. There are no task pages or actions yet.
+
+Verification: **NOT RUN — Awaiting manual execution by the user.**
+
+### T4–T7 — statuses, milestones, tasks, assignees and ownership (2026-12-16)
+
+Implemented in one session at the user's request ("complete all four tasks in one continuous implementation session"); T8 onwards not started. T3 was reviewed first (it was not verified): no blocking problem found; `repository.ts` gained additive helpers only (`rethrowTaskError`, `leafCounts`, `lockEligibility`, `lockCurrentTeam`, `projectDeadline`; `lockMilestoneShared` also returns the due date). No migration was added; 0000–0010 are unchanged. No dependency was added.
+
+- **T4 — task status administration:** `status-service.ts` (list, create, edit, activate/deactivate, default, reorder; each mutation under the `chronexa:task-statuses` advisory lock, audited as `task_status.*`), `errors.ts` (translation of the migration 0009 messages and unique constraints; kept separate from the Projects map, which is tied to migration 0007), `validation.ts`, `actions.ts`, `features/tasks/components/task-status-admin.tsx`, `app/(dashboard)/admin/task-statuses/page.tsx` (`tasks.manage_statuses`), Administration navigation entry "Task statuses".
+- **T5 — milestones:** `milestone-service.ts` (list with C4 progress over leaf tasks inside the viewer's task scope, create, edit, complete / cancel / reopen with an explicit confirmation of the open-task count, reorder), `progress.ts` (pure progress rules), `features/tasks/components/milestone-list.tsx`, a Milestones tab on the project page (shown with `tasks.view`). Completed, cancelled and archived projects are read-only.
+- **T6 — tasks:** `task-service.ts` (`createTask`, `updateTask`, `getTask`, `listTasks`): default status, nesting under C1 (same project, open parent, no cycles, at most 10 levels), owner rules (owner other than oneself needs `tasks.view` at All; eligible owner; open task), milestone must be open, start/due date order, due-date warnings (after the milestone or project deadline), client privacy (client named only with `clients.view` on it), search, filters, sorting and pagination (`TASK_PAGE_SIZE` 25), audit without descriptions. No `/tasks` page yet (T11).
+- **T7 — assignees and ownership (C3):** `assignment-service.ts` (assign, unassign, assignee picker; "also add to the team" needs `projects.manage_assignments`), `ownership.ts` and `public-api.ts` (consequences used by Projects and Employees). Projects: team removal passes the member's open tasks to the project owner and ends their task assignments (not for the project owner); an owner change passes the previous owner's open tasks to the new owner and ends their assignments unless they are still on the team; the project page and list show an inactive-owner warning to `projects.view` All viewers. Employees: `deactivateEmployee` takes `replacementOwnerUserId` (required when the employee owns non-archived projects; choosing it needs `projects.update` and `projects.view` at All), transfers projects and open tasks, ends assignments in non-archived projects, never touches archived projects, in one transaction following the plan's lock order; `deactivationPreview` feeds the confirmation dialog (counts only for permitted viewers). Every consequence is audited with its reason (`team_removal`, `project_owner_changed`, `employee_deactivated`).
+- Decision to confirm (not in the plan): new assignees are refused on completed and cancelled tasks ("Reopen the task first"); removing an assignee stays allowed on any task of a writable project.
+- Known limitations: an employee who owns a non-archived project of an archived client cannot be deactivated (the database refuses the project owner change on an archived client; the message is translated); the inactive-owner count on the dashboard is T12; the open-task count shown in a milestone confirmation can change before submission, in which case the server asks again.
+- The T2 note "Known effect until T7" no longer applies: the Employees deactivation now asks for a replacement project owner.
+- Tests written (**NOT RUN**): `tasks/tests/statuses.test.ts`, `milestones.test.ts`, `validation.test.ts`, `task-service.test.ts`, `assignments.test.ts`, `ownership.test.ts`; `employees/tests/employee-service.test.ts` updated for the new deactivation result (`projectsTransferred`).
 
 Verification: **NOT RUN — Awaiting manual execution by the user.**

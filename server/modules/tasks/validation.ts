@@ -1,0 +1,237 @@
+// Input validation for task statuses, milestones, tasks and task
+// assignments. Shapes only; authorization, scope and business rules live in
+// the services (and the database). Empty optional fields become null.
+//
+// Updates are partial: a property that is absent from the input (or
+// undefined) is left unchanged (presentKeys()).
+import { z } from "zod";
+import { optionalDateSchema } from "@/lib/validation/common";
+import { PRIORITIES, STATUS_CATEGORIES } from "../projects/constants";
+import {
+  VISIBILITIES,
+  createStatusSchema,
+  optionalMultiline,
+  reorderStatusesSchema,
+  statusRefSchema,
+  updateStatusSchema,
+} from "../projects/validation";
+import {
+  MILESTONE_DESCRIPTION_MAX,
+  MILESTONE_STATUSES,
+  TASK_DESCRIPTION_MAX,
+} from "./constants";
+
+export { presentKeys } from "../clients/validation";
+
+const uuid = z.string().uuid();
+const version = z.number().int().min(1);
+
+// Names: no control characters or angle brackets (as for projects).
+const NAME_RE = /^[^\p{C}<>]+$/u;
+
+const optionalId = z
+  .union([uuid, z.literal(""), z.null()])
+  .optional()
+  .transform((v) => (v ? v : null));
+
+const visibilitySchema = z.enum(VISIBILITIES, {
+  message: "Choose a visibility.",
+});
+
+// ---------------------------------------------------------------- statuses
+
+// Task statuses have exactly the shape and rules of project statuses (same
+// categories, colours and label rules; the database checks agree).
+export const createTaskStatusSchema = createStatusSchema;
+export const updateTaskStatusSchema = updateStatusSchema;
+export const taskStatusRefSchema = statusRefSchema;
+export const reorderTaskStatusesSchema = reorderStatusesSchema;
+
+// ---------------------------------------------------------------- milestones
+
+export const milestoneNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter the milestone name.")
+  .max(200, "Name must be at most 200 characters.")
+  .regex(NAME_RE, "Name contains characters that are not allowed.");
+
+export const milestoneFieldShape = {
+  name: milestoneNameSchema,
+  description: optionalMultiline(MILESTONE_DESCRIPTION_MAX, "Description"),
+  dueDate: optionalDateSchema,
+  visibility: visibilitySchema,
+};
+export type MilestoneField = keyof typeof milestoneFieldShape;
+export const MILESTONE_FIELDS = [
+  "name",
+  "description",
+  "dueDate",
+  "visibility",
+] as const satisfies readonly MilestoneField[];
+
+export const createMilestoneSchema = z.object({
+  projectId: uuid,
+  name: milestoneFieldShape.name,
+  description: milestoneFieldShape.description,
+  dueDate: milestoneFieldShape.dueDate,
+  visibility: visibilitySchema.optional().default("internal"),
+});
+
+export const updateMilestoneSchema = z.object({
+  milestoneId: uuid,
+  expectedVersion: version,
+  name: milestoneFieldShape.name.optional(),
+  description: milestoneFieldShape.description,
+  dueDate: milestoneFieldShape.dueDate,
+  visibility: visibilitySchema.optional(),
+});
+
+/**
+ * Completing, cancelling or reopening a milestone. When open tasks are still
+ * linked, completing or cancelling needs the user's confirmation of their
+ * number (confirmedOpenTasks); the tasks stay linked either way.
+ */
+export const changeMilestoneStatusSchema = z.object({
+  milestoneId: uuid,
+  expectedVersion: version,
+  status: z.enum(MILESTONE_STATUSES, { message: "Choose a status." }),
+  confirmedOpenTasks: z.number().int().min(0).max(1_000_000).optional(),
+});
+
+export const reorderMilestonesSchema = z.object({
+  projectId: uuid,
+  orderedIds: z.array(uuid).min(1).max(500),
+});
+
+export const milestoneIdSchema = uuid;
+export const projectIdSchema = uuid;
+
+// ---------------------------------------------------------------- tasks
+
+export const taskNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Enter the task name.")
+  .max(200, "Name must be at most 200 characters.")
+  .regex(NAME_RE, "Name contains characters that are not allowed.");
+
+const datesInOrder = (d: {
+  startDate?: string | null;
+  dueDate?: string | null;
+}) => !d.startDate || !d.dueDate || d.dueDate >= d.startDate;
+const DATES_MESSAGE = {
+  message: "The due date cannot be before the start date.",
+  path: ["dueDate"],
+};
+
+/** Task properties a form may send (in form order). */
+export const taskFieldShape = {
+  name: taskNameSchema,
+  description: optionalMultiline(TASK_DESCRIPTION_MAX, "Description"),
+  parentTaskId: optionalId,
+  milestoneId: optionalId,
+  ownerUserId: optionalId,
+  priority: z.enum(PRIORITIES, { message: "Choose a priority." }),
+  startDate: optionalDateSchema,
+  dueDate: optionalDateSchema,
+  visibility: visibilitySchema,
+};
+export type TaskField = keyof typeof taskFieldShape;
+export const TASK_FIELDS = [
+  "name",
+  "description",
+  "parentTaskId",
+  "milestoneId",
+  "ownerUserId",
+  "priority",
+  "startDate",
+  "dueDate",
+  "visibility",
+] as const satisfies readonly TaskField[];
+
+export const createTaskSchema = z
+  .object({
+    projectId: uuid,
+    name: taskFieldShape.name,
+    description: taskFieldShape.description,
+    parentTaskId: taskFieldShape.parentTaskId,
+    milestoneId: taskFieldShape.milestoneId,
+    /** Empty: the creator. Anyone else needs tasks.view at All. */
+    ownerUserId: taskFieldShape.ownerUserId,
+    priority: taskFieldShape.priority.optional().default("medium"),
+    startDate: taskFieldShape.startDate,
+    dueDate: taskFieldShape.dueDate,
+    visibility: visibilitySchema.optional().default("internal"),
+  })
+  .refine(datesInOrder, DATES_MESSAGE);
+
+export const updateTaskSchema = z.object({
+  taskId: uuid,
+  expectedVersion: version,
+  name: taskFieldShape.name.optional(),
+  description: taskFieldShape.description,
+  parentTaskId: taskFieldShape.parentTaskId,
+  milestoneId: taskFieldShape.milestoneId,
+  ownerUserId: taskFieldShape.ownerUserId,
+  priority: taskFieldShape.priority.optional(),
+  startDate: taskFieldShape.startDate,
+  dueDate: taskFieldShape.dueDate,
+  visibility: visibilitySchema.optional(),
+});
+
+export const taskIdSchema = uuid;
+
+// ---------------------------------------------------------------- lists
+
+export const TASK_ARCHIVE_FILTERS = ["current", "archived", "all"] as const;
+export const TASK_DUE_FILTERS = ["overdue", "soon", "none"] as const;
+export const TASK_LEVEL_FILTERS = ["all", "top"] as const;
+export const TASK_SORTS = [
+  "updatedAt",
+  "createdAt",
+  "code",
+  "name",
+  "dueDate",
+  "priority",
+  "status",
+] as const;
+export type TaskSort = (typeof TASK_SORTS)[number];
+
+export const listTasksSchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  /** Tasks of archived projects are hidden unless asked for. */
+  archive: z.enum(TASK_ARCHIVE_FILTERS).optional().default("current"),
+  projectId: uuid.optional(),
+  statusId: uuid.optional(),
+  category: z.enum(STATUS_CATEGORIES).optional(),
+  priority: z.enum(PRIORITIES).optional(),
+  ownerUserId: uuid.optional(),
+  assigneeUserId: uuid.optional(),
+  milestoneId: uuid.optional(),
+  /** Direct subtasks of one task. */
+  parentTaskId: uuid.optional(),
+  level: z.enum(TASK_LEVEL_FILTERS).optional().default("all"),
+  due: z.enum(TASK_DUE_FILTERS).optional(),
+  sort: z.enum(TASK_SORTS).optional().default("updatedAt"),
+  dir: z.enum(["asc", "desc"]).optional().default("desc"),
+  page: z.number().int().min(1).max(10_000).optional().default(1),
+});
+export type ListTasksInput = z.input<typeof listTasksSchema>;
+
+// ---------------------------------------------------------------- assignments
+
+export const assignTaskSchema = z.object({
+  taskId: uuid,
+  userId: uuid,
+  /**
+   * Also add the employee to the project team when they are not on it
+   * (needs projects.manage_assignments as well).
+   */
+  addToTeam: z.boolean().optional().default(false),
+});
+
+export const unassignTaskSchema = z.object({
+  taskId: uuid,
+  assignmentId: uuid,
+});

@@ -31,6 +31,8 @@ export interface ProjectDetailData {
   name: string;
   client: { id: string; code: string; name: string; status: "active" | "inactive"; archived: boolean } | null;
   owner: { userId: string; name: string; active: boolean };
+  /** Owner inactive (older project); shown to viewers with projects.view at All. */
+  ownerWarning: boolean;
   status: { id: string; label: string; category: ProjectStatusCategory; color: string; active: boolean };
   priority: ProjectPriority;
   description: string | null;
@@ -120,6 +122,19 @@ export function ProjectHeaderBadges({ p }: { p: ProjectDetailData }) {
 }
 
 /** Explains why the project cannot be changed, when it cannot. */
+/** Administrator warning for older projects whose owner is inactive (C3). */
+export function InactiveOwnerNotice({ p }: { p: ProjectDetailData }) {
+  if (!p.ownerWarning) return null;
+  return (
+    <p role="alert" className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+      This project&apos;s owner is inactive. Choose an active owner.
+      {p.allowed.changeOwner
+        ? " Edit the project to set one; until then no task can be created or reopened here."
+        : " Until then no task can be created or reopened here."}
+    </p>
+  );
+}
+
 export function ReadOnlyNotice({ p }: { p: ProjectDetailData }) {
   if (p.clientArchived) {
     return (

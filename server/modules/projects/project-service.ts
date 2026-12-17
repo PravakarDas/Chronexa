@@ -58,6 +58,14 @@ import {
 } from "@/server/core/authz/fields";
 import { scopeWhere } from "@/server/core/authz/scope";
 import { appRegistry, type Registry } from "@/server/core/registry";
+import {
+  type MemberWork,
+  applyOwnerChange,
+  inactiveOwnerCondition,
+  lockCurrentTeam,
+  lockMemberWork,
+  throwTaskGuardError,
+} from "../tasks/public-api";
 import { auditContext, parseInput } from "@/server/core/service-utils";
 import { employee } from "../access/schema";
 import {
@@ -473,8 +481,19 @@ export async function updateProject(
         return { changed: false, version: target.version };
       }
 
+      // Tasks (C3): unless the previous owner is still a current team member
+      // (then they stay eligible and keep their tasks), their open tasks here
+      // pass to the new owner and their task assignments end. Locked before
+      // the new owner's employee row: project → tasks → employee.
+      let ownerWork: MemberWork | null = null;
       if (Object.hasOwn(set, "ownerUserId")) {
         assertMayChooseOwner(viewGrant);
+        const onTeam = await lockCurrentTeam(tx, target.id, [
+          target.ownerUserId,
+        ]);
+        ownerWork = onTeam.has(target.ownerUserId)
+          ? null
+          : await lockMemberWork(tx, target.id, target.ownerUserId);
         await assertActiveOwner(tx, set.ownerUserId as string);
         const names = await userNames(tx, [
           target.ownerUserId,
@@ -554,6 +573,14 @@ export async function updateProject(
         .update(project)
         .set({ ...set, version, updatedBy: me.userId, updatedAt: new Date() })
         .where(eq(project.id, target.id));
+      if (Object.hasOwn(set, "ownerUserId")) {
+        await applyOwnerChange(
+          tx,
+          { userId: me.userId, context: auditContext(me) },
+          ownerWork,
+          set.ownerUserId as string,
+        );
+      }
 
       const changedKeys = [
         ...Object.keys(set),
@@ -578,6 +605,7 @@ export async function updateProject(
       return { changed: true, version };
     });
   } catch (e) {
+    throwTaskGuardError(e);
     rethrowProjectError(e);
   }
 }
@@ -678,6 +706,12 @@ export interface ProjectDetail {
   pricing?: PricingView | null;
   fields: FieldAccess;
   today: string;
+  /**
+   * The owner is inactive (older projects, C3): shown to viewers with
+   * projects.view at All. No task can be created or reopened until an
+   * active owner is set.
+   */
+  ownerWarning: boolean;
   allowed: {
     update: boolean;
     changeOwner: boolean;
@@ -891,6 +925,8 @@ export async function getProject(
     ...(maskFields(actor, MODULE, detail, registry) as typeof detail),
     fields,
     today,
+    ownerWarning:
+      !archived && !ownerActive.has(p.ownerUserId) && viewGrant.scope === "all",
     allowed: {
       update: may("projects.update"),
       changeOwner: may("projects.update") && viewGrant.scope === "all",
@@ -1174,6 +1210,11 @@ export async function listProjects(
   page: number;
   pageSize: number;
   scope: Grant["scope"];
+  /**
+   * Non-archived projects whose owner is inactive (C3), for viewers with
+   * projects.view at All only.
+   */
+  inactiveOwnerCount?: number;
 }> {
   const grant = authorize(actor, "projects.view", registry);
   const f = parseInput(listProjectsSchema, input);
@@ -1225,12 +1266,22 @@ export async function listProjects(
     .limit(PROJECT_PAGE_SIZE)
     .offset((f.page - 1) * PROJECT_PAGE_SIZE);
 
+  let inactiveOwnerCount: number | undefined;
+  if (grant.scope === "all") {
+    const [{ n }] = await db
+      .select({ n: count() })
+      .from(project)
+      .where(and(isNull(project.archivedAt), inactiveOwnerCondition()));
+    inactiveOwnerCount = Number(n);
+  }
+
   return {
     rows: raw.map((r) => toRow(r, today)),
     total: Number(total),
     page: f.page,
     pageSize: PROJECT_PAGE_SIZE,
     scope: grant.scope,
+    ...(inactiveOwnerCount !== undefined ? { inactiveOwnerCount } : {}),
   };
 }
 

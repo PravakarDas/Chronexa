@@ -4,12 +4,12 @@
 // applies the escalation rules, writes an audit entry in the same
 // transaction, and uses optimistic locking (employee.version).
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { user } from "@/db/schema";
 import { writeAudit } from "@/server/core/audit/write";
 import { type Actor, lockActor } from "@/server/core/authz/actor";
-import { authorize, can } from "@/server/core/authz/authorize";
+import { authorize, can, grantOf } from "@/server/core/authz/authorize";
 import {
   AppError,
   conflict,
@@ -23,6 +23,15 @@ import {
   parseInput,
   translateDbError,
 } from "@/server/core/service-utils";
+import {
+  TASK_DB_MESSAGES,
+  applyDeactivationOwnership,
+  deactivationCounts,
+  endDeactivatedAssignments,
+  lockDeactivation,
+  lockDeactivationEmployees,
+  throwTaskGuardError,
+} from "../tasks/public-api";
 import { rolesWithinActor } from "../access/assignment-service";
 import { registeredOnly } from "../access/grants";
 import {
@@ -51,6 +60,8 @@ import {
 import {
   type EmployeeListStatus,
   createEmployeeSchema,
+  deactivateEmployeeSchema,
+  employeeRefSchema,
   employeeStatusChangeSchema,
   PROFILE_FIELDS,
   updateEmployeeSchema,
@@ -58,6 +69,8 @@ import {
 
 function rethrow(e: unknown): never {
   if (e instanceof AppError) throw e;
+  // Task and project-owner rules raised by the database (migration 0009).
+  throwTaskGuardError(e);
   const field = uniqueViolationField(e);
   if (field === "email") {
     throw conflict("An account with this email address already exists.", {
@@ -457,7 +470,11 @@ export async function updateEmployee(
 
 // ---------------------------------------------------------------- status
 
-/** Shared checks for deactivate/activate. */
+/**
+ * Shared checks for deactivate/activate. The employee row is locked FOR
+ * UPDATE here unless `lock` is false (deactivation locks it last, after the
+ * projects and tasks it changes: plan lock order).
+ */
 async function lockForStatusChange(
   actor: Actor,
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
@@ -465,6 +482,7 @@ async function lockForStatusChange(
   employeeUserId: string,
   expectedVersion: number,
   registry: Registry,
+  lock = true,
 ) {
   const me = await lockActor(tx, actor, registry);
   authorize(me, key, registry);
@@ -475,7 +493,7 @@ async function lockForStatusChange(
     viewGrant,
     employeeUserId,
     registry,
-    true,
+    lock,
   );
   if (!target) throw notFound("Employee not found.");
   if (target.isProtected) {
@@ -496,33 +514,104 @@ async function lockForStatusChange(
       "This employee was changed by someone else. Reload and try again.",
     );
   }
-  return target;
+  return { me, viewGrant, target };
 }
 
 /**
  * Removes access: status inactive, every session deleted (same transaction),
  * any open invitation revoked.
+ *
+ * Tasks and projects (C3), in the same transaction: projects the employee
+ * owns (not archived) pass to an active replacement owner, which is
+ * required then and needs projects.update with projects.view at All
+ * (Projects enabled); otherwise the deactivation is refused and nothing
+ * changes. Their open tasks pass to each project's owner (the replacement
+ * for the projects they owned) and their current task assignments in
+ * non-archived projects end. Archived projects are never changed. Project
+ * team assignments stay as they are.
+ *
+ * Lock order (plan): actor → clients FOR SHARE → projects (owned FOR UPDATE,
+ * others FOR SHARE) → tasks and task assignments FOR UPDATE → employee rows
+ * last, in id order (this employee FOR UPDATE, the others FOR SHARE).
  */
 export async function deactivateEmployee(
   actor: Actor,
   input: unknown,
   registry: Registry = appRegistry,
-): Promise<{ version: number; sessionsRevoked: number }> {
+): Promise<{
+  version: number;
+  sessionsRevoked: number;
+  projectsTransferred: number;
+}> {
   authorize(actor, "employees.deactivate", registry);
-  const data = parseInput(employeeStatusChangeSchema, input);
+  const data = parseInput(deactivateEmployeeSchema, input);
   try {
     return await db.transaction(async (tx) => {
-      const target = await lockForStatusChange(
+      const {
+        me,
+        viewGrant,
+        target: seen,
+      } = await lockForStatusChange(
         actor,
         tx,
         "employees.deactivate",
         data.employeeUserId,
         data.expectedVersion,
         registry,
+        false,
       );
+      if (seen.status === "inactive") {
+        throw conflict("This employee is already inactive.");
+      }
+
+      const plan = await lockDeactivation(tx, seen.userId);
+      let replacement: string | null = null;
+      if (plan.owned.length > 0) {
+        const mayChooseOwner =
+          !!grantOf(me, "projects.update", registry) &&
+          grantOf(me, "projects.view", registry)?.scope === "all";
+        if (!mayChooseOwner || !data.replacementOwnerUserId) {
+          throw conflict(TASK_DB_MESSAGES.employeeOwnsProjects, {
+            field: "replacementOwnerUserId",
+            needsReplacement: true,
+          });
+        }
+        if (data.replacementOwnerUserId === seen.userId) {
+          throw conflict(
+            "Choose another employee as the replacement project owner.",
+            { field: "replacementOwnerUserId" },
+          );
+        }
+        replacement = data.replacementOwnerUserId;
+      }
+      await lockDeactivationEmployees(tx, plan, replacement);
+      // Re-read under the row lock: changed or deactivated while we waited.
+      const target = await findEmployeeInScope(
+        tx,
+        me,
+        viewGrant,
+        seen.userId,
+        registry,
+        true,
+      );
+      if (!target) throw notFound("Employee not found.");
+      if (target.version !== data.expectedVersion) {
+        throw conflict(
+          "This employee was changed by someone else. Reload and try again.",
+        );
+      }
       if (target.status === "inactive") {
         throw conflict("This employee is already inactive.");
       }
+
+      const by = { userId: me.userId, context: auditContext(me) };
+      const { projectsTransferred } = await applyDeactivationOwnership(
+        tx,
+        by,
+        plan,
+        replacement,
+      );
+
       const now = new Date();
       const version = target.version + 1;
       await tx
@@ -530,20 +619,19 @@ export async function deactivateEmployee(
         .set({
           status: "inactive",
           deactivatedAt: now,
-          deactivatedBy: actor.userId,
+          deactivatedBy: me.userId,
           version,
-          updatedBy: actor.userId,
+          updatedBy: me.userId,
           updatedAt: now,
         })
         .where(eq(employee.userId, target.userId));
+      // After the status change: ending an assignment in a completed or
+      // cancelled project is allowed only once the employee is ineligible.
+      await endDeactivatedAssignments(tx, by, plan);
       const sessionsRevoked = await revokeAllSessions(tx, target.userId);
-      const revoked = await revokeOpenInvitation(
-        tx,
-        target.userId,
-        actor.userId,
-      );
+      const revoked = await revokeOpenInvitation(tx, target.userId, me.userId);
       await writeAudit(tx, {
-        actorUserId: actor.userId,
+        actorUserId: me.userId,
         actorType: "employee",
         action: "employee.deactivated",
         entityType: "employee",
@@ -553,15 +641,87 @@ export async function deactivateEmployee(
           status: "inactive",
           sessionsRevoked,
           ...(revoked ? { invitationRevoked: revoked.id } : {}),
+          ...(replacement
+            ? { projectsTransferred, replacementOwnerUserId: replacement }
+            : {}),
         },
-        context: auditContext(actor),
+        context: auditContext(me),
       });
       await assertAdministratorInvariant(tx);
-      return { version, sessionsRevoked };
+      return { version, sessionsRevoked, projectsTransferred };
     });
   } catch (e) {
     rethrow(e);
   }
+}
+
+export interface DeactivationPreview {
+  /** The employee owns non-archived projects: a replacement owner is required. */
+  needsReplacement: boolean;
+  /** The viewer may choose it (projects.update and projects.view at All). */
+  canChooseReplacement: boolean;
+  /** Number of those projects (viewers with projects.view at All only). */
+  ownedProjects?: number;
+  /** Active employees with an active role (id and name), when choosable. */
+  replacementOptions: { value: string; label: string }[];
+  /** Task counts (viewers with tasks.view at All only). */
+  tasks?: { openTasks: number; currentAssignments: number };
+}
+
+/**
+ * What a deactivation will change, for the confirmation dialog. Counts are
+ * shown only to viewers allowed to see them (C3): task counts to tasks.view
+ * at All, the project count to projects.view at All.
+ */
+export async function deactivationPreview(
+  actor: Actor,
+  employeeUserId: string,
+  registry: Registry = appRegistry,
+): Promise<DeactivationPreview> {
+  authorize(actor, "employees.deactivate", registry);
+  const viewGrant = authorize(actor, "employees.view", registry);
+  const id = parseInput(employeeRefSchema, { employeeUserId }).employeeUserId;
+  const target = await findEmployeeInScope(db, actor, viewGrant, id, registry);
+  if (!target) throw notFound("Employee not found.");
+  const counts = await deactivationCounts(db, target.userId);
+  const projectsAll =
+    grantOf(actor, "projects.view", registry)?.scope === "all";
+  const canChooseReplacement =
+    projectsAll && !!grantOf(actor, "projects.update", registry);
+  const needsReplacement = counts.ownedProjects > 0;
+  const tasksAll = grantOf(actor, "tasks.view", registry)?.scope === "all";
+  let replacementOptions: { value: string; label: string }[] = [];
+  if (needsReplacement && canChooseReplacement) {
+    const rows = await db
+      .select({ id: user.id, name: user.name })
+      .from(employee)
+      .innerJoin(user, eq(user.id, employee.userId))
+      .innerJoin(role, eq(role.id, employee.roleId))
+      .where(
+        and(
+          eq(employee.status, "active"),
+          eq(role.isActive, true),
+          isNull(role.archivedAt),
+          ne(employee.userId, target.userId),
+        ),
+      )
+      .orderBy(asc(user.name));
+    replacementOptions = rows.map((r) => ({ value: r.id, label: r.name }));
+  }
+  return {
+    needsReplacement,
+    canChooseReplacement,
+    ...(projectsAll ? { ownedProjects: counts.ownedProjects } : {}),
+    replacementOptions,
+    ...(tasksAll
+      ? {
+          tasks: {
+            openTasks: counts.openTasks,
+            currentAssignments: counts.currentAssignments,
+          },
+        }
+      : {}),
+  };
 }
 
 /**
@@ -578,7 +738,7 @@ export async function activateEmployee(
   const data = parseInput(employeeStatusChangeSchema, input);
   try {
     return await db.transaction(async (tx) => {
-      const target = await lockForStatusChange(
+      const { target } = await lockForStatusChange(
         actor,
         tx,
         "employees.activate",

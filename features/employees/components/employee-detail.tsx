@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChangeRoleDialog } from "@/features/access/components/employees-table";
 import { formatUtc } from "@/features/access/lib/labels";
+import { OptionCombobox } from "@/features/clients/components/option-combobox";
 import { useServerAction } from "@/features/access/lib/use-server-action";
 import {
   activateEmployeeAction,
@@ -55,6 +56,14 @@ export interface EmployeeDetailData {
     expired: boolean;
     lastSentAt: string | null;
     lastSendFailed: boolean;
+  } | null;
+  /** What deactivating changes (C3), when the viewer may deactivate. */
+  deactivation: {
+    needsReplacement: boolean;
+    canChooseReplacement: boolean;
+    ownedProjects?: number;
+    replacementOptions: { value: string; label: string }[];
+    tasks?: { openTasks: number; currentAssignments: number };
   } | null;
   allowed: {
     update: boolean;
@@ -102,7 +111,10 @@ export function EmployeeActions({
   const { run, isPending } = useServerAction();
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [changingRole, setChangingRole] = useState(false);
+  const [replacement, setReplacement] = useState("");
   const a = e.allowed;
+  const d = e.deactivation;
+  const blocked = !!d?.needsReplacement && !d.canChooseReplacement;
 
   async function resend() {
     const res = await run(() => resendInvitationAction({ employeeUserId: e.userId }), {});
@@ -140,7 +152,12 @@ export function EmployeeActions({
     setConfirm(null);
     if (kind === "deactivate") {
       await run(
-        () => deactivateEmployeeAction({ employeeUserId: e.userId, expectedVersion: e.version }),
+        () =>
+          deactivateEmployeeAction({
+            employeeUserId: e.userId,
+            expectedVersion: e.version,
+            ...(d?.needsReplacement ? { replacementOwnerUserId: replacement } : {}),
+          }),
         { success: "Employee deactivated. Their sessions were revoked." },
       );
     } else if (kind === "activate") {
@@ -194,9 +211,59 @@ export function EmployeeActions({
                 <AlertDialogTitle>{copy[confirm].title}</AlertDialogTitle>
                 <AlertDialogDescription>{copy[confirm].body}</AlertDialogDescription>
               </AlertDialogHeader>
+              {confirm === "deactivate" && d && (
+                <div className="space-y-3 text-sm">
+                  {d.needsReplacement &&
+                    (d.canChooseReplacement ? (
+                      <div className="space-y-2">
+                        <p>
+                          {e.name} owns{" "}
+                          {d.ownedProjects === undefined
+                            ? "projects"
+                            : d.ownedProjects === 1
+                              ? "1 project"
+                              : `${d.ownedProjects} projects`}{" "}
+                          that are not archived. Choose an active employee to become their owner; their open tasks in
+                          those projects pass to that person too. Each project can be reassigned later.
+                        </p>
+                        <OptionCombobox
+                          ariaLabel="Replacement project owner"
+                          value={replacement}
+                          onChange={setReplacement}
+                          options={d.replacementOptions.map((o) => ({ ...o, active: true }))}
+                          placeholder="Choose the new project owner"
+                          searchPlaceholder="Search employees…"
+                          emptyText="No other active employees."
+                          allowClear={false}
+                          disabled={isPending}
+                        />
+                      </div>
+                    ) : (
+                      <p role="alert" className="text-destructive">
+                        Transfer this employee&apos;s projects to an active owner first. Choosing a new project owner
+                        needs permission to edit all projects.
+                      </p>
+                    ))}
+                  <p className="text-muted-foreground">
+                    {d.tasks
+                      ? `${d.tasks.openTasks === 1 ? "1 open task passes" : `${d.tasks.openTasks} open tasks pass`} to the project owners, and ${
+                          d.tasks.currentAssignments === 1
+                            ? "1 task assignment ends"
+                            : `${d.tasks.currentAssignments} task assignments end`
+                        }.`
+                      : "Their open tasks pass to the project owners, and their task assignments end."}{" "}
+                    Archived projects are not changed. Their project team assignments stay as they are.
+                  </p>
+                </div>
+              )}
               <AlertDialogFooter>
                 <AlertDialogCancel>Back</AlertDialogCancel>
-                <AlertDialogAction onClick={onConfirm}>{copy[confirm].cta}</AlertDialogAction>
+                <AlertDialogAction
+                  onClick={onConfirm}
+                  disabled={confirm === "deactivate" && (blocked || (!!d?.needsReplacement && !replacement))}
+                >
+                  {copy[confirm].cta}
+                </AlertDialogAction>
               </AlertDialogFooter>
             </>
           )}
