@@ -23,7 +23,7 @@ import {
   updateTaskStatus,
 } from "@/server/modules/tasks/status-service";
 import { createTask } from "@/server/modules/tasks/task-service";
-import { errorCode, setupAccess } from "@/test/actors";
+import { actorOf, errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import {
   backendBlockedBy,
@@ -127,14 +127,32 @@ describe("permission", () => {
 
   it("is refused while the Tasks module is disabled (Super Admin included)", async () => {
     await setModuleEnabled(ctx.admin, { moduleKey: "tasks", enabled: false });
+    // Actors loaded before the switch: every write re-reads the actor (and
+    // the module settings) under lock, so a stale actor is refused too.
     expect(
       await errorCode(
         createTaskStatus(ctx.superAdmin, { label: "X", category: "open" }),
       ),
     ).toBe("MODULE_DISABLED");
-    expect(await errorCode(listTaskStatusesForAdmin(admin.actor))).toBe(
+    expect(
+      await errorCode(
+        createTaskStatus(admin.actor, { label: "Y", category: "open" }),
+      ),
+    ).toBe("MODULE_DISABLED");
+    // Reads use the actor of the request, loaded per request (as in
+    // production, and as the Clients module tests do): reload after the switch.
+    const sa = await actorOf(ctx.users.superAdmin.id);
+    const fresh = await actorOf(admin.user.id);
+    expect(await errorCode(listTaskStatusesForAdmin(sa))).toBe(
       "MODULE_DISABLED",
     );
+    expect(await errorCode(listTaskStatusesForAdmin(fresh))).toBe(
+      "MODULE_DISABLED",
+    );
+    expect(await errorCode(listTaskStatuses(fresh))).toBe("MODULE_DISABLED");
+    expect(
+      (await statuses()).some((s) => s.label === "X" || s.label === "Y"),
+    ).toBe(false);
   });
 
   it("a permission revoked after the request started is enforced under lock", async () => {

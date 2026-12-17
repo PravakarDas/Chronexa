@@ -15,7 +15,7 @@
 // deferred status-set check ('chronexa:task-statuses'), so task status
 // administration is serialised.
 import "server-only";
-import { asc, eq, max, sql } from "drizzle-orm";
+import { asc, count, eq, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { writeAudit } from "@/server/core/audit/write";
 import { type Actor, lockActor } from "@/server/core/authz/actor";
@@ -51,7 +51,7 @@ export interface TaskStatusAdminRow extends TaskStatusOption {
 }
 
 /** Every task status in display order (no authorization: callers check). */
-export async function taskStatusOptions(): Promise<TaskStatusOption[]> {
+async function taskStatusOptions(): Promise<TaskStatusOption[]> {
   const rows = await db
     .select({
       id: taskStatus.id,
@@ -92,10 +92,22 @@ export async function listTaskStatusesForAdmin(
       isActive: taskStatus.isActive,
       isDefault: taskStatus.isDefault,
       version: taskStatus.version,
-      taskCount: sql<number>`(select count(*)::int from ${task} where ${task.statusId} = ${taskStatus.id})`,
     })
     .from(taskStatus)
     .orderBy(asc(taskStatus.sortOrder), asc(taskStatus.label));
+  // Every task referencing the status, whatever its category and whether
+  // the status is still active. A separate grouped query: a correlated
+  // subquery in the select list of a single-table query loses its table
+  // qualifiers in Drizzle ("status_id" = "id" inside the subquery), which
+  // would count nothing.
+  const counts = new Map(
+    (
+      await db
+        .select({ statusId: task.statusId, n: count() })
+        .from(task)
+        .groupBy(task.statusId)
+    ).map((c) => [c.statusId, Number(c.n)]),
+  );
   return rows.map((r) => ({
     id: r.id,
     label: r.label,
@@ -104,7 +116,7 @@ export async function listTaskStatusesForAdmin(
     active: r.isActive,
     isDefault: r.isDefault,
     version: r.version,
-    taskCount: Number(r.taskCount),
+    taskCount: counts.get(r.id) ?? 0,
   }));
 }
 

@@ -65,7 +65,7 @@ Next free number: **0009** (0000–0008 exist; never edited). T2 starts only aft
 
 T3 status (2026-12-16): written, tests NOT RUN. Additions beyond the T3 file list, needed for the approved C2 rule: an optional `base` scope builder in `ScopeBuilders` (`server/core/registry/types.ts`), applied by `scopeWhere()` (`server/core/authz/scope.ts`) at every scope, All included. Without it, `tasks.view` at All would not be limited by `projects.view`. The audit service also passes the viewer to `AuditRecordScope.recordIds` (`server/modules/audit/service.ts`) for milestone entries. Both are additive; no existing module uses them.
 
-T4–T7 status (2026-12-16): written, tests NOT RUN. No migration added. One detail outside this plan, to be confirmed: new assignees are refused on completed and cancelled tasks. See PROGRESS.md.
+T4–T7 status (2026-12-17): implemented, verification incomplete (first run: 3 test failures and 3 type errors, corrected and NOT RUN again; see PROGRESS.md). No migration added. One detail outside this plan, to be confirmed: new assignees are refused on completed and cancelled tasks. See PROGRESS.md.
 
 T2 status (2026-12-16): written, not applied, tests NOT RUN. Deviation: the commit-time ownership check takes one global advisory lock (`chronexa:task-ownership`) instead of one per project, so that two committing transactions touching several projects cannot deadlock; tree and dependency checks keep the per-project lock. See `docs/DATABASE.md`.
 

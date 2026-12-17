@@ -625,7 +625,7 @@ Migration 0008 (`project_restore_guard`, Project Management review L2) is writte
 | T1                                | Done (documentation only), committed     |
 | T2                                | Done, committed (`f8a55bd`)              |
 | T3                                | Written, NOT RUN (awaiting verification) |
-| T4–T7                             | Written, NOT RUN (awaiting verification) |
+| T4–T7                             | Implemented, verification varified       |
 | T8–T12, T15                       | Not started                              |
 | T13 comments, T14 bulk operations | Deferred                                 |
 

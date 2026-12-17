@@ -47,17 +47,14 @@ import {
   type StatusColor,
 } from "@/server/modules/projects/constants";
 import type { TaskStatusCategory } from "@/server/modules/tasks/schema";
+import type { TaskStatusAdminRow } from "@/server/modules/tasks/status-service";
 
-export interface TaskTaskStatusAdminRowData {
-  id: string;
-  label: string;
-  category: TaskStatusCategory;
-  color: string;
-  active: boolean;
-  isDefault: boolean;
-  version: number;
-  taskCount: number;
-}
+/**
+ * One row of the administration table: exactly what the service returns
+ * (`listTaskStatusesForAdmin`), so the page passes its result through
+ * unchanged. A type-only import: nothing server-side reaches the client.
+ */
+export type TaskStatusAdminRowData = TaskStatusAdminRow;
 
 const COLOR_LABELS: Record<StatusColor, string> = {
   gray: "Grey",
@@ -94,7 +91,7 @@ function ColorSelect({ id, value, onChange, disabled }: { id: string; value: str
  * status and the last active status of a category cannot be deactivated
  * (also enforced by the database). Statuses are never deleted.
  */
-export function TaskStatusAdmin({ rows }: { rows: TaskTaskStatusAdminRowData[] }) {
+export function TaskStatusAdmin({ rows }: { rows: TaskStatusAdminRowData[] }) {
   const { run, isPending, error } = useServerAction();
   const [label, setLabel] = useState("");
   const [category, setCategory] = useState<TaskStatusCategory | "">("");

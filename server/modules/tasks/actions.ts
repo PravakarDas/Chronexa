@@ -6,6 +6,7 @@
 // same checks.
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/server/core/action-result";
+import { parseInput } from "@/server/core/service-utils";
 import { assignTask, unassignTask } from "./assignment-service";
 import {
   changeMilestoneStatus,
@@ -22,6 +23,7 @@ import {
   updateTaskStatus,
 } from "./status-service";
 import { createTask, getTask, listTasks, updateTask } from "./task-service";
+import { taskIdSchema } from "./validation";
 
 function refresh() {
   revalidatePath("/projects", "layout");
@@ -85,7 +87,9 @@ export async function updateTaskAction(input: unknown) {
 }
 /** Reads (no revalidation). */
 export async function getTaskAction(taskId: unknown) {
-  return runAction((a) => getTask(a, taskId));
+  // Validated here (a uuid string) before reaching the service; invalid
+  // input is a VALIDATION result. The service validates it again.
+  return runAction((a) => getTask(a, parseInput(taskIdSchema, taskId)));
 }
 export async function listTasksAction(input: unknown) {
   return runAction((a) => listTasks(a, input));

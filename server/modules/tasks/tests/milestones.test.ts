@@ -16,7 +16,7 @@ import {
   updateMilestone,
 } from "@/server/modules/tasks/milestone-service";
 import { progressLabel, progressOf } from "@/server/modules/tasks/progress";
-import { errorCode, setupAccess } from "@/test/actors";
+import { actorOf, errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import {
   backendBlockedBy,
@@ -183,11 +183,35 @@ describe("permissions and visibility", () => {
         createMilestone(w.boss.actor, { projectId: MISSING, name: "X" }),
       ),
     ).toBe("NOT_FOUND");
+    const existing = await milestoneIn();
     await setModuleEnabled(ctx.admin, { moduleKey: "tasks", enabled: false });
-    expect(
-      await errorCode(listProjectMilestones(w.boss.actor, w.projectId)),
-    ).toBe("MODULE_DISABLED");
+    // Writes with the actor loaded before the switch are re-checked under lock.
     expect(await errorCode(milestoneIn())).toBe("MODULE_DISABLED");
+    expect(
+      await errorCode(
+        updateMilestone(w.boss.actor, {
+          milestoneId: existing.milestoneId,
+          expectedVersion: 1,
+          name: "Renamed",
+        }),
+      ),
+    ).toBe("MODULE_DISABLED");
+    // Reads use the request's actor, loaded per request: reload after the
+    // switch (Super Admin included).
+    const boss = await actorOf(w.boss.user.id);
+    const sa = await actorOf(ctx.users.superAdmin.id);
+    expect(await errorCode(listProjectMilestones(boss, w.projectId))).toBe(
+      "MODULE_DISABLED",
+    );
+    expect(await errorCode(listProjectMilestones(sa, w.projectId))).toBe(
+      "MODULE_DISABLED",
+    );
+    expect(await errorCode(getMilestone(sa, existing.milestoneId))).toBe(
+      "MODULE_DISABLED",
+    );
+    expect((await milestoneOf(existing.milestoneId)).name).toBe(
+      "Synthetic Milestone",
+    );
   });
 });
 
