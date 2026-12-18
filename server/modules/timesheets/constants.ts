@@ -15,6 +15,12 @@ export const REASON_MAX = 500;
 /** Entries per page in lists. */
 export const TIME_ENTRY_PAGE_SIZE = 50;
 
+/** Rows per page of a searchable picker (projects, tasks, employees, clients). */
+export const PICKER_PAGE_SIZE = 20;
+
+/** Longest search text of a picker. */
+export const PICKER_SEARCH_MAX = 100;
+
 /** Entries per page of the activity history. */
 export const TIME_ACTIVITY_PAGE_SIZE = 25;
 

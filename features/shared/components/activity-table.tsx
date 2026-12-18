@@ -74,12 +74,17 @@ export function ActivityTable({
   description,
   fieldLabels,
   hiddenKeys,
+  tab = "activity",
+  pageKey = "page",
 }: {
   rows: ActivityRow[];
   page: number;
   total: number;
   pageSize: number;
   basePath: string;
+  /** The tab and page query keys of the pager links (defaults: activity, page). */
+  tab?: string;
+  pageKey?: string;
   description: string;
   fieldLabels: Record<string, string>;
   hiddenKeys: ReadonlySet<string>;
@@ -126,12 +131,12 @@ export function ActivityTable({
           </span>
           <div className="flex gap-2">
             <Button asChild size="sm" variant="outline" disabled={page <= 1}>
-              <Link aria-disabled={page <= 1} href={`${basePath}?tab=activity&page=${Math.max(1, page - 1)}`}>
+              <Link aria-disabled={page <= 1} href={`${basePath}?tab=${tab}&${pageKey}=${Math.max(1, page - 1)}`}>
                 Previous
               </Link>
             </Button>
             <Button asChild size="sm" variant="outline" disabled={page >= pages}>
-              <Link aria-disabled={page >= pages} href={`${basePath}?tab=activity&page=${Math.min(pages, page + 1)}`}>
+              <Link aria-disabled={page >= pages} href={`${basePath}?tab=${tab}&${pageKey}=${Math.min(pages, page + 1)}`}>
                 Next
               </Link>
             </Button>

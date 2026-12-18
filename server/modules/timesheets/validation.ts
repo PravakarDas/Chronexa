@@ -15,6 +15,7 @@ import {
   MAX_ENTRY_MINUTES,
   MAX_PLANNED_MINUTES,
   MAX_SESSIONS_PER_ENTRY,
+  PICKER_SEARCH_MAX,
   REASON_MAX,
 } from "./constants";
 
@@ -295,6 +296,9 @@ export const listEntriesSchema = z
     to: optionalIsoDate,
     projectId: optionalId,
     taskId: optionalId,
+    /** A visible client: entries of its visible projects only. */
+    clientId: optionalId,
+    mode: z.enum(["any", "duration", "sessions"]).optional().default("any"),
     /** With taskId: include the task's subtasks (visible ones only). */
     includeSubtasks: z.boolean().optional().default(false),
     employeeUserId: optionalId,
@@ -330,11 +334,45 @@ export const entryWarningsSchema = z.object({
   sessions: z.array(sessionInputSchema).max(MAX_SESSIONS_PER_ENTRY).optional(),
 });
 
-export const entryOptionsSchema = z.object({
+export const entryContextSchema = z.object({
   projectId: optionalId,
-  employeeUserId: optionalId,
-  workDate: optionalIsoDate,
 });
+
+// ---------------------------------------------------------------- pickers
+
+const pickerBase = {
+  q: z.string().trim().max(PICKER_SEARCH_MAX).optional().default(""),
+  page: z.coerce.number().int().min(1).max(10_000).optional().default(1),
+};
+
+/**
+ * entry: projects time can be recorded in (or moved to): visible, not
+ * archived, client not archived. filter: every visible project.
+ */
+export const projectPickerSchema = z.object({
+  ...pickerBase,
+  purpose: z.enum(["entry", "filter"]).optional().default("entry"),
+});
+
+export const taskPickerSchema = z.object({ ...pickerBase, projectId: uuid });
+
+/**
+ * entry: employees the actor may record time for in `projectId` on
+ * `workDate`. filter: employees with entries the actor can see.
+ */
+export const employeePickerSchema = z
+  .object({
+    ...pickerBase,
+    purpose: z.enum(["entry", "filter"]).optional().default("entry"),
+    projectId: optionalId,
+    workDate: optionalIsoDate,
+  })
+  .refine((v) => v.purpose === "filter" || v.projectId !== null, {
+    message: "Choose a project first.",
+    path: ["projectId"],
+  });
+
+export const clientPickerSchema = z.object(pickerBase);
 
 // ---------------------------------------------------------------- planned
 

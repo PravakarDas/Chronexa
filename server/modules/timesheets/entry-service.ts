@@ -72,6 +72,7 @@ import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
 import { employee } from "../access/schema";
 import { userNames } from "../projects/repository";
+import { project as projectTable } from "../projects/schema";
 import { task } from "../tasks/schema";
 import {
   DAILY_WARNING_MINUTES,
@@ -81,6 +82,7 @@ import {
 } from "./constants";
 import { isRequestIdConflict, rethrowTimeError } from "./errors";
 import {
+  CLIENT_NOT_FOUND,
   ENTRY_NOT_FOUND,
   EMPLOYEE_NOT_FOUND,
   type EntryRecord,
@@ -106,9 +108,11 @@ import {
   lockTasksForTime,
   visibleClients,
   visibleProjects,
+  viewScopes,
   visibleTasks,
 } from "./repository";
 import { timeEntry, timeEntrySession } from "./schema";
+import { projectVisibleCondition } from "./scope-sql";
 import {
   BILLABLE_RANGE_MESSAGE,
   BILLING_DURATION_LOCKED_MESSAGE,
@@ -1602,6 +1606,31 @@ export async function listEntries(
       conds.push(eq(timeEntry.taskId, f.taskId));
     }
   }
+  if (f.clientId) {
+    // Only a visible client can be a filter, and it matches entries of its
+    // visible projects only: an entry of a hidden project is never tied to
+    // a client by filtering.
+    const visible = await visibleClients(db, actor, [f.clientId], registry);
+    if (!visible.has(f.clientId)) throw notFound(CLIENT_NOT_FOUND);
+    conds.push(
+      inArray(
+        timeEntry.projectId,
+        db
+          .select({ id: projectTable.id })
+          .from(projectTable)
+          .where(
+            and(
+              eq(projectTable.clientId, f.clientId),
+              projectVisibleCondition(
+                actor.userId,
+                viewScopes(actor, registry).projects,
+              ),
+            ),
+          ),
+      ),
+    );
+  }
+  if (f.mode !== "any") conds.push(eq(timeEntry.mode, f.mode));
   if (f.billing !== "any") {
     assertQueryableFields(actor, MODULE, ["billableMinutes"], registry);
     conds.push(

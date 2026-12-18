@@ -217,6 +217,8 @@ Planned hours and the billing default have no own-entry exception: reading needs
 
 Consequences of other actions: none. Team removal, employee deactivation, project owner changes and task lifecycle changes never modify time entries; entries have no owner to transfer.
 
+Pages (Batch 2, tests NOT RUN): `/timesheets`, `/timesheets/reports` and `/timesheets/entries/[id]` need `timesheets.view` (checked in the segment layout before streaming and again by each page; no sidebar check is relied on). The report choices "Employee summary" and "Team week" appear only with `view_reports`; "Task summary" only with `tasks.view`. The Time tabs of the project and task pages need `timesheets.view` in addition to the page's own permission; "Log time" needs `create` and an unarchived project and client; "Edit planned hours" appears for `plan_hours` with an editable field group; the billing default switch is shown with billing Read and enabled with `plan_hours` + billing Edit. The dashboard shows "My time" with `timesheets.view`, and team time only with `view_reports` at a `view` scope wider than Own. Pickers list only what the viewer may choose: projects in the `projects.view` scope (writable ones for entries), visible tasks of that project, employees eligible for the actor's `create` scope (entries) or with entries in the viewer's `view` scope (filters), and clients in the `clients.view` scope. Hiding a button is never the check: every action re-authorises on the server.
+
 ## Seeded roles (migration 0001)
 
 | Role                    | Grants                                                                                                                                             |

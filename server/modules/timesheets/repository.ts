@@ -94,6 +94,7 @@ export const VOIDED_MESSAGE =
 export const ENTRY_NOT_FOUND = "Time entry not found.";
 export const PROJECT_NOT_FOUND = "Project not found.";
 export const TASK_NOT_FOUND = "Task not found.";
+export const CLIENT_NOT_FOUND = "Client not found.";
 export const EMPLOYEE_NOT_FOUND = "Employee not found.";
 
 type RowLock = "update" | "share";

@@ -26,7 +26,13 @@ import {
   updateEntry,
   voidEntry,
 } from "./entry-service";
-import { timeEntryFormOptions } from "./options-service";
+import {
+  searchTimeClients,
+  searchTimeEmployees,
+  searchTimeProjects,
+  searchTimeTasks,
+  timeEntryFormContext,
+} from "./options-service";
 import {
   employeeTimeSummary,
   myDailyTime,
@@ -76,8 +82,23 @@ export async function listTimeEntriesAction(input: unknown) {
 export async function timeEntryWarningsAction(input: unknown) {
   return runAction((a) => entryWarnings(a, input));
 }
-export async function timeEntryFormOptionsAction(input: unknown) {
-  return runAction((a) => timeEntryFormOptions(a, input));
+export async function timeEntryFormContextAction(input: unknown) {
+  return runAction((a) => timeEntryFormContext(a, input));
+}
+
+// ---------------------------------------------------------------- pickers (read only, no refresh)
+
+export async function searchTimeProjectsAction(input: unknown) {
+  return runAction((a) => searchTimeProjects(a, input));
+}
+export async function searchTimeTasksAction(input: unknown) {
+  return runAction((a) => searchTimeTasks(a, input));
+}
+export async function searchTimeEmployeesAction(input: unknown) {
+  return runAction((a) => searchTimeEmployees(a, input));
+}
+export async function searchTimeClientsAction(input: unknown) {
+  return runAction((a) => searchTimeClients(a, input));
 }
 
 // ---------------------------------------------------------------- planned hours and billing default

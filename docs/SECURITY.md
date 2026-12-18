@@ -289,9 +289,9 @@ Final read-only review (2026-12-16): no critical or high findings; one medium an
 - **Bulk operations** are capped at 100 tasks, all or nothing, with per-task authorisation under lock, a deadlock-free lock order and the selected version of every task checked under lock (stale selections are refused whole).
 - **Deferred (not implemented):** notifications and reminders, client portal views, estimates and time, task prices, recurrence, templates, attachments, calendar and Gantt, task duplication, task data exports. The only CSV is the existing audit-log export.
 
-## Time data (migration 0013, Timesheets Batch 1)
+## Time data (migration 0013, Timesheets Batches 1 and 2)
 
-Backend only (no pages yet); migration 0013 not generated; tests NOT RUN.
+Backend (Batch 1) verified by the user; pages and integrations (Batch 2) written, tests NOT RUN. Migration 0013 is treated as applied (user, 2026-12-18) and is not modified.
 
 - **Server-side only.** Every service and Server Action checks the action and the entry scope, which always includes the `projects.view` scope (plus the employee's own entries for reading). Writes re-load the actor inside the transaction and lock in the documented order (DATABASE.md); every id is re-read in scope under lock; missing and out-of-scope entries, projects and tasks are the same not-found.
 - **Historical own entries** are read-only and carry no hidden references: the project, task and client of a hidden record are returned as `null` with restricted flags; replacement and replaced entry ids only when the viewer can see that entry. Filters by a hidden project or task are refused as not found, so ids cannot be probed.
@@ -301,7 +301,8 @@ Backend only (no pages yet); migration 0013 not generated; tests NOT RUN.
 - **Audit privacy.** Notes, override reasons and void reasons are never written to the audit log (change markers only) and are dropped on read; minutes are top-level keys so field masking applies; project, client, task and linked entry ids are returned only to readers who can see them.
 - **Database last line of defence** (after 0013 is applied): no delete or truncate, immutable identity, voided entries frozen, archived parents read-only, eligibility and future dates re-checked, session consistency at commit, READ COMMITTED only, runtime role without DELETE. Owner and superuser limits (DATABASE.md "Limits") still apply.
 - **Finance interface** (`timeQuantitiesForFinance`): minutes only, never money; needs `view_reports`, `view` at All and billing Read; visible projects only (no own-entry exception); keyset paging capped at 500 rows.
-- **Deferred:** pages (TS6/TS7) and their HTTP payload tests (no `loading.tsx` above access checks; no Server Component calling a client-module export — lessons from Tasks), exports, client portal views.
+- **Pages (Batch 2, TS6–TS7; tests NOT RUN).** The `timesheets` segment authorises in its layout before streaming (no `loading.tsx` anywhere under `app/`, kept by a test); Server Components never call client-module exports (kept by `test/server-client-boundary.test.ts`). Browser payloads carry only what the services returned for the viewer: rows are copied into plain objects (`features/timesheets/lib/rows.ts`) without hidden ids; a hidden task in the edit form is a placeholder, never its id. URL filter ids are applied only when `timeFilterLabels` confirms the viewer could pick them; others are dropped without a message, so typed ids reveal nothing. Pickers return pages of 20 with `hasMore` and no totals. Differences between actual and planned are shown only when both figures are complete, and hidden-task time is one unnamed amount. The client filter matches visible projects only. `test/http/timesheets.test.ts` checks HTML and RSC payloads for hidden clients, projects, notes and billing figures, including through URL filters, refusals before streaming, module switches and revocation.
+- **Deferred:** exports, client portal views.
 
 ## Verification results (2026-12-15)
 

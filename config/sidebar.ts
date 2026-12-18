@@ -2,6 +2,7 @@ import type { SidebarData } from "@/lib/types";
 import {
   IconAdjustments,
   IconBriefcase,
+  IconClockHour4,
   IconDatabase,
   IconHistory,
   IconLayoutDashboard,
@@ -56,6 +57,12 @@ export const sidebarData: SidebarData = {
           url: "/tasks",
           icon: IconListCheck,
           permission: "tasks.view",
+        },
+        {
+          title: "Timesheets",
+          url: "/timesheets",
+          icon: IconClockHour4,
+          permission: "timesheets.view",
         },
       ],
     },

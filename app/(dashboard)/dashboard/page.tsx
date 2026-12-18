@@ -6,18 +6,23 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { MyTasksWidget } from "@/features/tasks/components/my-tasks-widget";
+import { MyTimeWidget } from "@/features/timesheets/components/my-time-widget";
 import { can, grantOf } from "@/server/core/authz/authorize";
 import { requireStaffPage } from "@/server/core/authz/current-actor";
 import { myTaskSummary, taskWorkload } from "@/server/modules/tasks/report-service";
+import { dashboardTimeSummary } from "@/server/modules/timesheets/report-service";
 import Link from "next/link";
 
 // Home: the areas this user can open and, with the Tasks module and
 // tasks.view, their tasks (open, overdue, due within 7 days in company
-// time) and the workload of the tasks they can see. Every count is scoped.
+// time) and the workload of the tasks they can see; with timesheets.view,
+// their time today and this week (and the team's, with view_reports at a
+// scope wider than Own). Every count is scoped.
 const AREAS = [
   { href: "/clients", title: "Clients", description: "Client companies, individuals and their contacts.", permission: "clients.view" },
   { href: "/projects", title: "Projects", description: "Client projects, their teams and progress.", permission: "projects.view" },
   { href: "/tasks", title: "Tasks", description: "Tasks, subtasks, dependencies and milestones.", permission: "tasks.view" },
+  { href: "/timesheets", title: "Timesheets", description: "Time entries, planned hours and time reports.", permission: "timesheets.view" },
   { href: "/admin/roles", title: "Roles", description: "Roles and their permissions.", permission: "roles.view" },
   { href: "/admin/employees", title: "Employees", description: "Employee role assignments.", permission: "employees.view" },
   { href: "/admin/modules", title: "Modules", description: "Company-wide module switches.", permission: "modules.view" },
@@ -36,6 +41,7 @@ export default async function DashboardPage() {
         taskGrant.scope === "own" ? Promise.resolve(null) : taskWorkload(actor),
       ])
     : [null, null];
+  const time = can(actor, "timesheets.view") ? await dashboardTimeSummary(actor) : null;
 
   return (
     <div className="space-y-6 px-4 py-4 lg:px-6">
@@ -45,6 +51,7 @@ export default async function DashboardPage() {
           Signed in with the role <Badge variant="secondary">{actor.role?.name}</Badge>
         </p>
       </div>
+      {time && <MyTimeWidget data={time} />}
       {mine && <MyTasksWidget mine={mine} workload={workload} />}
       {areas.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

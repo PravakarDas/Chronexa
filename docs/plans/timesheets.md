@@ -13,9 +13,9 @@ Working rule: Claude writes code, tests and migration SQL but never runs builds,
 | TS3  | Registry module, scope SQL, repository and lock helpers, errors, audit redaction, time utilities | 1     | Written                                                      |
 | TS4  | Time entry services (create, update, void, move, read, list, warnings, form options), actions    | 1     | Written                                                      |
 | TS5  | Planned hours, billing default, roll-ups, reports, activity, Finance read interface, public API  | 1     | Written                                                      |
-| TS6  | Timesheets pages and dialogs (searchable, paginated project, task and employee pickers)          | 2     | Not started                                                  |
-| TS7  | Project, task and dashboard UI integration, HTTP tests                                           | 2     | Not started                                                  |
-| TS8  | Final review and documentation                                                                   | 2     | Not started                                                  |
+| TS6  | Timesheets pages and dialogs (searchable, paginated project, task and employee pickers)          | 2     | Written; **not verified** (tests not run)                    |
+| TS7  | Project, task and dashboard UI integration, HTTP tests                                           | 2     | Written; **not verified** (tests not run)                    |
+| TS8  | Final review and documentation                                                                   | 2     | Source review done; **not verified** (tests not run)         |
 
 ## Approved decisions
 
@@ -90,6 +90,56 @@ Also approved: manual entry only (no timer, attendance, approval workflow or QA 
 
 Until step 2, every database-backed timesheet test fails (the test database is migrated from scratch).
 
+## Batch 2 (TS6–TS8, 2026-12-18)
+
+All automated verification: **NOT RUN — Awaiting manual execution by the user.** No schema change; migration 0013 and the migration metadata are unchanged.
+
+### Routes
+
+| Route                           | Needs                                          | Content                                                                                                                                                      |
+| ------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `/timesheets`                   | `timesheets.view` (layout and page)            | My time: the Sunday-first week in company time (previous, this, next week), daily and weekly totals, by-project totals, own entries (server sort and pages). |
+| `/timesheets?view=all`          | `timesheets.view`                              | All entries in scope: server filters, sort, pagination and totals.                                                                                           |
+| `/timesheets/entries/[entryId]` | `timesheets.view` + record scope (else 404)    | Entry details, sessions and earlier sessions, void status, replacement links, edit / move / void, activity (`view_activity` in scope).                       |
+| `/timesheets/reports`           | `timesheets.view`; team reports `view_reports` | My time by day, my week by project, employee summary, team week, project summary and planned vs actual, task summary.                                        |
+| `/projects/[id]?tab=time`       | `projects.view` + `timesheets.view`            | Project time: actual, billable, non-billable, planned vs actual, task lines, employees, recent entries, log time, planned hours, billing default, history.   |
+| `/tasks/[id]?tab=time`          | `tasks.view` + `timesheets.view`               | Task time: own and subtree (viewer's tree), planned and variance, recent entries, log time, planned hours, history.                                          |
+| `/dashboard`                    | `timesheets.view` for the widget               | My time today and this week; team week with `view_reports` at a scope wider than Own; partial totals flagged.                                                |
+
+The `timesheets` segment authorises in its layout before anything streams (no `loading.tsx`; a test keeps every dashboard segment without one). Missing, malformed and out-of-scope entry ids are the same 404.
+
+### Pickers (replace the 500 / 500 / 1,000 caps)
+
+`options-service.ts` now offers `timeEntryFormContext` (today, timezone, billing Edit, the chosen project's default with billing Read, `recordForOthers`, `tasksAvailable`) and four searchable pickers, 20 rows a page with `hasMore` (no total, so nothing hidden is counted): projects (`entry`: visible, not archived, client not archived; `filter`: every visible project), tasks (visible tasks of one visible project; empty without task access), employees (`entry`: yourself, plus with create Assigned in your projects or All the owner, current team members and assignment periods covering the date — the D7 eligibility; `filter`: employees with at least one entry in your view scope), clients (`clients.view`). `timeFilterLabels` names URL filter ids only when the viewer could have picked them; other ids are dropped silently. The browser picker debounces typing, keeps only the latest response, appends "Load more" pages and is remounted when its project changes; a selected label always comes from the server or the picker, never from a lookup of a typed id.
+
+### Rules chosen in Batch 2
+
+- **Entry list filters added:** client (a visible client; matches entries of its _visible_ projects only, so an own historical entry of a hidden project is never tied to a client) and mode. Billing classification filter only with billing Read (unchanged).
+- **Form, billing (final policy, unchanged):** without billing Edit nothing billable is sent; on edit the duration fields explain the restriction in one neutral sentence that names no classification, sessions may be corrected when the total stays the same, and the browser blocks a changed duration before the server refuses it. With billing Edit an unchanged allocation is not sent (the server keeps all-billable / non-billable), a split entry whose duration changes needs the billable time entered, and a new entry may keep the project default. Moves never send billable minutes (duration and allocation kept).
+- **Idempotency in the browser:** one request id per distinct request body; a retry of the same input reuses it (safe replay), changed input gets a new id. A duplicate warning shows a confirmation.
+- **Durations in the browser:** whole hours and minutes fields (no decimals, nothing rounded); session preview with the server's rules (overnight, explicit full day, no overlap inside the entry, at most 24 hours, nothing ending after the company "now").
+- **Reports:** "Not set" (missing) is shown differently from 0:00 (zero); planned values marked partial carry a "partial" badge; differences (actual − planned) are shown only when both figures are complete; time on tasks the viewer cannot see is one unnamed amount.
+- **Hidden task in the edit form:** shown as "Restricted task"; its id never reaches the browser, and the task is sent only when the user picks another one.
+- **Audit labels:** time entry, planned hours and billing default actions now have readable labels in the activity tables and the audit log filter.
+
+### Files (Batch 2)
+
+- Backend: `server/modules/timesheets/{options-service,actions,validation,constants,entry-service,repository}.ts`.
+- Pages: `app/(dashboard)/timesheets/{layout,error,page}.tsx`, `timesheets/reports/page.tsx`, `timesheets/entries/[entryId]/page.tsx`; integrations in `projects/[projectId]/page.tsx`, `tasks/[taskId]/page.tsx`, `dashboard/page.tsx`; `config/sidebar.ts`.
+- Components: `features/timesheets/components/{async-combobox,entry-form,entry-dialogs,entry-actions,entries-table,entry-filters,report-filters,report-views,planned-hours,time-tabs,time-activity,my-time-widget,timesheets-nav}.tsx`; `features/timesheets/lib/{time,pickers,labels,rows}.ts`; shared `features/shared/components/activity-table.tsx` (optional tab and page keys), `features/access/lib/labels.ts`.
+- Tests: `server/modules/timesheets/tests/pickers.test.ts`, `features/timesheets/lib/time.test.ts`, `test/http/timesheets.test.ts`, `test/server-client-boundary.test.ts`.
+
+### Limitations kept (not changed by Batch 2)
+
+- **Not deadlock-free** (DATABASE.md "Timesheets lock order"): (1) a self-service write vs the same employee's deactivation (reproduced by a test); (2) a move between tasks vs a bulk task change (documented, not reproduced). Both roll back whole and are reported as a retryable conflict; the forms keep the input and the same request id, so retrying is safe.
+- **Savepoints:** rows written inside a savepoint fail the 0013 `xmin` same-transaction checks (fail closed); the services never use savepoints for time rows.
+- The pickers page with OFFSET (20 rows); deep pages of very large lists are slower but stay reachable.
+- Planned-hours and billing-default history on the project page are separate paged tables (`ppage`, `bpage`).
+
+### Future Finance requirements (not built)
+
+Finance must read time only through `timeQuantitiesForFinance` (keyset pages of 500, `complete` flag; partial results must never be treated as totals), snapshot cost rates when it calculates, and never expose costs, rates or non-billable time to the client portal (D16).
+
 ## Deferred
 
-Finance (cost rates, salary snapshots, entry costs, hourly amounts, profitability, invoicing, billing increments); client portal hour views; CSV/Excel/PDF time exports; notifications and reminders; historical import (Day 13, with a `source` column); REST and MCP read endpoints; calendar view. From earlier modules, still deferred: attachments, recurring tasks, templates, Calendar and Gantt. Staff 2FA remains deferred to production preparation.
+Finance (cost rates, salary snapshots, entry costs, hourly amounts, profitability, invoicing, billing increments); client portal hour views; CSV/Excel/PDF time exports; timers, attendance and approval workflows; tags and commissions; attachments; meeting requests; notifications and reminders; historical import (Day 13, with a `source` column); REST and MCP read endpoints; calendar view. From earlier modules, still deferred: attachments, recurring tasks, templates, Calendar and Gantt. Staff 2FA remains deferred to production preparation.

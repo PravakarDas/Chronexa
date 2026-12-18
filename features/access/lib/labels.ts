@@ -110,6 +110,13 @@ const ACTION_LABELS: Record<string, string> = {
   "milestone.cancelled": "Milestone cancelled",
   "milestone.reopened": "Milestone reopened",
   "milestone.reordered": "Milestones reordered",
+  "time_entry.created": "Time recorded",
+  "time_entry.updated": "Time entry changed",
+  "time_entry.voided": "Time entry voided",
+  "time_entry.moved": "Time entry moved",
+  "time_budget.created": "Planned hours set",
+  "time_budget.updated": "Planned hours changed",
+  "project_time_setting.updated": "Billing default changed",
 };
 
 export const AUDIT_ACTIONS = Object.keys(ACTION_LABELS);
