@@ -72,7 +72,8 @@ describe("completed and cancelled projects (D6)", () => {
       workDate: daysAgo(7),
     });
     expect(inside.warnings).not.toContain(ENTRY_WARNINGS.afterProjectClosed);
-    await updateEntry(worker.actor, {
+    // A correction (duration: billing Edit) of a completed project.
+    await updateEntry(w.boss.actor, {
       entryId: before.entryId,
       expectedVersion: 1,
       duration: 30,

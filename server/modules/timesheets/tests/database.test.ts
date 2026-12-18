@@ -336,13 +336,83 @@ describe("time_entry guard", () => {
         M.replacement,
       );
     }
-    // A real move: the replacement is written in the same transaction.
-    expect(
+    // An existing entry updated (not inserted) in this transaction.
+    expectDbError(
       await tx(async (c) => {
-        const r = await insertEntry(c, { userId: worker, projectId: other });
+        await c.query(
+          "update time_entry set description = 'touched', version = version + 1 where id = $1",
+          [old],
+        );
+        await c.query(voidInto(old));
+      }),
+      "23514",
+      M.replacement,
+    );
+    // Nothing of a failed move remains: no replacement, original untouched.
+    const count = async () =>
+      (
+        await pool.query<{ n: number }>(
+          "select count(*)::int as n from time_entry",
+        )
+      ).rows[0].n;
+    const before = await count();
+    expectDbError(
+      await tx(async (c) => {
+        const r = await insertEntry(c, {
+          userId: worker,
+          projectId: other,
+          minutes: 30,
+        });
         await c.query(voidInto(r));
       }),
+      "23514",
+      M.replacement,
+    );
+    expect(await count()).toBe(before);
+    // A real move: the replacement is inserted by the same transaction.
+    let replacement = "";
+    expect(
+      await tx(async (c) => {
+        replacement = await insertEntry(c, {
+          userId: worker,
+          projectId: other,
+        });
+        await c.query(voidInto(replacement));
+      }),
     ).toBeNull();
+    // A voided original can never be linked again.
+    const second = await insertEntry(pool, { userId: worker, projectId });
+    expectDbError(
+      await tx(async (c) => {
+        const r = await insertEntry(c, { userId: worker, projectId: other });
+        await c.query(
+          `update time_entry set voided_at = now(), voided_by = $3, void_reason = 'Moved',
+             replaced_by_entry_id = $2, version = version + 1 where id = $1`,
+          [second, r, boss],
+        );
+        await c.query(
+          `update time_entry set replaced_by_entry_id = $2, version = version + 1 where id = $1`,
+          [id, r],
+        );
+      }),
+      "42501",
+      M.voided,
+    );
+    // One replacement never serves two originals.
+    expectDbError(
+      await tx(async (c) => {
+        const r = await insertEntry(c, { userId: worker, projectId: other });
+        const third = await insertEntry(c, { userId: worker, projectId });
+        for (const original of [second, third]) {
+          await c.query(
+            `update time_entry set voided_at = now(), voided_by = $3, void_reason = 'Moved',
+               replaced_by_entry_id = $2, version = version + 1 where id = $1`,
+            [original, r, boss],
+          );
+        }
+      }),
+      "23505",
+    );
   });
 
   it("an entry cannot start voided", async () => {
@@ -756,6 +826,17 @@ describe("work sessions", () => {
       );
     };
     expectDbError(await tx(swapSession), "42501", M.sessionWithEntry);
+    // Locking the entry (no write, no new version) is not enough either.
+    expectDbError(
+      await tx(async (c) => {
+        await c.query("select 1 from time_entry where id = $1 for update", [
+          id,
+        ]);
+        await swapSession(c);
+      }),
+      "42501",
+      M.sessionWithEntry,
+    );
     const { rows } = await pool.query<{ version: number }>(
       "select version from time_entry where id = $1",
       [id],

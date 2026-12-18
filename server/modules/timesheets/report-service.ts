@@ -542,6 +542,18 @@ async function projectRollups(
       planned[f] = rollUpPlanned(nodes, values);
       if (!(f in projectValues)) projectValues[f] = null;
     }
+    if (scopes.tasks !== "all") {
+      // Hidden tasks' values are never used, so any value summed from
+      // subtasks may miss some: marked partial from the scope alone (it
+      // reveals nothing about which tasks exist). Explicit values stand.
+      const scoped = (r: PlannedResult): PlannedResult =>
+        r.source === "own" ? r : { ...r, partial: true };
+      for (const roll of Object.values(planned)) {
+        if (!roll) continue;
+        for (const [id, r] of roll.tasks) roll.tasks.set(id, scoped(r));
+        roll.tasksTotal = scoped(roll.tasksTotal);
+      }
+    }
   }
   return { actual, planned, projectValues, visible };
 }

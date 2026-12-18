@@ -226,6 +226,17 @@ END;
 $$;
 --> statement-breakpoint
 
+-- Whether a row version was written by the current transaction: its xmin
+-- (a system column SQL cannot set) is this transaction's id. A matching
+-- timestamp would prove nothing. Rows written inside a savepoint carry the
+-- subtransaction's id and do not count, so such writes are refused (fails
+-- closed; the services never write time rows inside savepoints).
+CREATE FUNCTION "chronexa_time_written_here"(row_xmin xid) RETURNS boolean
+LANGUAGE sql AS $$
+  SELECT row_xmin::text::bigint = pg_current_xact_id()::text::bigint % 4294967296
+$$;
+--> statement-breakpoint
+
 CREATE FUNCTION "chronexa_time_require_read_committed"() RETURNS void
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -251,10 +262,10 @@ $$;
 -- * a work date change: eligible on the new date, not in the future
 --   (the employee may be inactive: corrections of past work);
 -- * a replacement link (set only when voiding, by a move) points to an
---   entry written in the same transaction, of the same employee, date and
---   duration, in another project, not voided;
--- * updated_at is always the transaction's now(), so "written in this
---   transaction" can be checked (sessions, replacements).
+--   entry inserted by the same transaction (xmin and version 1: never an
+--   older or merely updated entry), of the same employee, date and
+--   duration, in another project, not voided; one replacement per original
+--   (unique index time_entry_replaced_by_uq).
 CREATE FUNCTION "chronexa_time_entry_guard"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -291,12 +302,14 @@ BEGIN
         USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.replaced_by_entry_id IS NOT NULL THEN
-      SELECT te.user_id, te.project_id, te.work_date, te.duration_minutes, te.voided_at, te.updated_at
+      SELECT te.user_id, te.project_id, te.work_date, te.duration_minutes, te.voided_at,
+             te.version, te.xmin AS row_xmin
         INTO r FROM "time_entry" te WHERE te.id = NEW.replaced_by_entry_id;
       IF r.user_id IS DISTINCT FROM NEW.user_id OR r.work_date IS DISTINCT FROM NEW.work_date
          OR r.duration_minutes IS DISTINCT FROM NEW.duration_minutes
          OR r.project_id = NEW.project_id OR r.voided_at IS NOT NULL
-         OR r.updated_at IS DISTINCT FROM now() THEN
+         OR r.version IS DISTINCT FROM 1
+         OR NOT coalesce("chronexa_time_written_here"(r.row_xmin), false) THEN
         RAISE EXCEPTION 'A moved time entry must be replaced by a new entry of the same employee, date and duration in another project'
           USING ERRCODE = 'check_violation';
       END IF;
@@ -312,7 +325,6 @@ BEGIN
     END IF;
   END IF;
 
-  NEW.updated_at := now();
   PERFORM "chronexa_time_project_writable"(NEW.project_id);
 
   IF TG_OP = 'INSERT' OR NEW.work_date <> OLD.work_date THEN
@@ -422,9 +434,9 @@ CREATE TRIGGER "time_entry_session_no_truncate"
 -- current sessions; a duration entry has no current session; a sessions
 -- entry has at least one; every current session starts on the entry's work
 -- date; a session written in this transaction belongs to an entry written
--- in it too (its updated_at is this transaction's now()). Fires for entry
--- and session writes, so the order of the writes inside one transaction
--- does not matter.
+-- (inserted, or updated with its version raised by the entry guard) in it
+-- too, judged by the entry row's xmin. Fires for entry and session writes,
+-- so the order of the writes inside one transaction does not matter.
 CREATE FUNCTION "chronexa_time_entry_sessions_check"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -440,7 +452,7 @@ BEGIN
   ELSE
     eid := NEW.time_entry_id;
   END IF;
-  SELECT te.mode, te.sessions_minutes, te.work_date, te.updated_at INTO e
+  SELECT te.mode, te.sessions_minutes, te.work_date, te.xmin AS row_xmin INTO e
     FROM "time_entry" te WHERE te.id = eid;
   SELECT count(*), coalesce(sum(s.minutes), 0),
          count(*) FILTER (WHERE (s.started_at AT TIME ZONE tz)::date <> e.work_date)
@@ -459,7 +471,8 @@ BEGIN
     RAISE EXCEPTION 'A work session must start on its entry''s work date'
       USING ERRCODE = 'check_violation';
   END IF;
-  IF TG_TABLE_NAME = 'time_entry_session' AND e.updated_at IS DISTINCT FROM now() THEN
+  IF TG_TABLE_NAME = 'time_entry_session'
+     AND NOT coalesce("chronexa_time_written_here"(e.row_xmin), false) THEN
     RAISE EXCEPTION 'Work sessions change only together with their time entry'
       USING ERRCODE = 'insufficient_privilege';
   END IF;

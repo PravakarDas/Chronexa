@@ -167,11 +167,7 @@ describe("computeSessions", () => {
 });
 
 describe("resolveBillable", () => {
-  const base = {
-    defaultBillable: true,
-    canEditBilling: false,
-    canReadBilling: true,
-  };
+  const base = { defaultBillable: true, canEditBilling: false };
 
   it("a new entry takes the project default", () => {
     expect(
@@ -217,37 +213,41 @@ describe("resolveBillable", () => {
     ).toEqual({ ok: false, reason: "range" });
   });
 
-  it("a changed duration keeps all-billable and none-billable", () => {
+  it("with billing Edit, a changed duration keeps all-billable and none-billable", () => {
+    const edit = { ...base, canEditBilling: true, requested: undefined };
     expect(
       resolveBillable({
-        ...base,
-        requested: undefined,
+        ...edit,
         newDuration: 90,
         previous: { durationMinutes: 60, billableMinutes: 60 },
       }),
     ).toEqual({ ok: true, billableMinutes: 90 });
     expect(
       resolveBillable({
-        ...base,
-        requested: undefined,
+        ...edit,
         newDuration: 90,
         previous: { durationMinutes: 60, billableMinutes: 0 },
       }),
     ).toEqual({ ok: true, billableMinutes: 0 });
   });
 
-  it("an unchanged duration keeps a split exactly", () => {
-    expect(
-      resolveBillable({
-        ...base,
-        requested: undefined,
-        newDuration: 60,
-        previous: { durationMinutes: 60, billableMinutes: 20 },
-      }),
-    ).toEqual({ ok: true, billableMinutes: 20 });
+  it("an unchanged duration keeps the minutes exactly, with or without Edit", () => {
+    for (const canEditBilling of [false, true]) {
+      for (const billableMinutes of [60, 0, 20]) {
+        expect(
+          resolveBillable({
+            ...base,
+            canEditBilling,
+            requested: undefined,
+            newDuration: 60,
+            previous: { durationMinutes: 60, billableMinutes },
+          }),
+        ).toEqual({ ok: true, billableMinutes });
+      }
+    }
   });
 
-  it("never changes a split silently", () => {
+  it("with billing Edit, a split needs the new billable minutes (never changed silently)", () => {
     expect(
       resolveBillable({
         ...base,
@@ -257,33 +257,21 @@ describe("resolveBillable", () => {
         previous: { durationMinutes: 60, billableMinutes: 20 },
       }),
     ).toEqual({ ok: false, reason: "split_needs_value" });
-    expect(
-      resolveBillable({
-        ...base,
-        requested: undefined,
-        newDuration: 90,
-        previous: { durationMinutes: 60, billableMinutes: 20 },
-      }),
-    ).toEqual({ ok: false, reason: "split_locked" });
   });
 
-  it("without billing Read a split changes like any entry, keeping its billable minutes (capped)", () => {
-    const noRead = { ...base, canReadBilling: false, requested: undefined };
-    const split = { durationMinutes: 60, billableMinutes: 20 };
-    expect(
-      resolveBillable({ ...noRead, newDuration: 90, previous: split }),
-    ).toEqual({ ok: true, billableMinutes: 20 });
-    expect(
-      resolveBillable({ ...noRead, newDuration: 15, previous: split }),
-    ).toEqual({ ok: true, billableMinutes: 15 });
-    // All and none behave as for everyone: no outcome depends on the class.
-    expect(
-      resolveBillable({
-        ...noRead,
-        newDuration: 90,
-        previous: { durationMinutes: 60, billableMinutes: 60 },
-      }),
-    ).toEqual({ ok: true, billableMinutes: 90 });
+  it("without billing Edit, any changed duration is refused the same way, whatever the classification", () => {
+    for (const billableMinutes of [60, 0, 20]) {
+      for (const newDuration of [90, 15]) {
+        expect(
+          resolveBillable({
+            ...base,
+            requested: undefined,
+            newDuration,
+            previous: { durationMinutes: 60, billableMinutes },
+          }),
+        ).toEqual({ ok: false, reason: "duration_locked" });
+      }
+    }
   });
 
   it("classifies billing", () => {

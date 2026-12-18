@@ -13,11 +13,11 @@ import {
   moveEntry,
   updateEntry,
 } from "@/server/modules/timesheets/entry-service";
-import { BILLING_SPLIT_LOCKED_MESSAGE } from "@/server/modules/timesheets/session-math";
+import { BILLING_DURATION_LOCKED_MESSAGE } from "@/server/modules/timesheets/session-math";
 import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import { releaseConnections } from "@/test/locks";
-import { auditOf, blob } from "../../tasks/tests/service-helpers";
+import { auditOf } from "../../tasks/tests/service-helpers";
 import {
   BILLING_EDIT,
   BILLING_READ,
@@ -25,6 +25,7 @@ import {
   daysAgo,
   entryRow,
   makeProject,
+  recordSessions,
   recordTime,
   teamMember,
   timeWorld,
@@ -147,118 +148,147 @@ describe("new entries", () => {
   });
 });
 
-describe("changing the duration", () => {
-  it("all billable stays all billable; none stays none (any permission)", async () => {
-    const all = await recordTime(none.actor, w.projectId, { minutes: 60 });
-    await updateEntry(none.actor, {
-      entryId: all.entryId,
+describe("changing the duration (final policy: billing Edit only)", () => {
+  type Who = Awaited<ReturnType<typeof teamMember>>;
+  const CLASSES = [
+    ["all billable", 60],
+    ["non-billable", 0],
+    ["split", 20],
+  ] as const;
+
+  /** A 60-minute entry of `who` with `billable` minutes (set by the boss). */
+  async function entryOf(who: Who, billable: number, workDate: string) {
+    const r = await recordTime(who.actor, w.projectId, {
+      minutes: 60,
+      workDate,
+    });
+    if (billable === 60) return { id: r.entryId, version: 1 };
+    await updateEntry(w.boss.actor, {
+      entryId: r.entryId,
       expectedVersion: 1,
+      billableMinutes: billable,
+    });
+    return { id: r.entryId, version: 2 };
+  }
+
+  it("None and Read: no duration change for any classification, same refusal, nothing changed", async () => {
+    let day = 2;
+    for (const who of [none, reader]) {
+      for (const [, billable] of CLASSES) {
+        const e = await entryOf(who, billable, daysAgo((day += 1)));
+        for (const duration of [90, 15]) {
+          const attempt = updateEntry(who.actor, {
+            entryId: e.id,
+            expectedVersion: e.version,
+            duration,
+          });
+          await expect(attempt).rejects.toMatchObject({
+            code: "FIELD_FORBIDDEN",
+            message: BILLING_DURATION_LOCKED_MESSAGE,
+            details: { field: "timesheets.billing" },
+          });
+        }
+        expect(await entryRow(e.id)).toMatchObject({
+          durationMinutes: 60,
+          billableMinutes: billable,
+          version: e.version,
+        });
+        // Permitted non-billing fields can still change; the split is kept.
+        await updateEntry(who.actor, {
+          entryId: e.id,
+          expectedVersion: e.version,
+          description: "Synthetic fix",
+        });
+        expect(await entryRow(e.id)).toMatchObject({
+          durationMinutes: 60,
+          billableMinutes: billable,
+        });
+      }
+    }
+  });
+
+  it("None and Read: session replacements and overrides follow the same rule", async () => {
+    let day = 2;
+    for (const who of [none, reader]) {
+      const workDate = daysAgo((day += 1));
+      const r = await recordSessions(
+        who.actor,
+        w.projectId,
+        [{ start: "09:00", end: "10:00" }],
+        { workDate },
+      );
+      // A correction that keeps the 60 minutes is allowed.
+      await updateEntry(who.actor, {
+        entryId: r.entryId,
+        expectedVersion: 1,
+        sessions: [{ start: "13:00", end: "14:00" }],
+      });
+      for (const change of [
+        { sessions: [{ start: "13:00", end: "15:00" }] },
+        { overrideMinutes: 30, overrideReason: "Synthetic override" },
+        { mode: "duration", duration: 45 },
+      ]) {
+        expect(
+          await errorCode(
+            updateEntry(who.actor, {
+              entryId: r.entryId,
+              expectedVersion: 2,
+              ...change,
+            }),
+          ),
+        ).toBe("FIELD_FORBIDDEN");
+      }
+      // Switching to duration mode with the same 60 minutes is allowed.
+      await updateEntry(who.actor, {
+        entryId: r.entryId,
+        expectedVersion: 2,
+        mode: "duration",
+        duration: 60,
+      });
+      expect(await entryRow(r.entryId)).toMatchObject({
+        mode: "duration",
+        durationMinutes: 60,
+        billableMinutes: 60,
+        version: 3,
+      });
+    }
+  });
+
+  it("Edit: all billable stays all billable, none stays none, a split needs a value", async () => {
+    const all = await entryOf(editor, 60, daysAgo(3));
+    const zero = await entryOf(editor, 0, daysAgo(4));
+    const split = await entryOf(editor, 20, daysAgo(5));
+    await updateEntry(editor.actor, {
+      entryId: all.id,
+      expectedVersion: all.version,
       duration: 90,
     });
-    expect(await entryRow(all.entryId)).toMatchObject({
+    await updateEntry(editor.actor, {
+      entryId: zero.id,
+      expectedVersion: zero.version,
+      duration: 30,
+    });
+    expect(await entryRow(all.id)).toMatchObject({
       durationMinutes: 90,
       billableMinutes: 90,
     });
-
-    const zero = await recordTime(none.actor, w.projectId, {
-      minutes: 60,
-      workDate: daysAgo(3),
-    });
-    await updateEntry(w.boss.actor, {
-      entryId: zero.entryId,
-      expectedVersion: 1,
-      billableMinutes: 0,
-    });
-    await updateEntry(none.actor, {
-      entryId: zero.entryId,
-      expectedVersion: 2,
-      duration: 30,
-    });
-    expect(await entryRow(zero.entryId)).toMatchObject({
+    expect(await entryRow(zero.id)).toMatchObject({
       durationMinutes: 30,
       billableMinutes: 0,
     });
-  });
-
-  it("billing Read without Edit: a split's duration cannot change, and the refusal shows no values", async () => {
-    const id = await splitEntry(reader);
-    const attempt = updateEntry(reader.actor, {
-      entryId: id,
-      expectedVersion: 2,
-      duration: 90,
-    });
-    await expect(attempt).rejects.toMatchObject({
-      code: "CONFLICT",
-      message: BILLING_SPLIT_LOCKED_MESSAGE,
-    });
-    await attempt.catch((e: Error & { details?: unknown }) => {
-      expect(
-        JSON.stringify({ m: e.message, d: e.details ?? null }),
-      ).not.toMatch(/\b(20|40|60|90)\b/);
-    });
-    // Other fields can still change; the split is kept exactly.
-    await updateEntry(reader.actor, {
-      entryId: id,
-      expectedVersion: 2,
-      description: "Synthetic fix",
-    });
-    expect(await entryRow(id)).toMatchObject({
+    expect(
+      await errorCode(
+        updateEntry(editor.actor, {
+          entryId: split.id,
+          expectedVersion: split.version,
+          duration: 90,
+        }),
+      ),
+    ).toBe("VALIDATION");
+    expect(await entryRow(split.id)).toMatchObject({
       durationMinutes: 60,
       billableMinutes: 20,
     });
-  });
-
-  it("without billing Read, a duration change succeeds whatever the hidden classification (no inference)", async () => {
-    const split = await splitEntry(none);
-    const all = (
-      await recordTime(none.actor, w.projectId, {
-        minutes: 60,
-        workDate: daysAgo(3),
-      })
-    ).entryId;
-    // Same request, same visible outcome for a split and an all-billable entry.
-    for (const [id, version] of [
-      [split, 2],
-      [all, 1],
-    ] as const) {
-      const r = await updateEntry(none.actor, {
-        entryId: id,
-        expectedVersion: version,
-        duration: 90,
-      });
-      expect(r.version).toBe(version + 1);
-      expect(blob(r)).not.toMatch(/billable/i);
-    }
-    // The split keeps its billable minutes; all-billable stays all billable.
-    expect(await entryRow(split)).toMatchObject({
-      durationMinutes: 90,
-      billableMinutes: 20,
-    });
-    expect(await entryRow(all)).toMatchObject({
-      durationMinutes: 90,
-      billableMinutes: 90,
-    });
-    // Shortened below the billable minutes: capped at the new duration.
-    await updateEntry(none.actor, {
-      entryId: split,
-      expectedVersion: 3,
-      duration: 15,
-    });
-    expect(await entryRow(split)).toMatchObject({
-      durationMinutes: 15,
-      billableMinutes: 15,
-    });
-    // Writing billable minutes still needs billing Edit.
-    expect(
-      await errorCode(
-        updateEntry(none.actor, {
-          entryId: split,
-          expectedVersion: 4,
-          duration: 30,
-          billableMinutes: null,
-        }),
-      ),
-    ).toBe("FIELD_FORBIDDEN");
   });
 
   it("billing Edit must give the new billable minutes together with the new duration", async () => {

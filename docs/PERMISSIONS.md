@@ -197,7 +197,7 @@ Module `timesheets` ("Timesheets"), optional, enabled by default, depends on `pr
 | --------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | `view`          | own, assigned, all | See entries and actual time in scope                                                                                                                        | —        |
 | `create`        | own, assigned, all | Record time. Own: for yourself; Assigned: for eligible employees of projects you own or are currently on the team of; All: for any eligible employee        | `view`   |
-| `update`        | own, assigned, all | Edit entries in scope: duration, sessions, override, task, date, note. Billable minutes also need billing Edit                                              | `view`   |
+| `update`        | own, assigned, all | Edit entries in scope: duration, sessions, override, task, date, note. Changing the effective duration or billable minutes also needs billing Edit          | `view`   |
 | `void`          | own, assigned, all | Void entries in scope (final, with a reason); with `create`, move them to another project                                                                   | `view`   |
 | `plan_hours`    | —                  | Set planned hours of visible projects and tasks — which values depends on the field groups — and, with billing Edit, the project billing default            | `view`   |
 | `view_reports`  | —                  | Employee and team summaries, the dashboard team figures and the Finance read interface, always limited to the `view` scope                                  | `view`   |

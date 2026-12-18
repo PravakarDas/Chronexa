@@ -299,7 +299,7 @@ describe("service races", () => {
       updateEntry(worker.actor, {
         entryId: r.entryId,
         expectedVersion: 1,
-        duration: 30,
+        description: "Synthetic edit",
       }),
       updateEntry(w.boss.actor, {
         entryId: r.entryId,

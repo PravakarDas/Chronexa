@@ -56,6 +56,7 @@ import { writeAudit } from "@/server/core/audit/write";
 import { type Actor, lockActor } from "@/server/core/authz/actor";
 import { type Grant, authorize, can } from "@/server/core/authz/authorize";
 import {
+  AppError,
   conflict,
   forbidden,
   notFound,
@@ -110,7 +111,7 @@ import {
 import { timeEntry, timeEntrySession } from "./schema";
 import {
   BILLABLE_RANGE_MESSAGE,
-  BILLING_SPLIT_LOCKED_MESSAGE,
+  BILLING_DURATION_LOCKED_MESSAGE,
   BILLING_SPLIT_NEEDS_VALUE_MESSAGE,
   type BillableResolution,
   type ComputedSession,
@@ -213,7 +214,11 @@ function billingOrThrow(r: BillableResolution): number {
         field: "billableMinutes",
       });
     default:
-      throw conflict(BILLING_SPLIT_LOCKED_MESSAGE);
+      // duration_locked: the same answer for every entry, whatever its
+      // classification, so it never reveals the billing split.
+      throw new AppError("FIELD_FORBIDDEN", BILLING_DURATION_LOCKED_MESSAGE, {
+        field: `${MODULE}.billing`,
+      });
   }
 }
 
@@ -594,7 +599,6 @@ async function createInTx(
       previous: null,
       defaultBillable,
       canEditBilling: canEditBilling(me, registry),
-      canReadBilling: canField(me, MODULE, "billing", "read", registry),
     }),
   );
 
@@ -850,7 +854,6 @@ export async function updateEntry(
           },
           defaultBillable: true,
           canEditBilling: canEditBilling(me, registry),
-          canReadBilling: canField(me, MODULE, "billing", "read", registry),
         }),
       );
       const description = present.has("description")
@@ -1146,7 +1149,6 @@ export async function moveEntry(
           },
           defaultBillable: true,
           canEditBilling: canEditBilling(me, registry),
-          canReadBilling: canField(me, MODULE, "billing", "read", registry),
         }),
       );
       const sessions = await currentSessions(tx, e.id);

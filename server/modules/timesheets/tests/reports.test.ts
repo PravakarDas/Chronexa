@@ -24,6 +24,7 @@ import { cancelTask, insertTask } from "../../tasks/tests/helpers";
 import { blob } from "../../tasks/tests/service-helpers";
 import {
   BILLING_READ,
+  ESTIMATES_READ,
   SELF_SERVICE,
   daysAgo,
   employeeWith,
@@ -191,6 +192,52 @@ describe("project and task summaries", () => {
     });
     expect(assigned.complete).toBe(true);
     expect(assigned.total.durationMinutes).toBe(30);
+  });
+
+  it("actual and planned completeness are separate; hidden planned values never count as complete", async () => {
+    const hidden = await insertTask(pool, w.projectId, w.boss.user.id);
+    await recordTime(w.boss.actor, w.projectId, {
+      taskId: hidden,
+      minutes: 40,
+    });
+    await setPlannedHours(w.boss.actor, {
+      projectId: w.projectId,
+      taskId: hidden,
+      expectedVersion: null,
+      estimatedMinutes: 120,
+    });
+    // Sees every entry of the project, but not the boss's task.
+    const viewer = await teamMember(
+      w.projectId,
+      [
+        ["projects.view", "assigned"],
+        ["tasks.view", "own"], // owns no task: the boss's task is hidden
+        ...timeAt("all"),
+        ...ESTIMATES_READ,
+      ],
+      "Partial Tasks",
+    );
+    const s = await projectTimeSummary(viewer.actor, {
+      projectId: w.projectId,
+    });
+    expect(s.complete).toBe(true); // actual: every entry is in scope
+    expect(s.total.durationMinutes).toBe(40);
+    expect(s.restrictedTasks.durationMinutes).toBe(40);
+    expect(s.allTasksVisible).toBe(false);
+    expect(s.planned.estimatedMinutes?.tasksTotal).toMatchObject({
+      minutes: null,
+      partial: true,
+    });
+    expect(s.planned.estimatedMinutes?.effective.partial).toBe(true);
+    expect(blob(s)).not.toContain(hidden);
+    // The boss sees every task: the same total is complete.
+    const full = await projectTimeSummary(w.boss.actor, {
+      projectId: w.projectId,
+    });
+    expect(full.planned.estimatedMinutes?.tasksTotal).toMatchObject({
+      minutes: 120,
+      partial: false,
+    });
   });
 
   it("task summary covers own and subtask time", async () => {

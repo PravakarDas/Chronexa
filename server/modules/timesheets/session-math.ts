@@ -132,29 +132,27 @@ export const BILLABLE_RANGE_MESSAGE =
   "Billable minutes must be between zero and the entry's duration.";
 export const BILLING_SPLIT_NEEDS_VALUE_MESSAGE =
   "This entry has a partial billing split. Enter the billable minutes together with the new duration.";
-export const BILLING_SPLIT_LOCKED_MESSAGE =
-  "The duration of this entry can only be changed by someone who can edit billing.";
+export const BILLING_DURATION_LOCKED_MESSAGE =
+  "Changing the duration of a time entry needs permission to edit billing.";
 
 export type BillableResolution =
   | { ok: true; billableMinutes: number }
-  | { ok: false; reason: "range" | "split_needs_value" | "split_locked" };
+  | { ok: false; reason: "range" | "split_needs_value" | "duration_locked" };
 
 /**
  * The billable minutes of a new or changed entry (approved rules,
- * BUSINESS_RULES "Timesheets", billing):
+ * BUSINESS_RULES "Timesheets", billing; final policy 2026-12-18):
  * - an explicit value (billing Edit only; checked by the caller) is used as
  *   given, within 0…duration;
  * - a new entry without one takes the project default: all billable or
  *   all non-billable;
- * - a changed duration keeps the classification: all billable stays all
- *   billable, all non-billable stays zero. A partial split is never
- *   changed silently: with billing Edit the new billable minutes must be
- *   given; with billing Read only the duration cannot change (the message
- *   names no value). Without billing Read a refusal would reveal that the
- *   entry is split, so the change goes through like any other and keeps
- *   the split's billable minutes, capped at the new duration. An unchanged
- *   duration keeps the stored minutes exactly.
- * - a move copies the stored billable minutes exactly (same duration).
+ * - an unchanged effective duration keeps the stored minutes exactly
+ *   (session corrections, mode switches and moves of the same length);
+ * - a changed effective duration needs billing Edit, whatever the entry's
+ *   classification, so the outcome never reveals it (billing None and Read
+ *   alike); with Edit, all billable stays all billable, all non-billable
+ *   stays zero and a partial split needs the new billable minutes (never
+ *   changed silently).
  */
 export function resolveBillable(args: {
   requested: number | null | undefined;
@@ -162,16 +160,9 @@ export function resolveBillable(args: {
   previous: { durationMinutes: number; billableMinutes: number } | null;
   defaultBillable: boolean;
   canEditBilling: boolean;
-  canReadBilling: boolean;
 }): BillableResolution {
-  const {
-    requested,
-    newDuration,
-    previous,
-    defaultBillable,
-    canEditBilling,
-    canReadBilling,
-  } = args;
+  const { requested, newDuration, previous, defaultBillable, canEditBilling } =
+    args;
   if (typeof requested === "number") {
     if (requested < 0 || requested > newDuration)
       return { ok: false, reason: "range" };
@@ -183,6 +174,7 @@ export function resolveBillable(args: {
   if (previous.durationMinutes === newDuration) {
     return { ok: true, billableMinutes: previous.billableMinutes };
   }
+  if (!canEditBilling) return { ok: false, reason: "duration_locked" };
   // requested === null on an update means "reapply the classification".
   switch (billingClass(previous.durationMinutes, previous.billableMinutes)) {
     case "all":
@@ -190,11 +182,6 @@ export function resolveBillable(args: {
     case "none":
       return { ok: true, billableMinutes: 0 };
     default:
-      if (canEditBilling) return { ok: false, reason: "split_needs_value" };
-      if (canReadBilling) return { ok: false, reason: "split_locked" };
-      return {
-        ok: true,
-        billableMinutes: Math.min(previous.billableMinutes, newDuration),
-      };
+      return { ok: false, reason: "split_needs_value" };
   }
 }

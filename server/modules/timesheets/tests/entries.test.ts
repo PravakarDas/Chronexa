@@ -429,7 +429,8 @@ describe("duplicates and warnings", () => {
 describe("update", () => {
   it("changes the duration with optimistic versions", async () => {
     const r = await recordTime(worker.actor, w.projectId, { minutes: 60 });
-    const u = await updateEntry(worker.actor, {
+    // Changing a duration needs billing Edit (billing.test.ts).
+    const u = await updateEntry(w.boss.actor, {
       entryId: r.entryId,
       expectedVersion: 1,
       duration: 90,
@@ -464,16 +465,20 @@ describe("update", () => {
         workDate: daysAgo(2),
       },
     );
+    // Same 60 minutes: a correction without billing Edit is allowed.
     await updateEntry(worker.actor, {
       entryId: r.entryId,
       expectedVersion: 1,
-      sessions: [{ start: "13:00", end: "15:30" }],
+      sessions: [{ start: "13:00", end: "14:00" }],
     });
-    expect((await currentSessionRows(r.entryId)).map((s) => s.minutes)).toEqual(
-      [150],
-    );
+    expect(await currentSessionRows(r.entryId)).toMatchObject([
+      { minutes: 60 },
+    ]);
     const detail = await getEntry(worker.actor, r.entryId);
-    expect(detail.durationMinutes).toBe(150);
+    expect(detail.durationMinutes).toBe(60);
+    expect(detail.sessions.map((s) => s.startedAt)).not.toEqual(
+      detail.supersededSessions.map((s) => s.startedAt),
+    );
     expect(detail.supersededSessions.map((s) => s.minutes)).toEqual([60]);
   });
 
@@ -510,12 +515,12 @@ describe("update", () => {
       entryId: r.entryId,
       expectedVersion: 1,
       mode: "duration",
-      duration: 45,
+      duration: 60,
     });
     expect(await currentSessionRows(r.entryId)).toEqual([]);
     expect(await entryRow(r.entryId)).toMatchObject({
       mode: "duration",
-      durationMinutes: 45,
+      durationMinutes: 60,
     });
   });
 });
@@ -691,7 +696,7 @@ describe("Tasks disabled", () => {
     await updateEntry(me, {
       entryId: r.entryId,
       expectedVersion: 1,
-      duration: 40,
+      description: "Synthetic fix",
     });
     expect((await entryRow(r.entryId)).taskId).toBe(t);
   });

@@ -89,7 +89,8 @@ describe("audit payloads", () => {
 describe("entry activity", () => {
   it("masks billing values without billing Read", async () => {
     const r = await recordTime(worker.actor, w.projectId, { minutes: 60 });
-    await updateEntry(worker.actor, {
+    // The boss (billing Edit) changes the duration; the worker reads.
+    await updateEntry(w.boss.actor, {
       entryId: r.entryId,
       expectedVersion: 1,
       duration: 90,
