@@ -933,3 +933,13 @@ Backend review (source only) of `budget-service`, `activity-service`, `options-s
 - **Limitations kept:** two deadlock patterns (DATABASE.md "Timesheets lock order"; rolled back whole and retryable; not deadlock-free); savepoint limitation of the 0013 `xmin` checks; reports at most 366 days; Finance interface 500 rows a page.
 
 **Verification: NOT RUN — Awaiting manual execution by the user.**
+
+### Batch 2 — first manual verification (2026-12-18)
+
+**Reported by the user:** TS6–TS8 committed (`feat(timesheets): complete time tracking UI, reports and project integration`). ESLint passed; TypeScript passed; tests 1,106 of 1,107 passed (83 of 84 files; 227.53 s). HTTP tests and the production build were not reached.
+
+- **Failure:** `pickers.test.ts` "employee picker > entry purpose needs a project; filter purpose lists only employees with visible entries" expected `["Has Entries"]`, received `["Has Entries 57"]`.
+- **Root cause (test data, not production):** `createUser` (`test/fixtures.ts`) stores names as `<name> <counter>`. The picker returned the right employee.
+- **Correction:** the assertion now compares the exact list of `{ userId, name }` with the fixture's id and stored name (still exactly one row: the employee with visible entries; the employee without entries excluded; the Own-scope assertion already compared ids). No other hard-coded fixture names in that test. No production change.
+
+**Verification of the correction, HTTP tests, production build and browser checks: NOT RUN — Awaiting manual execution by the user.** The module is not yet fully verified.

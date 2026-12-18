@@ -227,7 +227,10 @@ describe("employee picker", () => {
     await teamMember(w.projectId, SELF_SERVICE, "No Entries");
     await recordTime(a.actor, w.projectId);
     const boss = await searchTimeEmployees(w.boss.actor, { purpose: "filter" });
-    expect(boss.rows.map((r) => r.name)).toEqual(["Has Entries"]);
+    // Fixture names carry a unique suffix (createUser): compare id and stored name.
+    expect(boss.rows.map((r) => ({ userId: r.userId, name: r.name }))).toEqual([
+      { userId: a.user.id, name: a.user.name },
+    ]);
     // An Own viewer sees only their own name among entry authors.
     const other = await teamMember(w.projectId, SELF_SERVICE, "Other Viewer");
     await recordTime(other.actor, w.projectId);
