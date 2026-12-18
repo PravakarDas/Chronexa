@@ -289,6 +289,20 @@ Final read-only review (2026-12-16): no critical or high findings; one medium an
 - **Bulk operations** are capped at 100 tasks, all or nothing, with per-task authorisation under lock, a deadlock-free lock order and the selected version of every task checked under lock (stale selections are refused whole).
 - **Deferred (not implemented):** notifications and reminders, client portal views, estimates and time, task prices, recurrence, templates, attachments, calendar and Gantt, task duplication, task data exports. The only CSV is the existing audit-log export.
 
+## Time data (migration 0013, Timesheets Batch 1)
+
+Backend only (no pages yet); migration 0013 not generated; tests NOT RUN.
+
+- **Server-side only.** Every service and Server Action checks the action and the entry scope, which always includes the `projects.view` scope (plus the employee's own entries for reading). Writes re-load the actor inside the transaction and lock in the documented order (DATABASE.md); every id is re-read in scope under lock; missing and out-of-scope entries, projects and tasks are the same not-found.
+- **Historical own entries** are read-only and carry no hidden references: the project, task and client of a hidden record are returned as `null` with restricted flags; replacement and replaced entry ids only when the viewer can see that entry. Filters by a hidden project or task are refused as not found, so ids cannot be probed.
+- **Field privacy.** Billing values, proposed and approved hours and estimates are never selected for a viewer without the group's Read: not in lists, detail, totals, reports, dashboard figures, the Finance interface, filters (refused with FIELD_FORBIDDEN), activity, the global audit log or CSV. Billing refusals ("split locked", ranges) never contain minutes.
+- **No hidden counts.** Warnings (duplicate, overlap, daily total) consider only entries in the viewer's scope and return codes only; reports put time on hidden projects and tasks into one restricted amount without names; totals that may not cover a whole project are marked partial.
+- **Idempotency** never leaks: an earlier result is returned only to its creator, for the same input hash, while the entry is still visible; otherwise a generic conflict without the entry id.
+- **Audit privacy.** Notes, override reasons and void reasons are never written to the audit log (change markers only) and are dropped on read; minutes are top-level keys so field masking applies; project, client, task and linked entry ids are returned only to readers who can see them.
+- **Database last line of defence** (after 0013 is applied): no delete or truncate, immutable identity, voided entries frozen, archived parents read-only, eligibility and future dates re-checked, session consistency at commit, READ COMMITTED only, runtime role without DELETE. Owner and superuser limits (DATABASE.md "Limits") still apply.
+- **Finance interface** (`timeQuantitiesForFinance`): minutes only, never money; needs `view_reports`, `view` at All and billing Read; visible projects only (no own-entry exception); keyset paging capped at 500 rows.
+- **Deferred:** pages (TS6/TS7) and their HTTP payload tests (no `loading.tsx` above access checks; no Server Component calling a client-module export — lessons from Tasks), exports, client portal views.
+
 ## Verification results (2026-12-15)
 
 | Check                                                                  | Result                                                                                                                                                                                                                                                                                                                           |

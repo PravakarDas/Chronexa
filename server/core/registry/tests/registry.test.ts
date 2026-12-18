@@ -33,6 +33,7 @@ describe("registry validation", () => {
       "clients",
       "projects",
       "tasks",
+      "timesheets",
     ]);
   });
 
@@ -269,6 +270,111 @@ describe("registry validation", () => {
     expect(assigned).toMatch(/project_assignment/);
     expect(own).toMatch(/"task"\."project_id"/);
     expect(new Set(asked)).toEqual(new Set(["projects.view"]));
+  });
+
+  it("registers Timesheets as an optional module that depends on Projects", () => {
+    const m = appRegistry.getModule("timesheets")!;
+    expect(m.core).toBe(false);
+    expect(m.defaultEnabled).toBe(true);
+    expect(m.dependsOn).toEqual(["projects"]);
+    expect(Object.keys(m.actions)).toEqual([
+      "view",
+      "create",
+      "update",
+      "void",
+      "plan_hours",
+      "view_reports",
+      "view_activity",
+    ]);
+    for (const a of ["view", "create", "update", "void", "view_activity"]) {
+      expect(m.actions[a].scopes, a).toEqual(["own", "assigned", "all"]);
+    }
+    for (const a of [
+      "create",
+      "update",
+      "void",
+      "plan_hours",
+      "view_reports",
+      "view_activity",
+    ]) {
+      expect(m.actions[a].requires, a).toEqual(["view"]);
+    }
+    expect(m.actions.plan_hours.scopes).toBeUndefined();
+    expect(m.actions.view_reports.scopes).toBeUndefined();
+    expect(Object.keys(m.fields ?? {})).toEqual([
+      "billing",
+      "client_hours",
+      "estimates",
+    ]);
+    expect(m.fields!.billing.properties).toEqual([
+      "billableMinutes",
+      "nonBillableMinutes",
+      "billableByDefault",
+    ]);
+    expect(m.fields!.billing.sensitivity).toBe("financial");
+    expect(m.fields!.client_hours.properties).toEqual([
+      "proposedMinutes",
+      "approvedMinutes",
+    ]);
+    expect(m.fields!.client_hours.sensitivity).toBe("financial");
+    expect(m.fields!.estimates.properties).toEqual(["estimatedMinutes"]);
+    for (const t of ["time_entry", "time_budget", "project_time_setting"]) {
+      expect(appRegistry.moduleForEntityType(t)?.key).toBe("timesheets");
+    }
+    expect(Object.keys(m.auditRecordScope ?? {})).toEqual([
+      "time_entry",
+      "time_budget",
+      "project_time_setting",
+    ]);
+    expect(m.auditRedaction?.time_entry?.omit).toEqual([
+      "description",
+      "overrideReason",
+      "voidReason",
+    ]);
+    expect(m.auditRedaction?.time_entry?.references).toMatchObject({
+      projectId: "project",
+      clientId: "client",
+      taskId: "task",
+      replacedByEntryId: "time_entry",
+    });
+  });
+
+  it("disabling Projects or Clients disables Timesheets; disabling Tasks does not", () => {
+    for (const off of ["projects", "clients"]) {
+      const enabled = resolveEnabledModules(
+        appRegistry,
+        new Map([[off, false]]),
+      );
+      expect(enabled.has("timesheets"), off).toBe(false);
+    }
+    const noTasks = resolveEnabledModules(
+      appRegistry,
+      new Map([["tasks", false]]),
+    );
+    expect(noTasks.has("timesheets")).toBe(true);
+  });
+
+  it("Timesheets scopes: own entries; owned or team projects; base keeps own entries", () => {
+    const m = appRegistry.getModule("timesheets")!;
+    const subject = { userId: "u", grantScope: () => "all" as const };
+    const own = sqlText(m.scope!.own!(subject));
+    expect(own).toMatch(/"time_entry"\."user_id"/);
+    expect(own).not.toMatch(/project_assignment/);
+    const assigned = sqlText(m.scope!.assigned!(subject));
+    expect(assigned).toMatch(/project_assignment/);
+    expect(assigned).toMatch(/removed_at/);
+    expect(assigned).toMatch(/"project"\."owner_user_id"/);
+    const base = m.scope!.base!;
+    const at = (scope: "own" | "assigned" | "all" | null) =>
+      base({ userId: "u", grantScope: () => scope });
+    // projects.view All: no limit.
+    expect(at("all")).toBeUndefined();
+    // No projects.view: own entries only (the historical read exception).
+    const none = sqlText(at(null)!);
+    expect(none).toMatch(/"time_entry"\."user_id"/);
+    expect(none).toMatch(/false/);
+    // Narrower projects.view: own entries or visible projects.
+    expect(sqlText(at("own")!)).toMatch(/"project"\."owner_user_id"/);
   });
 
   it("milestone audit ids follow the viewer's projects.view scope", () => {

@@ -75,3 +75,9 @@ GRANT USAGE ON SEQUENCE "task_code_seq" TO chronexa_app;
 -- Task comments (migration 0011): removed by recording removed_at/by, never
 -- deleted (guard trigger as well).
 GRANT SELECT, INSERT, UPDATE ON TABLE "task_comment" TO chronexa_app;
+
+-- Timesheets & Time Tracking (migration 0013). Time entries are voided
+-- (and replaced when moved), sessions superseded, planned hours and billing
+-- defaults updated: nothing is ever deleted (guard triggers as well). No
+-- DELETE or TRUNCATE grant.
+GRANT SELECT, INSERT, UPDATE ON TABLE "time_entry", "time_entry_session", "time_budget", "project_time_setting" TO chronexa_app;

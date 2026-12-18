@@ -620,14 +620,14 @@ Migration 0008 (`project_restore_guard`, Project Management review L2) is writte
 
 ### Tasks
 
-| Task   | Status                                                                               |
-| ------ | ------------------------------------------------------------------------------------ |
-| T1     | Done (documentation only), committed                                                 |
-| T2     | Done, committed (`f8a55bd`)                                                          |
-| T3     | Committed (`6cebf34`)                                                                |
-| T4–T7  | Committed (`e9d6673`, corrections `e847bd5`)                                         |
-| T8–T14 | Implemented; verification incomplete (corrections 2026-12-18 NOT RUN); not committed |
-| T15    | Documentation and review done; verification incomplete                               |
+| Task   | Status                                                                                          |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| T1     | Done (documentation only), committed                                                            |
+| T2     | Done, committed (`f8a55bd`)                                                                     |
+| T3     | Committed (`6cebf34`)                                                                           |
+| T4–T7  | Committed (`e9d6673`, corrections `e847bd5`)                                                    |
+| T8–T14 | Committed and merged into `main` through PR #7; final automated tests passed (user, 2026-12-18) |
+| T15    | Documentation and review done; merged through PR #7                                             |
 
 ### T1 — decisions and plan (documentation only)
 
@@ -863,3 +863,32 @@ The user generated `db/migrations/0012_task_completion_descendants.sql` (custom,
 **Correction (NOT RUN — Awaiting manual execution by the user):** the function moved, unchanged, to the plain module `features/tasks/lib/read-only.ts`, used by the page. No permission, scope, status code or data loading changed. Regression tests: `test/server-client-boundary.test.ts` (no Server Component under `app/` uses a non-component export of a `"use client"` module), `features/tasks/lib/read-only.test.ts`, and in `test/http/tasks.test.ts` every detail tab answering 200 for Super Admin and for a narrow viewer with only `tasks.view` at Own (no optional task permission; hidden client and hidden task text absent; other tasks 404). The four failing tests are unchanged.
 
 **Status:** implementation complete, verification incomplete; 0011 and 0012 application not confirmed. **NOT RUN — Awaiting manual execution by the user.**
+
+### Final status (reported by the user, 2026-12-18)
+
+- The final automated tests passed after the task detail HTTP 500 correction (exact counts not supplied). The branch was committed, pushed and merged into `main` through PR #7.
+- Development database (user inspection): 11 migration history entries; 0000–0010 applied; **0011 and 0012 not applied**; `task_comment` absent; triggers `task_guard_open_descendants` and `task_comment_guard` absent. The user applies them after historical data inspection, backup and restore verification. Not marked applied until the user confirms.
+- Kept as documented: the 0008 hash discrepancy and its corrective migration 0010; the bulk-change vs single-move deadlock limitation (rolled back whole, retryable).
+- The Tasks module is not reopened.
+
+## Timesheets & Time Tracking (branch `feat/timesheet-time-tracking`, 2026-12-18)
+
+Working rule unchanged: Claude does not run builds, tests, lint, typecheck, audits, migrations or database commands; the user runs them. Plan and decisions D1–D16 approved by the user on 2026-12-18 with corrections: [plans/timesheets.md](plans/timesheets.md). Rules: BUSINESS_RULES.md "Timesheets" (closes open decision #7); permissions: PERMISSIONS.md "Timesheets"; database: DATABASE.md "Timesheets (migration 0013)"; security: SECURITY.md "Time data".
+
+### Batch 1 — TS1–TS5 (written, NOT RUN)
+
+| Task    | Status                                                                                                                                                                 |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TS1     | Documentation written                                                                                                                                                  |
+| TS2     | Schema and constants written; **migration 0013 not generated**; guard SQL drafted in `db/drafts/0013_timesheets_custom.sql`; runtime privileges and test reset updated |
+| TS3     | Registry module, scope SQL, repository and lock helpers, error mapping, audit scope and redaction, `lib/duration.ts`, `lib/company-time.ts` additions                  |
+| TS4     | Entry services (create, update, void, move, get, list, warnings), form options, Server Actions                                                                         |
+| TS5     | Planned hours and billing default, roll-ups, reports (my day/week, employee, team, project, task, dashboard), activity, Finance read interface, public API             |
+| TS6–TS8 | Not started (Batch 2)                                                                                                                                                  |
+
+- **Tests written:** `server/modules/timesheets/tests/` — `duration`, `company-time`, `session-math`, `rollup` (pure); `database` (constraints, generated columns, guards, eligibility, sessions, isolation, migration text, timezone function); `entries`, `billing`, `scope`, `lifecycle`, `budgets`, `reports`, `audit-privacy`, `concurrency`; plus `server/core/registry/tests/registry.test.ts` (module list and definition) and `server/modules/access/tests/db-hardening.test.ts` (runtime role, time tables).
+- **Existing tests changed (with reason):** `registry.test.ts` asserted the exact module list, which now ends with `timesheets`.
+- **Migration 0013:** not generated, not applied. Every database-backed timesheet test fails until the user generates it and the custom SQL is appended. Must not be applied before 0011 and 0012 are verified.
+- **Known limitations:** see DATABASE.md "Timesheets lock order" (two deadlock patterns, rolled back whole and retryable); the form options list at most 500 projects and 1,000 tasks; reports cover at most 366 days per request; the Finance interface pages 500 rows at a time.
+
+**Verification: NOT RUN — Awaiting manual execution by the user.**

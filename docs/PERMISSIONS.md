@@ -187,6 +187,36 @@ Reports (T12): the dashboard (my open, overdue and due-soon tasks, where "my" me
 
 No field groups. Description and comment text is never written to the audit log. The client of a task's project is shown only when the viewer's `clients.view` covers it (as for projects). Audit: `task` and `milestone` entries are limited to the viewer's task scope in the global audit log and CSV, and the `projectId` in their payloads is returned only to readers who can see that project; `parentTaskId`, `predecessorTaskId`, `successorTaskId` and `milestoneId` likewise only to readers who can see that task or milestone (T10). The Activity tabs of a task (`view_activity`, the task inside both the `view` and `view_activity` scopes) and of a milestone (`view_activity`, milestone of a visible project) apply the same redaction. The assignee and owner pickers expose id and name only. No seeded role receives these permissions; Super Admin holds them implicitly.
 
+### Timesheets
+
+Approved on 2026-12-18 (plan: [plans/timesheets.md](plans/timesheets.md), decisions D1–D16). Registered in Batch 1 (`server/core/registry/modules/timesheets.ts`); services written (tests NOT RUN). The permissions appear in Administration → Roles and Modules. **No existing role receives them**; Super Admin holds them implicitly.
+
+Module `timesheets` ("Timesheets"), optional, enabled by default, depends on `projects` (disabling Clients or Projects disables it; disabling Tasks does not).
+
+| Action          | Scopes             | Allows                                                                                                                                                      | Requires |
+| --------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `view`          | own, assigned, all | See entries and actual time in scope                                                                                                                        | —        |
+| `create`        | own, assigned, all | Record time. Own: for yourself; Assigned: for eligible employees of projects you own or are currently on the team of; All: for any eligible employee        | `view`   |
+| `update`        | own, assigned, all | Edit entries in scope: duration, sessions, override, task, date, note. Billable minutes also need billing Edit                                              | `view`   |
+| `void`          | own, assigned, all | Void entries in scope (final, with a reason); with `create`, move them to another project                                                                   | `view`   |
+| `plan_hours`    | —                  | Set planned hours of visible projects and tasks — which values depends on the field groups — and, with billing Edit, the project billing default            | `view`   |
+| `view_reports`  | —                  | Employee and team summaries, the dashboard team figures and the Finance read interface, always limited to the `view` scope                                  | `view`   |
+| `view_activity` | own, assigned, all | History of entries in scope (the entry must be in both the `view` and `view_activity` scopes), of planned hours and of billing defaults of visible projects | `view`   |
+
+| Field group    | Sensitivity | Properties                                                   | Read                       | Edit                                                 |
+| -------------- | ----------- | ------------------------------------------------------------ | -------------------------- | ---------------------------------------------------- |
+| `billing`      | financial   | `billableMinutes`, `nonBillableMinutes`, `billableByDefault` | See, filter, total         | Set billable minutes; with `plan_hours`, the default |
+| `client_hours` | financial   | `proposedMinutes`, `approvedMinutes`                         | See planned values         | With `plan_hours`, set them                          |
+| `estimates`    | internal    | `estimatedMinutes`                                           | See estimates and variance | With `plan_hours`, set them                          |
+
+Without Read, these values are never returned (lists, detail, totals, reports, Finance interface), never usable as filters, and removed from activity, the global audit log and its CSV. Refusals never contain values.
+
+Scopes: **Own** = the employee's entries. **Assigned** = Own, plus entries of projects the employee owns or is currently on the team of. **All** = every entry. **Base, at every scope:** the entry's project must be inside the employee's `projects.view` scope (evaluated in SQL through `ScopeSubject.grantScope("projects.view")`), **or** the entry is the employee's own. The second part is the narrow historical read exception: it never allows a write (writes always lock and re-read the project inside `projects.view`), never planned hours, billing defaults, project or task reports, filters or activity, and never returns the hidden project's, task's or client's name, id or code ("Restricted project" / "Restricted task"). Task details additionally need `tasks.view` on the task with Tasks enabled; without it the task is restricted. Out-of-scope and missing entries are the same not-found.
+
+Planned hours and the billing default have no own-entry exception: reading needs `timesheets.view` (any scope), the project visible (and the task, for task values) and the field group's Read.
+
+Consequences of other actions: none. Team removal, employee deactivation, project owner changes and task lifecycle changes never modify time entries; entries have no owner to transfer.
+
 ## Seeded roles (migration 0001)
 
 | Role                    | Grants                                                                                                                                             |
