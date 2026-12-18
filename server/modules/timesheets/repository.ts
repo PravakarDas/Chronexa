@@ -286,6 +286,16 @@ export async function lockTasksForTime(
   return out;
 }
 
+/**
+ * The transaction's now(): the authoritative clock of a write. The 0013
+ * guards check future work dates and session ends against the same value,
+ * so the service and the database refuse exactly the same input.
+ */
+export async function transactionNow(tx: DbExecutor): Promise<Date> {
+  const r = await tx.execute<{ now: Date | string }>(sql`select now() as now`);
+  return new Date(r.rows[0].now);
+}
+
 /** The employee's status, their row locked FOR SHARE (step 6). */
 export async function lockEmployeeShared(
   tx: DbExecutor,

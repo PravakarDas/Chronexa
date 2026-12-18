@@ -90,4 +90,7 @@ export const TIME_DB_MESSAGES = {
   sessionSum:
     "A time entry's session total does not match its current sessions",
   sessionMode: "A time entry's sessions do not match its mode",
+  sessionWithEntry: "Work sessions change only together with their time entry",
+  replacement:
+    "A moved time entry must be replaced by a new entry of the same employee, date and duration in another project",
 } as const;

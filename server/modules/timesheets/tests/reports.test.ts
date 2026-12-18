@@ -135,6 +135,7 @@ describe("project and task summaries", () => {
       projectId: w.projectId,
     });
     expect(s.complete).toBe(true);
+    expect(s.allTasksVisible).toBe(true);
     expect(s.total.durationMinutes).toBe(100);
     expect(s.projectLevel.durationMinutes).toBe(10);
     expect(s.restrictedTasks.durationMinutes).toBe(0);
@@ -165,6 +166,7 @@ describe("project and task summaries", () => {
     expect(r.restrictedTasks.durationMinutes).toBe(90);
     expect(r.tasks).toEqual([]);
     expect(r.tasksAvailable).toBe(false);
+    expect(r.allTasksVisible).toBe(false);
     expect(r.planned).toEqual({});
     expect(r).not.toHaveProperty("estimateVariance");
     expect(r.total).not.toHaveProperty("billableMinutes");

@@ -119,20 +119,26 @@ describe("computeSessions", () => {
     expect(over).toEqual({ ok: false, message: SESSION_TOTAL_MESSAGE });
   });
 
-  it("refuses sessions that end more than five minutes in the future", () => {
-    const now = new Date("2026-12-10T05:00:00Z"); // 11:00 in Dhaka
-    expect(
-      computeSessions("2026-12-10", [{ start: "09:00", end: "11:05" }], now, TZ)
-        .ok,
-    ).toBe(true);
-    expect(
-      computeSessions(
-        "2026-12-10",
-        [{ start: "09:00", end: "11:06" }],
-        now,
-        TZ,
-      ),
-    ).toMatchObject({
+  it("refuses sessions that end in the future (strict, no tolerance)", () => {
+    const now = new Date("2026-12-10T05:00:00Z"); // 11:00:00 in Dhaka
+    const ends = (end: string, at = now, start = "09:00", day = "2026-12-10") =>
+      computeSessions(day, [{ start, end }], at, TZ);
+    // The current minute: allowed when its exact timestamp is not after now.
+    expect(ends("11:00").ok).toBe(true);
+    expect(ends("11:00", new Date("2026-12-10T05:00:30Z")).ok).toBe(true);
+    // In the past.
+    expect(ends("10:30").ok).toBe(true);
+    // One and five minutes in the future.
+    for (const end of ["11:01", "11:05"]) {
+      expect(ends(end)).toMatchObject({
+        ok: false,
+        message: SESSION_FUTURE_MESSAGE,
+      });
+    }
+    // Overnight: 22:00 to 02:00 of the next day, judged by its real end.
+    const twoAm = new Date("2026-12-10T20:00:00Z"); // 02:00 on 12-11 in Dhaka
+    expect(ends("02:00", twoAm, "22:00").ok).toBe(true);
+    expect(ends("02:01", twoAm, "22:00")).toMatchObject({
       ok: false,
       message: SESSION_FUTURE_MESSAGE,
     });
@@ -161,7 +167,11 @@ describe("computeSessions", () => {
 });
 
 describe("resolveBillable", () => {
-  const base = { defaultBillable: true, canEditBilling: false };
+  const base = {
+    defaultBillable: true,
+    canEditBilling: false,
+    canReadBilling: true,
+  };
 
   it("a new entry takes the project default", () => {
     expect(
@@ -255,6 +265,25 @@ describe("resolveBillable", () => {
         previous: { durationMinutes: 60, billableMinutes: 20 },
       }),
     ).toEqual({ ok: false, reason: "split_locked" });
+  });
+
+  it("without billing Read a split changes like any entry, keeping its billable minutes (capped)", () => {
+    const noRead = { ...base, canReadBilling: false, requested: undefined };
+    const split = { durationMinutes: 60, billableMinutes: 20 };
+    expect(
+      resolveBillable({ ...noRead, newDuration: 90, previous: split }),
+    ).toEqual({ ok: true, billableMinutes: 20 });
+    expect(
+      resolveBillable({ ...noRead, newDuration: 15, previous: split }),
+    ).toEqual({ ok: true, billableMinutes: 15 });
+    // All and none behave as for everyone: no outcome depends on the class.
+    expect(
+      resolveBillable({
+        ...noRead,
+        newDuration: 90,
+        previous: { durationMinutes: 60, billableMinutes: 60 },
+      }),
+    ).toEqual({ ok: true, billableMinutes: 90 });
   });
 
   it("classifies billing", () => {

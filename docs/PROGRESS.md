@@ -892,4 +892,21 @@ Working rule unchanged: Claude does not run builds, tests, lint, typecheck, audi
 - **Audit fixes (2026-12-18):** employee, team and dashboard summaries (and the Finance interface's new `complete` flag) are marked complete only when the viewer's projects.view hides no project; the service now allows the same five minutes of clock difference for a session's end as the 0013 guard; two duplicate helpers removed from `repository.ts`. Tests added in `reports.test.ts`, adjusted in `session-math.test.ts`.
 - **Known limitations:** see DATABASE.md "Timesheets lock order" (two deadlock patterns, rolled back whole and retryable); the form options list at most 500 projects and 1,000 tasks; reports cover at most 366 days per request; the Finance interface pages 500 rows at a time.
 
+### Batch 1 — first manual verification and corrections (2026-12-18)
+
+**Manual results reported by the user** (before the corrections below): ESLint passed; TypeScript 2 errors (`report-service.ts` restricted-project accumulator); `session-math` 13/13, `reports` 11/11, `database` 30/30, `entries` 25/25, `db-hardening` 17/17 passed; full suite 1,074 passed, 2 failed (1,076; 80 of 82 files; 211.15 s). Migration 0013 not applied to the development database; 0011 and 0012 remain unconfirmed there (last confirmed state: 0000–0010; the development database had no `chronexa_app` role). The backend is **not** verified as a whole.
+
+Corrections:
+
+- **TypeScript:** the restricted-project bucket in `byProject` was a `let … | null` re-assigned from itself inside the loop; TypeScript narrowed it to `null` there (`never` after `?.`). Now a typed list summed with `addTotals`; same figures.
+- **Failed tests (fixtures):** `budgets` "archived projects are read-only" and `concurrency` "project archive vs creation and vs edit" archived open projects, which `project_archived_closed_ck` refuses (archive needs completed or cancelled). Both now complete the project first (`completeProject`); the race still blocks the write on the archive's lock and now also asserts the archive committed.
+- **Strict future-session rule:** the 5-minute tolerance added earlier was not approved and is removed (service and 0013). The service now judges future dates and session ends against the transaction's `now()`, the clock of the guards.
+- **0013 integrity:** session changes need their entry written in the same transaction (version and lifecycle rules can no longer be skipped by swapping sessions of equal length); replacement links are checked (same employee, date, duration; other project; same transaction).
+- **Task privacy in roll-ups:** roll-ups and the "include subtasks" filter follow visible tasks only; `hiddenTasks` removed (it revealed hidden subtasks under a visible task); `allTasksVisible` added (scope-based).
+- **Billing inference:** without billing Read, a duration change on a split entry is no longer refused (the refusal revealed the split): it keeps the billable minutes, capped at the new duration. Billing Read without Edit keeps the refusal. **Awaiting user confirmation.**
+- **Reporting completeness:** cross-project totals and the Finance `complete` flag require timesheets.view All and projects.view All (task scope, module settings and field access do not hide entries: they hide task identities, which go to the restricted amount, or whole figures).
+- **Concurrency:** limitation 1 (own write vs deactivation) is now reproduced by a test that asserts one side is rolled back whole and reported as a retryable conflict; limitation 2 unchanged and documented.
+
+Backend review (source only) of `budget-service`, `activity-service`, `options-service`, `rollup` and the remaining tests: findings and accepted behaviour are listed in the Batch 1 report; accepted: planned-hours and billing-default versions and activity rows show that a change happened (never the value), as in Projects and Clients; the employee picker is capped at 500 (TS6 must add searchable, paginated project, task and employee pickers).
+
 **Verification: NOT RUN — Awaiting manual execution by the user.**

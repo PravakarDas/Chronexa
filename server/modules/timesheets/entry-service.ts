@@ -51,7 +51,7 @@ import {
 } from "drizzle-orm";
 import { type DbExecutor, type Transaction, db } from "@/db";
 import { user } from "@/db/schema";
-import { companyToday, instantToCompanyLocal } from "@/lib/company-time";
+import { instantToCompanyLocal } from "@/lib/company-time";
 import { writeAudit } from "@/server/core/audit/write";
 import { type Actor, lockActor } from "@/server/core/authz/actor";
 import { type Grant, authorize, can } from "@/server/core/authz/authorize";
@@ -99,6 +99,7 @@ import {
   findVisibleProject,
   isCurrentMember,
   lockEmployeeShared,
+  transactionNow,
   lockProjectForTime,
   lockProjectsForTime,
   lockTasksForTime,
@@ -196,8 +197,9 @@ export function requestHash(
     .digest("hex");
 }
 
-function assertNotFuture(workDate: string) {
-  if (workDate > companyToday())
+/** Refuses a work date after the company date of `now` (the transaction's now()). */
+function assertNotFuture(workDate: string, now: Date) {
+  if (workDate > instantToCompanyLocal(now).date)
     throw validation(FUTURE_DATE_MESSAGE, { field: "workDate" });
 }
 
@@ -218,8 +220,9 @@ function billingOrThrow(r: BillableResolution): number {
 function sessionsOrThrow(
   workDate: string,
   inputs: readonly { start: string; end: string; fullDay?: boolean }[],
+  now: Date,
 ): { sessions: ComputedSession[]; total: number } {
-  const r = computeSessions(workDate, inputs, new Date());
+  const r = computeSessions(workDate, inputs, now);
   if (!r.ok) {
     throw validation(r.message, {
       field: "sessions",
@@ -457,7 +460,10 @@ async function replay(
 
 // ---------------------------------------------------------------- create
 
-function timeFromCreate(data: CreateEntryData): {
+function timeFromCreate(
+  data: CreateEntryData,
+  now: Date,
+): {
   time: ComputedTime;
   sessions: ComputedSession[] | null;
 } {
@@ -475,7 +481,11 @@ function timeFromCreate(data: CreateEntryData): {
       sessions: null,
     };
   }
-  const { sessions, total } = sessionsOrThrow(data.workDate, data.sessions!);
+  const { sessions, total } = sessionsOrThrow(
+    data.workDate,
+    data.sessions!,
+    now,
+  );
   const override = data.overrideMinutes ?? null;
   return {
     time: {
@@ -551,7 +561,8 @@ async function createInTx(
       registry,
     );
   }
-  assertNotFuture(data.workDate);
+  const now = await transactionNow(tx);
+  assertNotFuture(data.workDate, now);
   const p = await lockProjectForTime(tx, me, data.projectId, registry);
   const tasks = await lockTasksForTime(
     tx,
@@ -567,7 +578,7 @@ async function createInTx(
   if (!createScopeAllows(me, createGrant, employeeId, p, myTeam)) {
     throw forbidden(EMPLOYEE_SCOPE_MESSAGE, { field: "employeeUserId" });
   }
-  const { time, sessions } = timeFromCreate(data);
+  const { time, sessions } = timeFromCreate(data, now);
 
   const status = await lockEmployeeShared(tx, employeeId);
   if (status === undefined) throw notFound(EMPLOYEE_NOT_FOUND);
@@ -583,6 +594,7 @@ async function createInTx(
       previous: null,
       defaultBillable,
       canEditBilling: canEditBilling(me, registry),
+      canReadBilling: canField(me, MODULE, "billing", "read", registry),
     }),
   );
 
@@ -724,7 +736,8 @@ export async function updateEntry(
 
       const workDate = present.has("workDate") ? data.workDate! : e.workDate;
       const dateChanging = workDate !== e.workDate;
-      if (dateChanging) assertNotFuture(workDate);
+      const now = await transactionNow(tx);
+      if (dateChanging) assertNotFuture(workDate, now);
 
       // ---- time
       const mode = data.mode ?? e.mode;
@@ -779,7 +792,7 @@ export async function updateEntry(
         }
         let total = e.sessionsMinutes ?? 0;
         if (typed !== null) {
-          const computed = sessionsOrThrow(workDate, typed);
+          const computed = sessionsOrThrow(workDate, typed, now);
           total = computed.total;
           if (!sameSessions(computed.sessions, old) || e.mode !== "sessions") {
             newSessions = computed.sessions;
@@ -837,6 +850,7 @@ export async function updateEntry(
           },
           defaultBillable: true,
           canEditBilling: canEditBilling(me, registry),
+          canReadBilling: canField(me, MODULE, "billing", "read", registry),
         }),
       );
       const description = present.has("description")
@@ -1132,6 +1146,7 @@ export async function moveEntry(
           },
           defaultBillable: true,
           canEditBilling: canEditBilling(me, registry),
+          canReadBilling: canField(me, MODULE, "billing", "read", registry),
         }),
       );
       const sessions = await currentSessions(tx, e.id);
@@ -1525,17 +1540,36 @@ export interface EntryList {
   scope: string | null;
 }
 
-/** Ids of a task and its subtasks at any depth (structure only). */
-async function subtreeIds(tx: DbExecutor, taskId: string): Promise<string[]> {
-  const result = await tx.execute<{ id: string }>(sql`
-    with recursive down(id, depth) as (
-      select ${task.id}, 0 from ${task} where ${task.id} = ${taskId}
+/**
+ * Ids of a visible task and its subtasks reached through visible tasks only:
+ * a hidden subtask cuts the chain (as in the roll-ups), so the filter never
+ * reveals where a hidden task sits.
+ */
+async function visibleSubtreeIds(
+  tx: DbExecutor,
+  actor: Actor,
+  taskId: string,
+  registry: Registry,
+): Promise<string[]> {
+  const result = await tx.execute<{ id: string; parent: string | null }>(sql`
+    with recursive down(id, parent, depth) as (
+      select ${task.id}, null::uuid, 0 from ${task} where ${task.id} = ${taskId}
       union all
-      select c.id, down.depth + 1 from ${task} c join down on c.parent_task_id = down.id
+      select c.id, c.parent_task_id, down.depth + 1 from ${task} c join down on c.parent_task_id = down.id
        where down.depth < 11
     )
-    select id from down`);
-  return result.rows.map((r) => r.id);
+    select id, parent from down order by depth`);
+  const visible = await visibleTasks(
+    tx,
+    actor,
+    result.rows.map((r) => r.id),
+    registry,
+  );
+  const kept = new Set([taskId]);
+  for (const r of result.rows) {
+    if (r.parent && kept.has(r.parent) && visible.has(r.id)) kept.add(r.id);
+  }
+  return [...kept];
 }
 
 export async function listEntries(
@@ -1560,9 +1594,8 @@ export async function listEntries(
     const visible = await visibleTasks(db, actor, [f.taskId], registry);
     if (!visible.has(f.taskId)) throw notFound(TASK_NOT_FOUND);
     if (f.includeSubtasks) {
-      const ids = await subtreeIds(db, f.taskId);
-      const shown = await visibleTasks(db, actor, ids, registry);
-      conds.push(inArray(timeEntry.taskId, [...shown.keys()]));
+      const ids = await visibleSubtreeIds(db, actor, f.taskId, registry);
+      conds.push(inArray(timeEntry.taskId, ids));
     } else {
       conds.push(eq(timeEntry.taskId, f.taskId));
     }

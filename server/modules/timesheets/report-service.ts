@@ -48,6 +48,7 @@ import {
   type ProjectPlanned,
   type TreeNode,
   ZERO,
+  addTotals,
   projectPlanned,
   rollUpActual,
   rollUpPlanned,
@@ -209,7 +210,7 @@ async function byProject(
     registry,
   );
   const out: ProjectBucket[] = [];
-  let restricted: ActualTotals | null = null;
+  const restricted: ActualTotals[] = [];
   for (const r of rows) {
     const p = projects.get(r.projectId);
     const t = totalsOf(r);
@@ -219,10 +220,7 @@ async function byProject(
         ...shown(t, billingRead),
       });
     } else {
-      restricted = {
-        durationMinutes: (restricted?.durationMinutes ?? 0) + t.durationMinutes,
-        billableMinutes: (restricted?.billableMinutes ?? 0) + t.billableMinutes,
-      };
+      restricted.push(t);
     }
   }
   out.sort((a, b) =>
@@ -232,8 +230,11 @@ async function byProject(
         ? 1
         : 0,
   );
-  if (restricted)
-    out.push({ project: null, ...shown(restricted, billingRead) });
+  if (restricted.length > 0)
+    out.push({
+      project: null,
+      ...shown(restricted.reduce(addTotals, ZERO), billingRead),
+    });
   return out;
 }
 
@@ -447,10 +448,15 @@ export interface ProjectTimeSummary {
   estimateVariance?: number | null;
   /** Tasks disabled or not visible: task-level figures unavailable. */
   tasksAvailable: boolean;
+  /**
+   * The viewer's tasks.view scope covers every task of the project (All).
+   * Otherwise task lines, subtrees and planned roll-ups cover only the
+   * tasks they can see (their entries still count in `restrictedTasks`).
+   */
+  allTasksVisible: boolean;
 }
 
 interface Rollups {
-  nodes: TreeNode[];
   actual: ReturnType<typeof rollUpActual>;
   planned: Partial<Record<PlannedField, ReturnType<typeof rollUpPlanned>>>;
   projectValues: Partial<Record<PlannedField, number | null>>;
@@ -473,15 +479,7 @@ async function projectRollups(
   registry: Registry,
 ): Promise<Rollups> {
   const scopes = viewScopes(actor, registry);
-  // Structure of the whole tree (ids, parents, categories only).
-  const all = await db
-    .select({
-      id: task.id,
-      parentTaskId: task.parentTaskId,
-      statusCategory: task.statusCategory,
-    })
-    .from(task)
-    .where(eq(task.projectId, projectId));
+  // Only visible tasks: the roll-ups never follow a hidden task (rollup.ts).
   const visibleRows = scopes.tasks
     ? await db
         .select({
@@ -500,10 +498,9 @@ async function projectRollups(
         )
     : [];
   const visible = new Map(visibleRows.map((t) => [t.id, t]));
-  const nodes: TreeNode[] = all.map((t) => ({
+  const nodes: TreeNode[] = visibleRows.map((t) => ({
     id: t.id,
     parentId: t.parentTaskId,
-    visible: visible.has(t.id),
     cancelled: t.statusCategory === "cancelled",
   }));
   const grouped = await db
@@ -546,7 +543,7 @@ async function projectRollups(
       if (!(f in projectValues)) projectValues[f] = null;
     }
   }
-  return { nodes, actual, planned, projectValues, visible };
+  return { actual, planned, projectValues, visible };
 }
 
 export async function projectTimeSummary(
@@ -638,6 +635,7 @@ export async function projectTimeSummary(
         }
       : {}),
     tasksAvailable: viewScopes(actor, registry).tasks !== null,
+    allTasksVisible: viewScopes(actor, registry).tasks === "all",
   };
 }
 
@@ -651,6 +649,8 @@ export interface TaskTimeSummary {
     Record<PlannedField, { own: number | null; rolledUp: PlannedResult }>
   >;
   estimateVariance?: number | null;
+  /** See ProjectTimeSummary.allTasksVisible. */
+  allTasksVisible: boolean;
 }
 
 /** One visible task: its own and subtree time and planned hours. */
@@ -695,7 +695,6 @@ export async function taskTimeSummary(
       rolledUp: roll.tasks.get(t.id) ?? {
         minutes: null,
         partial: false,
-        hiddenTasks: false,
         source: null,
       },
     };
@@ -716,6 +715,7 @@ export async function taskTimeSummary(
           ),
         }
       : {}),
+    allTasksVisible: viewScopes(actor, registry).tasks === "all",
   };
 }
 

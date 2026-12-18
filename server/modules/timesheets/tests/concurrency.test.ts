@@ -4,11 +4,14 @@
 // may end in a deadlock (40P01). Service-level races run the real services
 // in parallel and check the outcome. Synthetic data only.
 //
-// Known, documented deadlock scenarios that are NOT exercised here (they
-// end with one side rolled back whole, reported as a retryable conflict):
-// - a self-service write by employee X racing X's own deactivation;
+// Known, documented deadlock scenarios (DATABASE.md "Timesheets lock
+// order"); each ends with one side rolled back whole, reported as a
+// retryable conflict:
+// - a self-service write by employee X racing X's own deactivation
+//   (reproduced below: "documented deadlock");
 // - an entry moved between two tasks racing a bulk task change whose first
-//   pass holds a higher-id parent task FOR UPDATE.
+//   pass holds a higher-id parent task FOR UPDATE (same mapping, not
+//   reproduced).
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pool } from "@/db";
@@ -19,11 +22,18 @@ import {
 } from "@/server/modules/timesheets/entry-service";
 import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
-import { releaseConnections } from "@/test/locks";
+import {
+  openConnection,
+  pgErrorOf,
+  releaseConnections,
+  waitUntilBlocked,
+} from "@/test/locks";
+import { rethrowTimeError } from "../errors";
 import {
   archiveProject,
   cancelProject,
   cancelTask,
+  completeProject,
   deactivateRow,
   expectDbError,
   expectNoDeadlock,
@@ -93,11 +103,16 @@ describe("database races", () => {
       projectId: w.projectId,
       workDate: daysAgo(2),
     });
+    // Only a completed or cancelled project can be archived (Projects
+    // rule); completed projects still accept time, so the race below is
+    // archive vs a write that would otherwise succeed.
+    await completeProject(pool, w.projectId);
     const create = await race(
       (c) => archiveProject(c, w.projectId),
       (c) => insertEntry(c, { userId: worker.user.id, projectId: w.projectId }),
     );
     expectNoDeadlock(create);
+    expect(create.first).toBeNull();
     expectDbError(create.second, "42501", M.archivedProject);
     await pool.query(
       "update project set archived_at = null, archived_by = null, version = version + 1 where id = $1",
@@ -112,7 +127,70 @@ describe("database races", () => {
         ),
     );
     expectNoDeadlock(edit);
+    expect(edit.first).toBeNull();
     expectDbError(edit.second, "42501", M.archivedProject);
+  });
+
+  it("documented deadlock: an own write vs that employee's deactivation rolls one side back whole, reported as retryable", async () => {
+    // The write holds X's employee row (lockActor) and then needs the
+    // project; the deactivation holds the project and then needs X's row.
+    const a = await openConnection();
+    const b = await openConnection();
+    await a.client.query("BEGIN");
+    await a.client.query(
+      "select 1 from employee where user_id = $1 for share",
+      [worker.user.id],
+    );
+    await b.client.query("BEGIN");
+    await b.client.query("select 1 from project where id = $1 for update", [
+      w.projectId,
+    ]);
+    const write = pgErrorOf(
+      (async () => {
+        await insertEntry(a.client, {
+          userId: worker.user.id,
+          projectId: w.projectId,
+        });
+        await a.client.query("COMMIT");
+      })(),
+    );
+    await waitUntilBlocked(a.pid);
+    const deactivate = pgErrorOf(
+      (async () => {
+        await deactivateRow(b.client, worker.user.id);
+        await b.client.query("COMMIT");
+      })(),
+    );
+    const [writeErr, deactivateErr] = await Promise.all([write, deactivate]);
+    if (writeErr) await a.client.query("ROLLBACK").catch(() => {});
+    if (deactivateErr) await b.client.query("ROLLBACK").catch(() => {});
+    // Exactly one side is the deadlock victim; the other commits.
+    expect([writeErr?.code, deactivateErr?.code].sort()).toEqual([
+      "40P01",
+      undefined,
+    ]);
+    const { rows } = await pool.query<{ status: string }>(
+      "select status from employee where user_id = $1",
+      [worker.user.id],
+    );
+    if (writeErr) {
+      expect(await countEntries()).toBe(0);
+      expect(rows[0].status).toBe("inactive");
+    } else {
+      expect(await countEntries()).toBe(1);
+      expect(rows[0].status).toBe("active");
+    }
+    // The services report the victim as a retryable conflict.
+    let mapped: unknown;
+    try {
+      rethrowTimeError(writeErr ?? deactivateErr);
+    } catch (e) {
+      mapped = e;
+    }
+    expect(mapped).toMatchObject({
+      code: "CONFLICT",
+      message: "Another change happened at the same time. Please try again.",
+    });
   });
 
   it("project cancellation vs creation: late time is still accepted", async () => {

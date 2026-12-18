@@ -30,9 +30,6 @@ export const SESSION_OVERLAP_MESSAGE =
   "Work sessions of one entry cannot overlap.";
 export const SESSION_TOTAL_MESSAGE =
   "The sessions of one entry must total at most 24 hours.";
-/** Clock difference allowed for a session's end; the 0013 session guard allows the same. */
-export const SESSION_END_TOLERANCE_MS = 5 * 60_000;
-
 export const SESSION_FUTURE_MESSAGE =
   "A work session cannot end in the future.";
 
@@ -40,8 +37,10 @@ export const SESSION_FUTURE_MESSAGE =
  * Turns typed sessions on `workDate` into exact instants (company
  * timezone), sorted by start. Refuses malformed times, equal start and end
  * without fullDay, overlaps inside the entry, a total over 24 hours and
- * sessions ending more than five minutes after `now`. Touching sessions (one ends when the next
- * starts) do not overlap.
+ * sessions ending after `now` (strict: a session may end at `now`, never
+ * later). Callers inside a write pass the transaction's now(), the clock
+ * the 0013 session guard uses, so both refuse exactly the same sessions.
+ * Touching sessions (one ends when the next starts) do not overlap.
  */
 export function computeSessions(
   workDate: string,
@@ -62,7 +61,7 @@ export function computeSessions(
       timeZone,
     );
     const endedAt = new Date(startedAt.getTime() + span.minutes * 60_000);
-    if (endedAt.getTime() > now.getTime() + SESSION_END_TOLERANCE_MS) {
+    if (endedAt.getTime() > now.getTime()) {
       return { ok: false, message: SESSION_FUTURE_MESSAGE, index };
     }
     out.push({
@@ -150,8 +149,11 @@ export type BillableResolution =
  * - a changed duration keeps the classification: all billable stays all
  *   billable, all non-billable stays zero. A partial split is never
  *   changed silently: with billing Edit the new billable minutes must be
- *   given; without it the duration cannot change (the message names no
- *   value). An unchanged duration keeps the stored minutes exactly.
+ *   given; with billing Read only the duration cannot change (the message
+ *   names no value). Without billing Read a refusal would reveal that the
+ *   entry is split, so the change goes through like any other and keeps
+ *   the split's billable minutes, capped at the new duration. An unchanged
+ *   duration keeps the stored minutes exactly.
  * - a move copies the stored billable minutes exactly (same duration).
  */
 export function resolveBillable(args: {
@@ -160,9 +162,16 @@ export function resolveBillable(args: {
   previous: { durationMinutes: number; billableMinutes: number } | null;
   defaultBillable: boolean;
   canEditBilling: boolean;
+  canReadBilling: boolean;
 }): BillableResolution {
-  const { requested, newDuration, previous, defaultBillable, canEditBilling } =
-    args;
+  const {
+    requested,
+    newDuration,
+    previous,
+    defaultBillable,
+    canEditBilling,
+    canReadBilling,
+  } = args;
   if (typeof requested === "number") {
     if (requested < 0 || requested > newDuration)
       return { ok: false, reason: "range" };
@@ -181,9 +190,11 @@ export function resolveBillable(args: {
     case "none":
       return { ok: true, billableMinutes: 0 };
     default:
+      if (canEditBilling) return { ok: false, reason: "split_needs_value" };
+      if (canReadBilling) return { ok: false, reason: "split_locked" };
       return {
-        ok: false,
-        reason: canEditBilling ? "split_needs_value" : "split_locked",
+        ok: true,
+        billableMinutes: Math.min(previous.billableMinutes, newDuration),
       };
   }
 }

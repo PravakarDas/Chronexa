@@ -311,6 +311,40 @@ describe("time_entry guard", () => {
     );
   });
 
+  it("a replacement link needs a new entry of the same employee, date and duration in another project", async () => {
+    const other = await insertProject(pool, clientId, boss);
+    await joinTeam(pool, other, worker);
+    const id = await insertEntry(pool, { userId: worker, projectId });
+    const voidInto = (replacement: string) =>
+      `update time_entry set voided_at = now(), voided_by = '${boss}', void_reason = 'Moved',
+         replaced_by_entry_id = '${replacement}', version = version + 1 where id = '${id}'`;
+    // An older entry (not written in this transaction).
+    const old = await insertEntry(pool, { userId: worker, projectId: other });
+    expectDbError(await q(voidInto(old)), "23514", M.replacement);
+    // Same transaction, but another duration, date or the same project.
+    for (const values of [
+      { projectId: other, minutes: 30 },
+      { projectId: other, workDate: daysAgo(2) },
+      { projectId },
+    ]) {
+      expectDbError(
+        await tx(async (c) => {
+          const r = await insertEntry(c, { userId: worker, ...values });
+          await c.query(voidInto(r));
+        }),
+        "23514",
+        M.replacement,
+      );
+    }
+    // A real move: the replacement is written in the same transaction.
+    expect(
+      await tx(async (c) => {
+        const r = await insertEntry(c, { userId: worker, projectId: other });
+        await c.query(voidInto(r));
+      }),
+    ).toBeNull();
+  });
+
   it("an entry cannot start voided", async () => {
     expectDbError(
       await q(
@@ -551,25 +585,43 @@ describe("work sessions", () => {
     );
   });
 
-  it("a session cannot end in the future", async () => {
-    expectDbError(
-      await tx(async (c) => {
+  it("a session may end at now(), never later (strict, no clock tolerance)", async () => {
+    // A session ending `endSql`, starting one minute before the earlier of
+    // its end and the current minute: the work date (the company date of
+    // the start) is never in the future, and a session may cross midnight.
+    const sessionEndingAt = (endSql: string) => {
+      const start = `(least(${endSql}, date_trunc('minute', now())) - interval '1 minute')`;
+      const minutes = `(extract(epoch from (${endSql}) - ${start}) / 60)::int`;
+      return tx(async (c) => {
         const { rows } = await c.query<{ id: string }>(
           `insert into time_entry (user_id, project_id, work_date, mode, sessions_minutes, duration_minutes,
              billable_minutes, client_request_id, request_hash, created_by, updated_by)
-           values ($1, $2, $3, 'sessions', 60, 60, 60, gen_random_uuid(), repeat('a', 64), $1, $1) returning id`,
-          [worker, projectId, today()],
+           values ($1, $2, (${start} at time zone 'Asia/Dhaka')::date, 'sessions', ${minutes}, ${minutes},
+             ${minutes}, gen_random_uuid(), repeat('a', 64), $1, $1) returning id`,
+          [worker, projectId],
         );
         await c.query(
           `insert into time_entry_session (time_entry_id, user_id, started_at, ended_at, created_by)
-           values ($1, $2, ($3::date)::timestamp at time zone 'Asia/Dhaka',
-                   date_trunc('minute', now()) + interval '2 hours', $2)`,
-          [rows[0].id, worker, today()],
+           values ($1, $2, ${start}, ${endSql}, $2)`,
+          [rows[0].id, worker],
         );
-      }),
-      "23514",
-      M.sessionFuture,
-    );
+      });
+    };
+    // The current minute: its exact timestamp is not after now().
+    expect(await sessionEndingAt("date_trunc('minute', now())")).toBeNull();
+    // Ended in the past.
+    expect(
+      await sessionEndingAt("date_trunc('minute', now()) - interval '1 hour'"),
+    ).toBeNull();
+    for (const ahead of ["1 minute", "5 minutes"]) {
+      expectDbError(
+        await sessionEndingAt(
+          `date_trunc('minute', now()) + interval '${ahead}'`,
+        ),
+        "23514",
+        M.sessionFuture,
+      );
+    }
   });
 
   it("the session total and the mode are checked at commit", async () => {
@@ -679,6 +731,50 @@ describe("work sessions", () => {
         );
       }),
     ).toBeNull();
+  });
+
+  it("sessions change only together with their entry (version and lifecycle)", async () => {
+    let id = "";
+    await tx(async (c) => {
+      id = await insertSessionsEntry(c, {
+        userId: worker,
+        projectId,
+        workDate: d(),
+        sessions: [[dhaka(d(), "09:00"), dhaka(d(), "10:00")]],
+      });
+    });
+    // Same total, so the sum check alone would pass.
+    const swapSession = async (c: Parameters<Parameters<typeof tx>[0]>[0]) => {
+      await c.query(
+        "update time_entry_session set superseded_at = now(), superseded_by = $2 where time_entry_id = $1",
+        [id, boss],
+      );
+      await c.query(
+        `insert into time_entry_session (time_entry_id, user_id, started_at, ended_at, created_by)
+         values ($1, $2, $3, $4, $2)`,
+        [id, worker, dhaka(d(), "11:00"), dhaka(d(), "12:00")],
+      );
+    };
+    expectDbError(await tx(swapSession), "42501", M.sessionWithEntry);
+    const { rows } = await pool.query<{ version: number }>(
+      "select version from time_entry where id = $1",
+      [id],
+    );
+    expect(rows[0].version).toBe(1);
+    // Writing the entry too runs its lifecycle rules: archived is read-only.
+    await completeProject(pool, projectId);
+    await archiveProject(pool, projectId);
+    expectDbError(
+      await tx(async (c) => {
+        await swapSession(c);
+        await c.query(
+          "update time_entry set version = version + 1 where id = $1",
+          [id],
+        );
+      }),
+      "42501",
+      M.archivedProject,
+    );
   });
 
   it("sessions of a voided entry cannot change", async () => {

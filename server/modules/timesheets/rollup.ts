@@ -2,29 +2,32 @@
 // authorization: callers pass only what the viewer may see. Calculated on
 // read and never stored (BUSINESS_RULES "Timesheets", D5).
 //
+// Callers pass only the tasks the viewer can see. The tree is the viewer's
+// tree: a task whose parent is hidden is a top-level task here (its parent
+// is shown as null too), so no figure follows a link through a hidden task
+// and nothing reveals where hidden tasks sit or that they exist.
+//
 // Actual time (actual, billable, non-billable) is additive: every entry has
 // exactly one target (the project, or one task), so
-//   task subtree  = its own entries + entries of its visible descendants;
+//   task subtree  = its own entries + entries of its visible subtasks;
 //   project total = project-level entries + entries of every task.
 // Entries on tasks the viewer cannot see count in the project total in one
-// "restricted tasks" bucket and in no task's subtree, so a visible task's
-// figures never reveal hidden subtasks and nothing is counted twice.
+// "restricted tasks" bucket (the viewer may see those entries, not the
+// task) and in no task's subtree, so nothing is counted twice.
 // Voided entries are excluded by the caller; time on cancelled tasks counts.
 //
 // Planned time (proposed, approved, estimated; each separately), "an
 // explicit value higher in the hierarchy wins":
 //   - a visible, not cancelled task with its own value: that value;
 //   - otherwise the sum of its children's results, marked partial when a
-//     visible, not cancelled child (or its subtree) has no value, and
-//     hiddenTasks when a child is hidden from the viewer;
+//     not cancelled child (or its subtree) has no value;
 //   - no value anywhere below: null (unset, never 0).
 // A cancelled task contributes no value of its own, but its not cancelled
 // descendants still contribute through it (cancelling a parent may leave
 // open subtasks, which are still planned work). A cancelled subtree with no
 // value is intentionally excluded and does not make the total partial.
-// A hidden task's own value is never used (the viewer cannot see it); its
-// visible descendants still contribute, and the total is marked
-// hiddenTasks.
+// A hidden task's value is never used. Whether the viewer sees every task
+// is a property of their scope (reported by the caller), never of the data.
 // Project: its own explicit value wins; the tasks total (top-level tasks by
 // the same rule) is always reported next to it.
 
@@ -42,11 +45,10 @@ export function addTotals(a: ActualTotals, b: ActualTotals): ActualTotals {
   };
 }
 
+/** A task the viewer can see. */
 export interface TreeNode {
   id: string;
   parentId: string | null;
-  /** Whether the viewer can see the task. */
-  visible: boolean;
   cancelled: boolean;
 }
 
@@ -56,7 +58,7 @@ function childrenOf(
   const ids = new Set(nodes.map((n) => n.id));
   const map = new Map<string | null, TreeNode[]>();
   for (const n of nodes) {
-    // A parent outside the list is treated as the root (defensive).
+    // A parent outside the list (hidden) makes the task top-level.
     const key = n.parentId !== null && ids.has(n.parentId) ? n.parentId : null;
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(n);
@@ -65,18 +67,18 @@ function childrenOf(
 }
 
 export interface ActualRollup {
-  /** Per visible task: its own entries and its visible subtree. */
+  /** Per task: its own entries and its subtree. */
   tasks: Map<string, { own: ActualTotals; subtree: ActualTotals }>;
   projectLevel: ActualTotals;
   /** Entries on tasks the viewer cannot see. */
   restrictedTasks: ActualTotals;
-  /** projectLevel + every visible task's own + restrictedTasks. */
+  /** projectLevel + every task's own + restrictedTasks. */
   total: ActualTotals;
 }
 
 /**
  * `own` maps a task id (null = project level) to the totals of the visible
- * entries recorded directly on it.
+ * entries recorded directly on it; ids not in `nodes` are hidden tasks.
  */
 export function rollUpActual(
   nodes: readonly TreeNode[],
@@ -88,23 +90,19 @@ export function rollUpActual(
   let restricted = ZERO;
   let visibleOwn = ZERO;
   const visit = (n: TreeNode, depth: number): ActualTotals => {
-    const mine = n.visible ? (own.get(n.id) ?? ZERO) : ZERO;
+    const mine = own.get(n.id) ?? ZERO;
     let sub = mine;
     if (depth < 64) {
       for (const c of kids.get(n.id) ?? [])
         sub = addTotals(sub, visit(c, depth + 1));
     }
-    if (n.visible) {
-      tasks.set(n.id, { own: mine, subtree: sub });
-      visibleOwn = addTotals(visibleOwn, mine);
-    }
+    tasks.set(n.id, { own: mine, subtree: sub });
+    visibleOwn = addTotals(visibleOwn, mine);
     return sub;
   };
   for (const root of kids.get(null) ?? []) visit(root, 0);
   for (const [id, t] of own) {
-    if (id === null) continue;
-    const n = byId.get(id);
-    if (!n || !n.visible) restricted = addTotals(restricted, t);
+    if (id !== null && !byId.has(id)) restricted = addTotals(restricted, t);
   }
   const projectLevel = own.get(null) ?? ZERO;
   return {
@@ -118,49 +116,34 @@ export function rollUpActual(
 export interface PlannedResult {
   /** null = not set anywhere below (never 0 by default). */
   minutes: number | null;
-  /** A visible, not cancelled task below has no value. */
+  /** A not cancelled task below has no value. */
   partial: boolean;
-  /** A task below is hidden from the viewer. */
-  hiddenTasks: boolean;
   /** Where the value comes from. */
   source: "own" | "children" | null;
 }
 
-const UNSET: PlannedResult = {
-  minutes: null,
-  partial: false,
-  hiddenTasks: false,
-  source: null,
-};
+const UNSET: PlannedResult = { minutes: null, partial: false, source: null };
 
 function combine(
   children: readonly { node: TreeNode; result: PlannedResult }[],
 ): PlannedResult {
   let minutes: number | null = null;
   let partial = false;
-  let hiddenTasks = false;
   for (const { node, result } of children) {
-    if (!node.visible) hiddenTasks = true;
     partial ||= result.partial;
-    hiddenTasks ||= result.hiddenTasks;
     if (result.minutes !== null) {
       minutes = (minutes ?? 0) + result.minutes;
-    } else if (node.visible && !node.cancelled) {
+    } else if (!node.cancelled) {
       partial = true;
     }
   }
-  return {
-    minutes,
-    partial,
-    hiddenTasks,
-    source: minutes === null ? null : "children",
-  };
+  return { minutes, partial, source: minutes === null ? null : "children" };
 }
 
 /**
- * Planned roll-up of one hour type. `own` holds the explicit values of
- * visible tasks (absent = not set). Returns each visible task's result and
- * the tasks total of the project (top-level tasks).
+ * Planned roll-up of one hour type. `own` holds the explicit values of the
+ * tasks (absent = not set). Returns each task's result and the tasks total
+ * of the project (the viewer's top-level tasks).
  */
 export function rollUpPlanned(
   nodes: readonly TreeNode[],
@@ -178,12 +161,12 @@ export function rollUpPlanned(
             })),
           )
         : UNSET;
-    const value = n.visible && !n.cancelled ? (own.get(n.id) ?? null) : null;
+    const value = n.cancelled ? null : (own.get(n.id) ?? null);
     const result: PlannedResult =
       value !== null
-        ? { minutes: value, partial: false, hiddenTasks: false, source: "own" }
+        ? { minutes: value, partial: false, source: "own" }
         : below;
-    if (n.visible) tasks.set(n.id, result);
+    tasks.set(n.id, result);
     return result;
   };
   const tasksTotal = combine(
@@ -211,12 +194,7 @@ export function projectPlanned(
     tasksTotal,
     effective:
       projectValue !== null
-        ? {
-            minutes: projectValue,
-            partial: false,
-            hiddenTasks: false,
-            source: "own",
-          }
+        ? { minutes: projectValue, partial: false, source: "own" }
         : tasksTotal,
     mismatch:
       projectValue !== null &&

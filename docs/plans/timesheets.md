@@ -13,7 +13,7 @@ Working rule: Claude writes code, tests and migration SQL but never runs builds,
 | TS3  | Registry module, scope SQL, repository and lock helpers, errors, audit redaction, time utilities | 1     | Written                                                      |
 | TS4  | Time entry services (create, update, void, move, read, list, warnings, form options), actions    | 1     | Written                                                      |
 | TS5  | Planned hours, billing default, roll-ups, reports, activity, Finance read interface, public API  | 1     | Written                                                      |
-| TS6  | Timesheets pages and dialogs                                                                     | 2     | Not started                                                  |
+| TS6  | Timesheets pages and dialogs (searchable, paginated project, task and employee pickers)          | 2     | Not started                                                  |
 | TS7  | Project, task and dashboard UI integration, HTTP tests                                           | 2     | Not started                                                  |
 | TS8  | Final review and documentation                                                                   | 2     | Not started                                                  |
 
@@ -46,7 +46,7 @@ Also approved: manual entry only (no timer, attendance, approval workflow or QA 
 - **Idempotency** checks the creator, a SHA-256 hash of the normalised input and current visibility before returning an earlier result; a reused id with different input is refused; a concurrent duplicate loses on the unique key and returns the winner's result (`entry-service.ts` `replay`).
 - **Historical own-entry exception** is read-only: writes, planned hours, billing settings, project reports, filters and activity all need the project visible; hidden project, task and client references are returned as `null` with "restricted" flags (no names, ids or codes).
 - **Tasks disabled:** entries stay visible and counted; their task is shown as restricted; task filters and task changes are refused as not found; other fields can still be corrected and the task link is kept; roll-ups put task time into one "restricted tasks" bucket so project totals still reconcile.
-- **Billing protection:** a partial split never changes silently. Without billing Edit, the duration of a split entry cannot change (the refusal names no values); with it, the new billable minutes must be given. All-billable stays all-billable and none stays none when the duration changes. Moves copy billable minutes exactly unless someone with billing Edit gives new ones.
+- **Billing protection:** a partial split never changes silently. With billing Edit the new billable minutes must be given; with billing Read only, the duration of a split entry cannot change (the refusal names no values); without billing Read a duration change is accepted for every entry (a refusal would reveal the split) and a split keeps its billable minutes, capped at the new duration. All-billable stays all-billable and none stays none when the duration changes. Moves copy billable minutes exactly unless someone with billing Edit gives new ones.
 - **Warnings** count only entries inside the actor's view scope and carry codes only.
 - **Finance readiness:** time quantities only (`timeQuantitiesForFinance`), no money.
 
@@ -54,8 +54,9 @@ Also approved: manual entry only (no timer, attendance, approval workflow or QA 
 
 - **Session work date:** every session starts on the entry's work date (company timezone); a session ending after midnight belongs to the work date it started on.
 - **Cancelled tasks in planned roll-ups:** a cancelled task's own value is ignored, but its not cancelled descendants still contribute through it (cancelling a parent may leave open subtasks, which are still planned work). A cancelled subtree with nothing set does not make the total partial.
-- **Hidden tasks in planned roll-ups:** a hidden task's own value is never used; its visible descendants contribute; the total carries a `hiddenTasks` flag (no counts).
-- **Coverage flag:** project and task totals are marked complete only for viewers at timesheets.view All, or Assigned on a project they own or are on the team of; otherwise `complete: false` (partial).
+- **Hidden tasks in roll-ups (revised 2026-12-18):** roll-ups use the viewer's tree: hidden tasks are left out, and a visible subtask of a hidden task is top-level there (as its `parentTaskId` is shown as null). No actual or planned figure follows a link through a hidden task, and no flag reveals hidden tasks (`hiddenTasks` removed). `allTasksVisible` (tasks.view All) tells whether task figures cover every task; hidden-task entries stay in the project's "restricted tasks" amount. The "include subtasks" entry filter follows visible tasks only.
+- **Coverage flag:** project and task totals are marked complete only for viewers at timesheets.view All, or Assigned on a project they own or are on the team of; otherwise `complete: false` (partial). Employee, team and dashboard totals and the Finance interface are complete only at timesheets.view All with projects.view All; the Finance result carries `complete` so partial quantities are never taken as full totals.
+- **Clock:** future work dates and session ends are judged against the write transaction's `now()` by the service and by the 0013 guards alike (strict, no tolerance).
 - **Project billing default** is changed with `timesheets.plan_hours` plus billing Edit (no separate action).
 - **Inactive employees' date corrections** still need an assignment period covering the new date (active not required).
 - **Database timezone:** the future-date guard uses `chronexa_company_timezone()` (returns `Asia/Dhaka`); a test keeps it equal to `DEFAULT_COMPANY_TIMEZONE`. Changing the company timezone needs a migration.

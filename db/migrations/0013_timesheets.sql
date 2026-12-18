@@ -249,13 +249,19 @@ $$;
 -- * insert: an active, eligible employee, a work date not in the future,
 --   version 1, not voided;
 -- * a work date change: eligible on the new date, not in the future
---   (the employee may be inactive: corrections of past work).
+--   (the employee may be inactive: corrections of past work);
+-- * a replacement link (set only when voiding, by a move) points to an
+--   entry written in the same transaction, of the same employee, date and
+--   duration, in another project, not voided;
+-- * updated_at is always the transaction's now(), so "written in this
+--   transaction" can be checked (sessions, replacements).
 CREATE FUNCTION "chronexa_time_entry_guard"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
   tz text := "chronexa_company_timezone"();
   void_cols text[] := ARRAY['voided_at', 'voided_by', 'void_reason',
     'replaced_by_entry_id', 'version', 'updated_by', 'updated_at', 'non_billable_minutes'];
+  r record;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'Time records cannot be deleted'
@@ -284,6 +290,17 @@ BEGIN
       RAISE EXCEPTION 'Voiding a time entry cannot change anything else'
         USING ERRCODE = 'check_violation';
     END IF;
+    IF NEW.replaced_by_entry_id IS NOT NULL THEN
+      SELECT te.user_id, te.project_id, te.work_date, te.duration_minutes, te.voided_at, te.updated_at
+        INTO r FROM "time_entry" te WHERE te.id = NEW.replaced_by_entry_id;
+      IF r.user_id IS DISTINCT FROM NEW.user_id OR r.work_date IS DISTINCT FROM NEW.work_date
+         OR r.duration_minutes IS DISTINCT FROM NEW.duration_minutes
+         OR r.project_id = NEW.project_id OR r.voided_at IS NOT NULL
+         OR r.updated_at IS DISTINCT FROM now() THEN
+        RAISE EXCEPTION 'A moved time entry must be replaced by a new entry of the same employee, date and duration in another project'
+          USING ERRCODE = 'check_violation';
+      END IF;
+    END IF;
   ELSE
     IF NEW.version <> 1 THEN
       RAISE EXCEPTION 'A time record''s version must increase by exactly one'
@@ -295,6 +312,7 @@ BEGIN
     END IF;
   END IF;
 
+  NEW.updated_at := now();
   PERFORM "chronexa_time_project_writable"(NEW.project_id);
 
   IF TG_OP = 'INSERT' OR NEW.work_date <> OLD.work_date THEN
@@ -324,9 +342,12 @@ CREATE TRIGGER "time_entry_no_truncate"
 --   (superseded_at/by set from null), and not on a voided entry;
 -- * insert: locks the entry FOR UPDATE (serialising concurrent session
 --   writes of one entry), the entry is not voided, the session starts on
---   the entry's work date (company timezone), does not end in the future
---   (5 minutes of clock tolerance) and does not overlap a current session
---   of the same entry.
+--   the entry's work date (company timezone), does not end after the
+--   transaction's now() (strict; the service checks against the same
+--   now()) and does not overlap a current session of the same entry;
+-- * at commit (deferred check below): the entry was written in the same
+--   transaction, so every session change bumps the entry's version and
+--   passes the entry's lifecycle rules (archive, void, eligibility).
 CREATE FUNCTION "chronexa_time_session_guard"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -369,7 +390,7 @@ BEGIN
     RAISE EXCEPTION 'A work session must start on its entry''s work date'
       USING ERRCODE = 'check_violation';
   END IF;
-  IF NEW.ended_at > now() + interval '5 minutes' THEN
+  IF NEW.ended_at > now() THEN
     RAISE EXCEPTION 'A work session cannot end in the future'
       USING ERRCODE = 'check_violation';
   END IF;
@@ -400,8 +421,10 @@ CREATE TRIGGER "time_entry_session_no_truncate"
 -- At commit (deferred): an entry's sessions_minutes equals the sum of its
 -- current sessions; a duration entry has no current session; a sessions
 -- entry has at least one; every current session starts on the entry's work
--- date. Fires for entry and session writes, so the order of the writes
--- inside one transaction does not matter.
+-- date; a session written in this transaction belongs to an entry written
+-- in it too (its updated_at is this transaction's now()). Fires for entry
+-- and session writes, so the order of the writes inside one transaction
+-- does not matter.
 CREATE FUNCTION "chronexa_time_entry_sessions_check"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -417,7 +440,7 @@ BEGIN
   ELSE
     eid := NEW.time_entry_id;
   END IF;
-  SELECT te.mode, te.sessions_minutes, te.work_date INTO e
+  SELECT te.mode, te.sessions_minutes, te.work_date, te.updated_at INTO e
     FROM "time_entry" te WHERE te.id = eid;
   SELECT count(*), coalesce(sum(s.minutes), 0),
          count(*) FILTER (WHERE (s.started_at AT TIME ZONE tz)::date <> e.work_date)
@@ -435,6 +458,10 @@ BEGIN
   IF wrong_day > 0 THEN
     RAISE EXCEPTION 'A work session must start on its entry''s work date'
       USING ERRCODE = 'check_violation';
+  END IF;
+  IF TG_TABLE_NAME = 'time_entry_session' AND e.updated_at IS DISTINCT FROM now() THEN
+    RAISE EXCEPTION 'Work sessions change only together with their time entry'
+      USING ERRCODE = 'insufficient_privilege';
   END IF;
   RETURN NULL;
 END;

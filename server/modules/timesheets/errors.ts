@@ -37,6 +37,9 @@ export const TIME_GUARD_MESSAGES: Readonly<Record<string, string>> = {
     "The session total does not match the sessions. Reload and try again.",
   [M.sessionMode]:
     "The sessions do not match the entry mode. Reload and try again.",
+  [M.sessionWithEntry]:
+    "Work sessions can only be changed through their time entry.",
+  [M.replacement]: "This move is not valid. Reload and try again.",
 };
 
 /** Constraint → message (no values in any message). */

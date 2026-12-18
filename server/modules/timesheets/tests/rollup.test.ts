@@ -1,4 +1,4 @@
-// Roll-up rules (rollup.ts). Pure. Tree used below:
+// Roll-up rules (rollup.ts). Pure. The real tree:
 //
 //   A (visible)
 //   ├── A1 (visible)
@@ -8,6 +8,9 @@
 //   B (visible, cancelled)
 //   └── B1 (visible)
 //   C (hidden)
+//
+// The caller passes only the viewer's tasks, so A2a (hidden parent) is a
+// top-level task of the viewer's tree and A2, C are absent.
 import { describe, expect, it } from "vitest";
 import {
   type ActualTotals,
@@ -21,24 +24,16 @@ import {
 const node = (
   id: string,
   parentId: string | null,
-  visible = true,
   cancelled = false,
-): TreeNode => ({
-  id,
-  parentId,
-  visible,
-  cancelled,
-});
+): TreeNode => ({ id, parentId, cancelled });
 
 const TREE: TreeNode[] = [
   node("A", null),
   node("A1", "A"),
   node("A1a", "A1"),
-  node("A2", "A", false),
   node("A2a", "A2"),
-  node("B", null, true, true),
+  node("B", null, true),
   node("B1", "B"),
-  node("C", null, false),
 ];
 
 const t = (d: number, b = d): ActualTotals => ({
@@ -60,12 +55,17 @@ describe("rollUpActual", () => {
   ]);
   const r = rollUpActual(TREE, own);
 
-  it("sums each visible task's own entries and visible subtree, without double counting", () => {
+  it("sums each task's own entries and subtree, without double counting", () => {
     expect(r.tasks.get("A1a")).toEqual({ own: t(15), subtree: t(15) });
     expect(r.tasks.get("A1")).toEqual({ own: t(30, 15), subtree: t(45, 30) });
-    // A: 60 + A1 subtree 45 + A2a 20 (visible descendant through a hidden parent)
-    expect(r.tasks.get("A")?.subtree).toEqual(t(125, 110));
     expect(r.tasks.get("B")?.subtree).toEqual(t(12, 5));
+  });
+
+  it("never follows a hidden task: its visible subtask counts on its own, not in A", () => {
+    // A: 60 + A1 subtree 45. A2a (under hidden A2) is not in A's subtree,
+    // which would reveal a hidden task between them.
+    expect(r.tasks.get("A")?.subtree).toEqual(t(105, 90));
+    expect(r.tasks.get("A2a")).toEqual({ own: t(20), subtree: t(20) });
   });
 
   it("never reports hidden tasks, and puts their entries in one restricted bucket", () => {
@@ -109,19 +109,16 @@ describe("rollUpPlanned", () => {
     expect(r.tasks.get("A1")).toMatchObject({ minutes: 100, source: "own" });
   });
 
-  it("an unset task sums its children, marked partial when a visible child is unset", () => {
+  it("an unset task sums its children, marked partial when a child is unset", () => {
     const r = rollUpPlanned(TREE, new Map([["A1a", 50]]));
     expect(r.tasks.get("A1")).toMatchObject({
       minutes: 50,
       source: "children",
       partial: false,
     });
-    // A: A1 = 50; A2 is hidden → hiddenTasks; A2a unset (visible) → partial.
-    expect(r.tasks.get("A")).toMatchObject({
-      minutes: 50,
-      partial: true,
-      hiddenTasks: true,
-    });
+    expect(r.tasks.get("A")).toMatchObject({ minutes: 50, partial: false });
+    // Top level: A = 50; A2a and B1 unset → partial.
+    expect(r.tasksTotal).toMatchObject({ minutes: 50, partial: true });
   });
 
   it("nothing set anywhere is null, never 0", () => {
@@ -145,38 +142,26 @@ describe("rollUpPlanned", () => {
     );
     expect(r.tasks.get("B")).toMatchObject({ minutes: 40, source: "children" });
     // A cancelled subtree with nothing set does not make the total partial.
-    const empty = rollUpPlanned(
-      [node("B", null, true, true)],
-      new Map([["B", 999]]),
-    );
+    const empty = rollUpPlanned([node("B", null, true)], new Map([["B", 999]]));
     expect(empty.tasksTotal).toMatchObject({ minutes: null, partial: false });
   });
 
-  it("never uses a hidden task's value; its visible descendants still count", () => {
+  it("never uses a hidden task's value, and no result reveals a hidden task", () => {
     const r = rollUpPlanned(
       TREE,
       new Map([
         ["A2", 300],
         ["A2a", 25],
-      ]),
-    );
-    expect(r.tasks.has("A2")).toBe(false);
-    expect(r.tasks.get("A")).toMatchObject({ minutes: 25, hiddenTasks: true });
-  });
-
-  it("the tasks total marks hidden top-level tasks", () => {
-    const r = rollUpPlanned(
-      TREE,
-      new Map([
-        ["A", 100],
         ["B1", 10],
       ]),
     );
-    expect(r.tasksTotal).toMatchObject({
-      minutes: 110,
-      hiddenTasks: true,
-      partial: false,
-    });
+    expect(r.tasks.has("A2")).toBe(false);
+    expect(r.tasks.get("A")).toMatchObject({ minutes: null, partial: true });
+    expect(r.tasks.get("A2a")).toMatchObject({ minutes: 25, source: "own" });
+    expect(r.tasksTotal).toMatchObject({ minutes: 35, partial: true });
+    for (const v of [...r.tasks.values(), r.tasksTotal]) {
+      expect(Object.keys(v).sort()).toEqual(["minutes", "partial", "source"]);
+    }
   });
 });
 
@@ -185,7 +170,6 @@ describe("projectPlanned and variance", () => {
     const tasksTotal = {
       minutes: 110,
       partial: false,
-      hiddenTasks: false,
       source: "children" as const,
     };
     const p = projectPlanned(100, tasksTotal);

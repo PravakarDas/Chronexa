@@ -17,7 +17,7 @@ import { BILLING_SPLIT_LOCKED_MESSAGE } from "@/server/modules/timesheets/sessio
 import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import { releaseConnections } from "@/test/locks";
-import { auditOf } from "../../tasks/tests/service-helpers";
+import { auditOf, blob } from "../../tasks/tests/service-helpers";
 import {
   BILLING_EDIT,
   BILLING_READ,
@@ -180,45 +180,85 @@ describe("changing the duration", () => {
     });
   });
 
-  it("a split cannot be changed by people without billing Edit, and the refusal shows no values", async () => {
-    for (const who of [none, reader]) {
-      const id = await splitEntry(who);
-      const attempt = updateEntry(who.actor, {
+  it("billing Read without Edit: a split's duration cannot change, and the refusal shows no values", async () => {
+    const id = await splitEntry(reader);
+    const attempt = updateEntry(reader.actor, {
+      entryId: id,
+      expectedVersion: 2,
+      duration: 90,
+    });
+    await expect(attempt).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: BILLING_SPLIT_LOCKED_MESSAGE,
+    });
+    await attempt.catch((e: Error & { details?: unknown }) => {
+      expect(
+        JSON.stringify({ m: e.message, d: e.details ?? null }),
+      ).not.toMatch(/\b(20|40|60|90)\b/);
+    });
+    // Other fields can still change; the split is kept exactly.
+    await updateEntry(reader.actor, {
+      entryId: id,
+      expectedVersion: 2,
+      description: "Synthetic fix",
+    });
+    expect(await entryRow(id)).toMatchObject({
+      durationMinutes: 60,
+      billableMinutes: 20,
+    });
+  });
+
+  it("without billing Read, a duration change succeeds whatever the hidden classification (no inference)", async () => {
+    const split = await splitEntry(none);
+    const all = (
+      await recordTime(none.actor, w.projectId, {
+        minutes: 60,
+        workDate: daysAgo(3),
+      })
+    ).entryId;
+    // Same request, same visible outcome for a split and an all-billable entry.
+    for (const [id, version] of [
+      [split, 2],
+      [all, 1],
+    ] as const) {
+      const r = await updateEntry(none.actor, {
         entryId: id,
-        expectedVersion: 2,
+        expectedVersion: version,
         duration: 90,
       });
-      await expect(attempt).rejects.toMatchObject({
-        code: "CONFLICT",
-        message: BILLING_SPLIT_LOCKED_MESSAGE,
-      });
-      await attempt.catch((e: Error & { details?: unknown }) => {
-        expect(
-          JSON.stringify({ m: e.message, d: e.details ?? null }),
-        ).not.toMatch(/\b(20|40|60|90)\b/);
-      });
-      // Reapplying the classification (billableMinutes null) is the same refusal.
-      expect(
-        await errorCode(
-          updateEntry(who.actor, {
-            entryId: id,
-            expectedVersion: 2,
-            duration: 90,
-            billableMinutes: null,
-          }),
-        ),
-      ).not.toBe("OK");
-      // Other fields can still change; the split is kept exactly.
-      await updateEntry(who.actor, {
-        entryId: id,
-        expectedVersion: 2,
-        description: "Synthetic fix",
-      });
-      expect(await entryRow(id)).toMatchObject({
-        durationMinutes: 60,
-        billableMinutes: 20,
-      });
+      expect(r.version).toBe(version + 1);
+      expect(blob(r)).not.toMatch(/billable/i);
     }
+    // The split keeps its billable minutes; all-billable stays all billable.
+    expect(await entryRow(split)).toMatchObject({
+      durationMinutes: 90,
+      billableMinutes: 20,
+    });
+    expect(await entryRow(all)).toMatchObject({
+      durationMinutes: 90,
+      billableMinutes: 90,
+    });
+    // Shortened below the billable minutes: capped at the new duration.
+    await updateEntry(none.actor, {
+      entryId: split,
+      expectedVersion: 3,
+      duration: 15,
+    });
+    expect(await entryRow(split)).toMatchObject({
+      durationMinutes: 15,
+      billableMinutes: 15,
+    });
+    // Writing billable minutes still needs billing Edit.
+    expect(
+      await errorCode(
+        updateEntry(none.actor, {
+          entryId: split,
+          expectedVersion: 4,
+          duration: 30,
+          billableMinutes: null,
+        }),
+      ),
+    ).toBe("FIELD_FORBIDDEN");
   });
 
   it("billing Edit must give the new billable minutes together with the new duration", async () => {

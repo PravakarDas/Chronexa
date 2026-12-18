@@ -12,7 +12,11 @@ import {
 import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import { releaseConnections } from "@/test/locks";
-import { archiveProject, insertTask } from "../../tasks/tests/helpers";
+import {
+  archiveProject,
+  completeProject,
+  insertTask,
+} from "../../tasks/tests/helpers";
 import { auditWithAction } from "../../tasks/tests/service-helpers";
 import {
   BILLING_READ,
@@ -197,6 +201,8 @@ describe("planned hours", () => {
   });
 
   it("archived projects are read-only", async () => {
+    // Only a completed or cancelled project can be archived (Projects rule).
+    await completeProject(pool, w.projectId);
     await archiveProject(pool, w.projectId);
     expect(
       await errorCode(

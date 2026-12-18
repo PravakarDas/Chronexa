@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pool } from "@/db";
+import { instantToCompanyLocal } from "@/lib/company-time";
 import { setModuleEnabled } from "@/server/modules/access/module-service";
 import { ENTRY_WARNINGS } from "@/server/modules/timesheets/constants";
 import {
@@ -196,6 +197,30 @@ describe("create", () => {
         recordTime(worker.actor, w.projectId, { workDate: daysAgo(-1) }),
       ),
     ).toBe("VALIDATION");
+  });
+
+  it("sessions may end in the current minute, never later (the database rule)", async () => {
+    const minute = Math.floor(Date.now() / 60_000) * 60_000;
+    const at = (ms: number) => instantToCompanyLocal(new Date(ms));
+    // Starts a minute before the earlier of its end and the current minute;
+    // near midnight the session runs overnight from the previous date.
+    const sessionEnding = (endMs: number) => {
+      const start = at(Math.min(endMs, minute) - 60_000);
+      return recordSessions(
+        worker.actor,
+        w.projectId,
+        [{ start: start.time, end: at(endMs).time }],
+        { workDate: start.date },
+      );
+    };
+    expect((await sessionEnding(minute)).replayed).toBe(false);
+    expect((await sessionEnding(minute - 3_600_000)).replayed).toBe(false);
+    for (const ahead of [1, 5]) {
+      expect(await errorCode(sessionEnding(minute + ahead * 60_000))).toBe(
+        "VALIDATION",
+      );
+    }
+    expect(await countEntries()).toBe(2);
   });
 
   it("Own scope records only the actor's own time", async () => {
