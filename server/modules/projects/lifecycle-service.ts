@@ -19,12 +19,17 @@
 // projects of archived clients) are read-only until restored.
 //
 // Tasks and milestones (Tasks module, D8 and C5): completing is refused while
-// the project has open or on-hold tasks or open milestones. Cancelling while
-// they remain needs the counts the user confirmed (confirmedOpenTasks,
-// confirmedOpenMilestones); the open records are then cancelled in the same
-// transaction (projects.cancel only), otherwise nothing changes and the
-// current counts are returned. Reopening the project does not reopen them.
-// The database refuses both transitions while open records remain.
+// the project has open or on-hold tasks or open milestones, whatever the
+// actor's task permissions or the Tasks module state. Cancelling while they
+// remain needs a confirmation of the current state: the opaque
+// cancellationConfirmation token returned by the previous refusal, or (for
+// actors who can see every one of those records) the confirmed counts. The
+// open records are then cancelled in the same transaction (projects.cancel
+// only), otherwise nothing changes and a fresh confirmation is returned.
+// Exact counts are disclosed only to actors who can see all that work; the
+// others get generic messages (approved 2026-12-18). Reopening the project
+// does not reopen them. The database refuses both transitions while open
+// records remain.
 import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -160,7 +165,7 @@ export async function changeProjectStatus(
         cancelledMilestones: number;
       } | null = null;
       if (to === "completed" && !isClosedCategory(from)) {
-        await assertProjectCompletable(tx, target.id);
+        await assertProjectCompletable(tx, target.id, { actor: me, registry });
       }
       if (to === "cancelled" && !isClosedCategory(from)) {
         // Tasks and milestones first (the database refuses the project
@@ -168,10 +173,12 @@ export async function changeProjectStatus(
         cascade = await cancelProjectOpenWork(
           tx,
           { userId: me.userId, context: auditContext(me) },
-          target.id,
+          { id: target.id, version: target.version, targetStatusId: status.id },
+          { actor: me, registry },
           {
             openTasks: data.confirmedOpenTasks,
             openMilestones: data.confirmedOpenMilestones,
+            token: data.cancellationConfirmation,
           },
         );
       }
@@ -196,8 +203,10 @@ export async function changeProjectStatus(
           cascade &&
           (cascade.cancelledTasks || cascade.cancelledMilestones)
         ) {
-          after.cancelledTasks = cascade.cancelledTasks;
-          after.cancelledMilestones = cascade.cancelledMilestones;
+          // A marker only: the project's activity is read by people who may
+          // not see its tasks. Each cancelled task and milestone has its
+          // own entry (cause project_cancelled), shown by record scope.
+          after.cancelledOpenWork = true;
         }
         action = "project.cancelled";
       } else if (reopening) {

@@ -78,9 +78,13 @@ function draftOf(t: TaskFormTask | null, defaults: { parentTaskId?: string; mile
  * the server, scoped to the viewer; the service re-checks every id.
  *
  * Each opening is a new editing session: the form body is mounted only
- * while the dialog is open, keyed by the task and its version, so its state
- * starts from the task's current data (or fresh defaults) and closing
- * discards unsaved changes. No effect copies props into state.
+ * while the dialog is open, keyed by the project and the task (or the new
+ * task's defaults), so its state starts from the task's current data (or
+ * fresh defaults), switching tasks starts a new session and closing discards
+ * unsaved changes. The session keeps the task as it was when it opened: a
+ * refresh while editing neither resets the form nor changes the version
+ * sent, so a concurrent change is reported as a conflict on save. No effect
+ * copies props into state.
  */
 export function TaskFormDialog({
   open,
@@ -95,7 +99,7 @@ export function TaskFormDialog({
   task: TaskFormTask | null;
   defaults?: { parentTaskId?: string; milestoneId?: string };
 }) {
-  const session = task ? `${task.id}:${task.version}` : `new:${defaults.parentTaskId ?? ""}:${defaults.milestoneId ?? ""}`;
+  const session = task ? task.id : `new:${defaults.parentTaskId ?? ""}:${defaults.milestoneId ?? ""}`;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -116,7 +120,7 @@ export function TaskFormDialog({
 /** One editing session (mounted fresh for every opening and every task). */
 function TaskFormBody({
   projectId,
-  task,
+  task: openedTask,
   defaults,
   onClose,
 }: {
@@ -127,6 +131,8 @@ function TaskFormBody({
 }) {
   const router = useRouter();
   const { run, isPending, error } = useServerAction();
+  // The task as it was when this session started (its version is sent).
+  const [task] = useState(openedTask);
   const [draft, setDraft] = useState<Draft>(() => draftOf(task, defaults));
   const [options, setOptions] = useState<TaskFormOptions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

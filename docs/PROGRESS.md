@@ -814,3 +814,19 @@ Migration 0011: **not applied** (development database application not confirmed)
 **Open items:** project completion and cancellation confirmations show project-wide open counts, hidden tasks included (decision needed); the 0009 completion guard checks direct subtasks only (service checks every depth; a guard change needs a new migration, not approved).
 
 **Verification after the corrections: NOT RUN — Awaiting manual execution by the user.** T8–T15 implemented, verification incomplete; not complete, not production-ready.
+
+### T8–T15 — second verification and final corrections (2026-12-18)
+
+**Second verification (user):** stopped at ESLint with one error: `react-hooks/set-state-in-effect`, `features/tasks/components/task-form.tsx:101` (`setDraft(draftOf(task, defaults))`). Typecheck and tests were not reached. **All earlier test fixes remain unverified.**
+
+**Corrections (NOT RUN):**
+
+1. **ESLint (application code):** `TaskFormDialog` now mounts `TaskFormBody` only while open, keyed by project, task id and version; state starts from the task (or fresh defaults); closing discards unsaved changes; the options request sets state only from its response, ignores a superseded session and has "Try again". No rule disabled. No other Tasks or Projects component uses `useEffect`.
+2. **Hidden subtasks (approved):** recorded in BUSINESS_RULES, PERMISSIONS and the plan (implemented in the first correction round).
+3. **Project completion and cancellation privacy (approved):** new `server/core/confirmation-token.ts`; `assertProjectCompletable` and `cancelProjectOpenWork` take the viewer and disclose counts only to actors who see all unfinished work; generic messages otherwise; `cancellationConfirmation` token in `changeProjectStatus`; project audit `cancelledOpenWork: true` instead of counts; shared UI helper `features/projects/lib/cancel-confirmation.ts` used by the project page and the Kanban board.
+4. **Migration 0012 (approved, not generated):** design in DATABASE.md; regression tests in `server/modules/tasks/tests/completion-guard.test.ts` (fail until 0012 is generated, written and applied). Command for the user: `pnpm db:generate --custom --name task_completion_descendants`.
+5. **Bulk lock order:** concrete deadlock risks found and fixed (per-project bulk advisory lock; related rows before selected rows; recheck under lock); tests added. Not proven deadlock-free for every combination; remaining cycles are rolled back whole and reported as a retryable conflict.
+
+**Tests added or changed:** `server/core/tests/confirmation-token.test.ts`; `features/projects/lib/tests/cancel-confirmation.test.ts`; `server/modules/tasks/tests/project-lifecycle.test.ts` (privacy: no task permissions, narrow scope, Super Admin, Tasks disabled, hidden counts, stale, tampered and borrowed tokens, revocation, atomicity; audit marker); `completion-guard.test.ts`; `bulk.test.ts` (lock order).
+
+**Status:** implementation complete, verification incomplete; migration 0011 application not confirmed; 0012 not generated. **NOT RUN — Awaiting manual execution by the user.**

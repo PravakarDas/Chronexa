@@ -140,6 +140,20 @@ Corrections:
 
 Open items: (1) project completion and cancellation confirmations report project-wide open task and milestone counts, hidden tasks included (decision needed); (2) the 0009 completion guard checks direct subtasks only, the service checks every depth (a guard change needs a new migration, not approved).
 
+### Second verification and final corrections (2026-12-18)
+
+Second run by the user: stopped at ESLint with one error, `react-hooks/set-state-in-effect` in `features/tasks/components/task-form.tsx` (line 101, `setDraft(draftOf(task, defaults))` in the effect that reset the form when the dialog opened). Typecheck and tests were not reached, so every earlier test fix stays **unverified**.
+
+Corrections and approved changes (all NOT RUN):
+
+- **ESLint:** the form body is mounted per editing session (keyed by project, task and version) and initialises its state from props; the options effect sets state only from its asynchronous response, ignores responses of an ended session, and can be retried after a failure. No rule disabled or suppressed. No other Tasks or Projects component uses an effect.
+- **Hidden subtasks (approved):** hidden subtasks block completion; no hidden names, ids or exact counts; cascading cancellation refused when any affected open descendant is out of scope; keeping them open allowed; permissions unchanged.
+- **Project completion and cancellation privacy (approved):** Projects permissions only (no task permission, Tasks may be disabled); exact counts only for actors who see all unfinished work, otherwise generic messages; opaque confirmation token (actor, project, version, target status, affected records; 15 minutes); stale or altered tokens get a fresh confirmation and change nothing; completion always blocked; project audit records a marker instead of counts.
+- **Migration 0012 (approved, design only):** database completion guard at every depth as an additional trigger; the user generates it with `pnpm db:generate --custom --name task_completion_descendants`, then Claude writes the SQL (DATABASE.md). Tests written in `completion-guard.test.ts`; they fail until 0012 is applied.
+- **Bulk lock order (review):** concrete waits found (bulk held selected tasks while waiting for a parent or predecessor that a single change of the parent, or another bulk change, held while waiting for a selected task). Fixed: per-project bulk advisory lock, related rows `FOR SHARE` before the selected rows, related set rechecked under lock. Tested for the reviewed cases, not proven deadlock-free for every combination (DATABASE.md).
+
+Status: implementation complete; **verification incomplete**. Not production-ready.
+
 ## Verification commands (the user runs them)
 
 Per task: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm test:http`, `pnpm build`. T2 also: `pnpm db:generate --name task_milestone_management` (before Claude adds the custom SQL), then, after a backup, `pnpm db:migrate`, and `runtime-privileges.sql` on servers that use `chronexa_app`. T13 likewise for migration 0011 (already generated): after a backup, `pnpm db:migrate`, then `runtime-privileges.sql`.

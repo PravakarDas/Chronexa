@@ -329,8 +329,37 @@ Service lock order for comment writes: actor → client `FOR SHARE` → project 
 - Task status change: actor → client → project `FOR SHARE` → task `FOR UPDATE` → parent `FOR SHARE` (reopening) / open descendants `FOR UPDATE` in id order (cancelling with "cancel subtasks") → status, then employee and team rows `FOR SHARE`.
 - Project completion and cancellation: the project `FOR UPDATE` (Projects), then the project's open tasks and open milestones `FOR UPDATE` in id order, then the cancelled task status `FOR SHARE`.
 - Dependencies: the successor and the predecessor `FOR SHARE` in ascending id order (the task rows are not changed); the 0009 trigger then serialises additions in a project with the tree advisory lock.
-- Bulk changes: actor → every client `FOR SHARE` in id order → every project `FOR SHARE` in id order → every task `FOR UPDATE` in id order → related rows (parents, statuses, the milestone, the employee rows once in id order, then team rows per project in id order). Once every task is locked, and before any write, each task's `version` is compared with the version the user selected; one mismatch rolls the request back (no schema change: the existing `task.version` column).
-- Completion blockers: open descendants at any depth are read with a recursive query on `parent_task_id` while the task is held `FOR UPDATE`. The 0009 database guard checks direct subtasks only; the deeper check is in the service (see the plan's open items: extending the guard needs a new migration, not approved).
+- Bulk changes (revised 2026-12-18): actor → the bulk advisory lock `hashtextextended('chronexa:task-bulk:<project id>', 0)` of every project in id order (bulk changes of one project run one after the other) → every client `FOR SHARE` in id order → every project `FOR SHARE` in id order → related task rows that are not selected (parents of tasks being reopened, predecessors of tasks being completed) `FOR SHARE` in id order → every selected task `FOR UPDATE` in id order → statuses, the milestone, the employee rows once in id order, then team rows per project in id order. Once the selected tasks are locked, each `version` is compared with the version the user selected, and the related set is read again (a parent or predecessor that appeared meanwhile refuses the request as stale); nothing is written before both checks. Tested for the waits found in the review (parent completed, cancelled or moved; predecessor changed; two bulk changes); not proven deadlock-free for every combination. A remaining cycle (for example a bulk change selecting a parent and its child while the child is reopened on its own) is detected by PostgreSQL, rolled back whole and reported as "Another change happened at the same time. Please try again."
+- Completion blockers: open descendants at any depth are read with a recursive query on `parent_task_id` while the task is held `FOR UPDATE`. The 0009 database guard checks direct subtasks only; migration 0012 (below) adds the check at every depth.
+
+## Task completion guard at every depth (migration 0012, design; not generated yet)
+
+Approved 2026-12-18. The user generates an empty custom migration with `pnpm db:generate --custom --name task_completion_descendants`; Claude then writes its SQL. Migrations 0000–0011 are not changed.
+
+Design:
+
+- **Additive.** A new function `chronexa_task_open_descendants_guard()` and a new trigger `task_guard_open_descendants`, `BEFORE UPDATE OF status_category ON task FOR EACH ROW WHEN (NEW.status_category = 'completed' AND OLD.status_category IS DISTINCT FROM 'completed')`. `chronexa_task_guard()` (0009) is not replaced: every existing check is unchanged. PostgreSQL fires BEFORE triggers of one event in name order, so `task_guard` (all 0009 checks, including the REPEATABLE READ refusal and the direct-subtask check) runs first.
+- **Rule.** A recursive query from the task down `parent_task_id`, bounded at 11 levels (the maximum nesting is 10; the bound only stops a corrupt tree from looping), refuses the update when any descendant is open or on hold, with the same message and code as 0009 (`'A task cannot be completed while it has open subtasks'`, `check_violation`), so the application's error mapping is unchanged.
+- **No new locks.** The query reads; it takes no row or advisory lock, so it adds no deadlock risk. Concurrency rests on the existing locks: a descendant can only become open, or appear, under an open parent (inserting or moving under a closed task, and reopening under a closed parent, are refused by 0009), and those operations lock that parent `FOR SHARE`. Closing that parent then waits for them, so any READ COMMITTED snapshot that sees the parent closed also sees the new open descendant. Completing under REPEATABLE READ stays refused (0009); SERIALIZABLE relies on serializable conflict detection, as for 0009.
+- **No data changes, no privilege changes.** Not SECURITY DEFINER; the runtime role keeps its privileges (it already reads `task`). Historical rows are never modified: the trigger fires only on a transition to completed.
+- **Before applying:** find completed tasks that already have an open or on-hold descendant (they stay as they are; report them):
+
+```sql
+with recursive down(root_id, id, depth) as (
+  select t.id, c.id, 1 from task t join task c on c.parent_task_id = t.id
+   where t.status_category = 'completed'
+  union all
+  select down.root_id, c.id, down.depth + 1
+    from task c join down on c.parent_task_id = down.id
+   where down.depth < 11
+)
+select down.root_id as task_id, count(*) as open_descendants
+  from down join task d on d.id = down.id
+ where d.status_category in ('open', 'on_hold')
+ group by down.root_id order by down.root_id;
+```
+
+Tests: `server/modules/tasks/tests/completion-guard.test.ts` (direct SQL, every depth, on-hold, other updates unaffected, the check query in a rolled-back transaction, concurrent insert / reopen / move vs cancelling the parent, completion vs a new subtask, SERIALIZABLE and REPEATABLE READ). They fail until 0012 exists and is applied to `chronexa_test`.
 
 ## Limits
 

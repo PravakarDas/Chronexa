@@ -30,7 +30,12 @@ export { lockCurrentTeam } from "./repository";
 export {
   PROJECT_CANCEL_CONFIRM_MESSAGE,
   PROJECT_CANCEL_COUNT_CHANGED_MESSAGE,
+  PROJECT_CANCEL_GENERIC_MESSAGE,
+  PROJECT_CANCEL_STALE_MESSAGE,
+  PROJECT_COMPLETE_GENERIC_MESSAGE,
   PROJECT_COMPLETE_OPEN_WORK_MESSAGE,
+  type ProjectCancelConfirmation,
+  type ProjectWorkViewer,
   assertProjectCompletable,
   cancelProjectOpenWork,
   projectOpenWork,

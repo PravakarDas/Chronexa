@@ -42,6 +42,12 @@ import {
 import { CANCELLATION_REASON_MAX, isClosedCategory } from "@/server/modules/projects/constants";
 import type { ProjectStatusCategory } from "@/server/modules/projects/schema";
 import { DuplicateProjectDialog, type DuplicateDialogProps } from "./duplicate-dialog";
+import {
+  type CancelConfirmation,
+  cancelConfirmationInput,
+  cancelConfirmationOf,
+  cancelConfirmationText,
+} from "../lib/cancel-confirmation";
 import { StatusDot } from "./project-badges";
 import type { ProjectDetailData } from "./project-detail";
 
@@ -55,7 +61,7 @@ export interface StatusChoice {
 
 type Dialogs =
   | { kind: "status"; to: StatusChoice; date: string; reason: string }
-  | { kind: "cascade"; to: StatusChoice; reason: string; openTasks: number; openMilestones: number }
+  | { kind: "cascade"; to: StatusChoice; reason: string; confirmation: CancelConfirmation }
   | { kind: "completionDate"; date: string }
   | { kind: "archive" }
   | { kind: "restore" }
@@ -91,7 +97,7 @@ export function ProjectLifecycleActions({
     to: StatusChoice,
     date: string,
     reason: string,
-    confirmed?: { openTasks: number; openMilestones: number },
+    confirmed?: CancelConfirmation,
   ) {
     setDialog(null);
     const res = await run(
@@ -102,21 +108,15 @@ export function ProjectLifecycleActions({
           statusId: to.id,
           ...(to.category === "completed" ? { completionDate: date } : {}),
           ...(to.category === "cancelled" && p.fields.notesEdit && reason.trim() ? { cancellationReason: reason } : {}),
-          ...(confirmed ? { confirmedOpenTasks: confirmed.openTasks, confirmedOpenMilestones: confirmed.openMilestones } : {}),
+          ...(confirmed ? cancelConfirmationInput(confirmed) : {}),
         }),
       { success: `Status changed to ${to.label}.` },
     );
-    // Open tasks or milestones (C5): show the counts and ask to confirm the
-    // cancellation together with them. Declining changes nothing.
-    if (!res.ok && res.details?.needsConfirmation && to.category === "cancelled") {
-      setDialog({
-        kind: "cascade",
-        to,
-        reason,
-        openTasks: Number(res.details.openTasks ?? 0),
-        openMilestones: Number(res.details.openMilestones ?? 0),
-      });
-    }
+    // Open tasks or milestones (C5): ask to confirm the cancellation
+    // together with them (exact counts only when the server disclosed
+    // them). Declining changes nothing.
+    const confirmation = !res.ok && to.category === "cancelled" ? cancelConfirmationOf(res.details) : null;
+    if (confirmation) setDialog({ kind: "cascade", to, reason, confirmation });
   }
 
   const showStatusMenu = a.changeStatus && targets.length > 0;
@@ -259,10 +259,7 @@ export function ProjectLifecycleActions({
               <AlertDialogHeader>
                 <AlertDialogTitle>Cancel the project and its open work?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {p.name} still has {plural(dialog.openTasks, "open or on-hold task")} and{" "}
-                  {plural(dialog.openMilestones, "open milestone")}. Cancelling the project also cancels them, in the same
-                  step. Completed and cancelled tasks and milestones are not changed, and reopening the project later does
-                  not reopen them. If you go back, nothing is changed.
+                  {cancelConfirmationText(dialog.confirmation, p.name)}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -270,7 +267,7 @@ export function ProjectLifecycleActions({
                 <AlertDialogAction
                   onClick={() => {
                     const d = dialog;
-                    void changeStatus(d.to, p.today, d.reason, { openTasks: d.openTasks, openMilestones: d.openMilestones });
+                    void changeStatus(d.to, p.today, d.reason, d.confirmation);
                   }}
                 >
                   Cancel project and open work
@@ -355,8 +352,4 @@ export function ProjectLifecycleActions({
       {duplicate && <DuplicateProjectDialog {...duplicate} open={duplicateOpen} onOpenChange={setDuplicateOpen} />}
     </div>
   );
-}
-
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

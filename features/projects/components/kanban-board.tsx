@@ -50,6 +50,12 @@ import { cn } from "@/lib/utils";
 import { changeProjectStatusAction, getKanbanAction } from "@/server/modules/projects/actions";
 import { CANCELLATION_REASON_MAX, isClosedCategory } from "@/server/modules/projects/constants";
 import type { ProjectStatusCategory } from "@/server/modules/projects/schema";
+import {
+  type CancelConfirmation,
+  cancelConfirmationInput,
+  cancelConfirmationOf,
+  cancelConfirmationText,
+} from "../lib/cancel-confirmation";
 import { formatDate } from "../lib/format";
 import { HiddenClient, OverdueBadge, PriorityBadge, StatusDot } from "./project-badges";
 import type { ProjectRowData } from "./projects-table";
@@ -81,15 +87,13 @@ type Pending =
       from: string;
       to: KanbanColumnData["status"];
       reason: string;
-      openTasks: number;
-      openMilestones: number;
+      confirmation: CancelConfirmation;
     };
 
 type MoveExtra = {
   completionDate?: string;
   cancellationReason?: string;
-  confirmedOpenTasks?: number;
-  confirmedOpenMilestones?: number;
+  cancellationConfirmation?: string;
 };
 
 /**
@@ -210,16 +214,17 @@ export function KanbanBoard({
       }
       setColumns(before);
       setAnnouncement(`${card.name} could not be moved.`);
-      // Open tasks or milestones (C5): ask to confirm cancelling them too.
-      if (res.details?.needsConfirmation && to.category === "cancelled") {
+      // Open tasks or milestones (C5): ask to confirm cancelling them too
+      // (exact counts only when the server disclosed them).
+      const confirmation = to.category === "cancelled" ? cancelConfirmationOf(res.details) : null;
+      if (confirmation) {
         setPending({
           kind: "cascade",
           card,
           from: fromId,
           to,
           reason: extra.cancellationReason ?? "",
-          openTasks: Number(res.details.openTasks ?? 0),
-          openMilestones: Number(res.details.openMilestones ?? 0),
+          confirmation,
         });
         return;
       }
@@ -388,9 +393,7 @@ export function KanbanBoard({
               <AlertDialogHeader>
                 <AlertDialogTitle>Cancel {pending.card.name} and its open work?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  The project still has {pending.openTasks} open or on-hold task{pending.openTasks === 1 ? "" : "s"} and{" "}
-                  {pending.openMilestones} open milestone{pending.openMilestones === 1 ? "" : "s"}. They are cancelled together
-                  with the project. Completed and cancelled ones are not changed. If you go back, nothing is changed.
+                  {cancelConfirmationText(pending.confirmation, pending.card.name)}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -401,8 +404,7 @@ export function KanbanBoard({
                     setPending(null);
                     commit(p.card, p.from, p.to, {
                       ...(canEditReason && p.reason.trim() ? { cancellationReason: p.reason } : {}),
-                      confirmedOpenTasks: p.openTasks,
-                      confirmedOpenMilestones: p.openMilestones,
+                      ...cancelConfirmationInput(p.confirmation),
                     });
                   }}
                 >

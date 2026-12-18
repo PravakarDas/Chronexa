@@ -21,10 +21,17 @@
 // - Milestone: an open milestone of the tasks' project; every selected task
 //   must belong to that project. Null removes the milestone link.
 //
-// Lock order (deadlock-free): actor → every client FOR SHARE in ascending
-// id order → every project FOR SHARE in ascending id order → every task
-// FOR UPDATE in ascending id order → related rows (parents on reopen,
-// statuses, milestone, employees) FOR SHARE.
+// Lock order (lockBulk, revised 2026-12-18): actor → the bulk advisory lock
+// of every project (id order) → every client FOR SHARE (id order) → every
+// project FOR SHARE (id order) → related task rows that are not selected
+// (parents of reopened tasks, predecessors of completed tasks) FOR SHARE
+// (id order) → every selected task FOR UPDATE (id order) → statuses,
+// milestone, employee rows FOR SHARE. This removes the waits found in the
+// review (a bulk change holding selected tasks while waiting for a parent
+// or predecessor held by a single-task change or another bulk change). It
+// is tested for those cases, not proven deadlock-free for every
+// combination: PostgreSQL detects any remaining cycle and rolls one side
+// back (all or nothing, nothing written).
 //
 // Optimistic concurrency: the request carries the version of every selected
 // task as the user saw it. Once every lock is held, and before any write,
@@ -33,7 +40,7 @@
 // inside the actor's scope). Each change is then re-validated under the
 // locks as well.
 import "server-only";
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { type DbExecutor, db } from "@/db";
 import { writeAudit } from "@/server/core/audit/write";
 import { type Actor, lockActor } from "@/server/core/authz/actor";
@@ -59,6 +66,7 @@ import { applyTaskStatusChange } from "./lifecycle-service";
 import {
   type ProjectState,
   type TaskRecord,
+  findTaskStatus,
   lockClientShared,
   lockEligibility,
   lockEmployeesShared,
@@ -67,7 +75,12 @@ import {
   rethrowTaskError,
   taskColumns,
 } from "./repository";
-import { task, taskAssignment } from "./schema";
+import {
+  type TaskStatusCategory,
+  task,
+  taskAssignment,
+  taskDependency,
+} from "./schema";
 import {
   bulkAssignSchema,
   bulkMilestoneSchema,
@@ -97,8 +110,32 @@ interface Locked {
 }
 
 /**
+ * Rows a bulk status change will lock beyond the selected tasks (the 0009
+ * trigger takes them FOR SHARE while each task is updated): the parent of
+ * every selected task that is reopened, and every predecessor of every
+ * selected task that is completed.
+ */
+interface RelatedRows {
+  reopening: boolean;
+  completing: boolean;
+}
+
+/**
  * Locks everything a bulk change needs, in the documented order, and
- * re-reads the tasks inside the actor's scope under lock.
+ * re-reads the tasks inside the actor's scope under lock:
+ *
+ *   actor → the bulk advisory lock of every project (id order) → clients
+ *   FOR SHARE (id order) → projects FOR SHARE (id order) → related task
+ *   rows that are not selected FOR SHARE (id order) → selected tasks FOR
+ *   UPDATE (id order) → (later) statuses, milestone, employee rows.
+ *
+ * The advisory lock serialises bulk changes of the same project, so two
+ * bulk changes never wait on each other's task rows. Related rows are
+ * locked before the selected ones, so a single-task change that holds one
+ * of them FOR UPDATE (completing or cancelling a parent, moving a task) is
+ * waited for while this transaction holds no task row. After the selected
+ * rows are locked, the related set is read again: a parent or predecessor
+ * that appeared meanwhile refuses the request as stale (nothing written).
  */
 async function lockBulk(
   tx: DbExecutor,
@@ -106,6 +143,7 @@ async function lockBulk(
   keys: readonly string[],
   selection: readonly { taskId: string; expectedVersion: number }[],
   registry: Registry,
+  related: RelatedRows = { reopening: false, completing: false },
 ): Promise<Locked> {
   const ids = selection.map((s) => s.taskId);
   const me = await lockActor(tx, actor, registry);
@@ -113,14 +151,25 @@ async function lockBulk(
   const viewGrant = authorize(me, "tasks.view", registry);
   const scope = scopeWhere(me, viewGrant, registry);
   const sorted = [...ids].sort();
+  const selected = new Set(sorted);
 
   const seen = await tx
-    .select({ id: task.id, projectId: task.projectId })
+    .select({
+      id: task.id,
+      projectId: task.projectId,
+      parentTaskId: task.parentTaskId,
+      statusCategory: task.statusCategory,
+    })
     .from(task)
     .where(and(inArray(task.id, sorted), scope));
   if (seen.length !== sorted.length) throw notFound(BULK_NOT_FOUND_MESSAGE);
 
   const projectIds = [...new Set(seen.map((t) => t.projectId))].sort();
+  for (const projectId of projectIds) {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`chronexa:task-bulk:${projectId}`}, 0))`,
+    );
+  }
   const clients = await tx
     .select({ id: project.id, clientId: project.clientId })
     .from(project)
@@ -136,6 +185,42 @@ async function lockBulk(
       projectId,
       await lockProjectForTasks(tx, me, projectId, registry),
     );
+  }
+
+  // Related rows first (FOR SHARE, id order; hidden rows included: only
+  // locked, never returned).
+  const relatedIds = async (
+    rows: { parentTaskId: string | null; statusCategory: TaskStatusCategory }[],
+  ): Promise<Set<string>> => {
+    const out = new Set<string>();
+    if (related.reopening) {
+      for (const r of rows) {
+        if (
+          r.parentTaskId &&
+          !OPEN_TASK_CATEGORIES.includes(r.statusCategory)
+        ) {
+          out.add(r.parentTaskId);
+        }
+      }
+    }
+    if (related.completing) {
+      const preds = await tx
+        .select({ id: taskDependency.predecessorTaskId })
+        .from(taskDependency)
+        .where(inArray(taskDependency.successorTaskId, sorted));
+      for (const p of preds) out.add(p.id);
+    }
+    for (const id of selected) out.delete(id);
+    return out;
+  };
+  const prelocked = await relatedIds(seen);
+  if (prelocked.size > 0) {
+    await tx
+      .select({ id: task.id })
+      .from(task)
+      .where(inArray(task.id, [...prelocked].sort()))
+      .orderBy(asc(task.id))
+      .for("share");
   }
 
   const tasks = await tx
@@ -154,6 +239,15 @@ async function lockBulk(
       staleTaskCodes: stale.map((t) => t.code),
       refresh: true,
     });
+  }
+  // The selected rows are locked: no dependency can be added to them now
+  // (additions lock both tasks), and parents and statuses are fixed. Any
+  // related row not locked above means the state moved: refuse.
+  if (related.reopening || related.completing) {
+    const now = await relatedIds(tasks);
+    if ([...now].some((id) => !prelocked.has(id))) {
+      throw conflict(BULK_STALE_MESSAGE, { staleTaskCodes: [], refresh: true });
+    }
   }
   return { me, viewGrant, tasks, projects };
 }
@@ -183,12 +277,21 @@ export async function bulkChangeStatus(
   const data = parseInput(bulkStatusSchema, input);
   try {
     return await db.transaction(async (tx) => {
+      // The target's category (read without a lock; applyTaskStatusChange
+      // locks and checks the status again) decides the related rows.
+      const target = await findTaskStatus(tx, data.statusId);
       const l = await lockBulk(
         tx,
         actor,
         ["tasks.change_status"],
         data.tasks,
         registry,
+        {
+          reopening: target
+            ? OPEN_TASK_CATEGORIES.includes(target.category)
+            : false,
+          completing: target?.category === "completed",
+        },
       );
       let changed = 0;
       let unchanged = 0;

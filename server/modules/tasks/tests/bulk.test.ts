@@ -566,3 +566,137 @@ describe("concurrency", () => {
     for (const id of ids) expect((await taskOf(id)).priority).toBe("low");
   });
 });
+
+describe("lock order with single-task changes (review 2026-12-18)", () => {
+  /**
+   * Another transaction holds `held` FOR UPDATE (as a single-task change
+   * does: completing, cancelling or moving that task). The bulk change must
+   * wait for it while holding no task row, so the other transaction can
+   * still lock `needed` (one of the bulk's selected tasks) without waiting.
+   */
+  async function waitsBeforeTaskRows(
+    held: string,
+    needed: string,
+    mode: "share" | "update",
+    bulk: () => Promise<unknown>,
+  ) {
+    const holder = await openConnection();
+    await holder.client.query("BEGIN");
+    await holder.client.query("SET LOCAL lock_timeout = '3s'");
+    await holder.client.query("select id from task where id = $1 for update", [
+      held,
+    ]);
+    const pending = errorCode(bulk());
+    await backendBlockedBy(holder.pid);
+    // Without the fix the bulk change would hold `needed` here: this would
+    // wait (lock timeout 55P03, or a deadlock 40P01).
+    await holder.client.query(`select id from task where id = $1 for ${mode}`, [
+      needed,
+    ]);
+    await holder.client.query("COMMIT");
+    expect(await pending).toBe("OK");
+  }
+
+  it("reopening a subtask while its parent is being completed (the parent waits on a selected predecessor)", async () => {
+    const p = await insertTask(pool, w.projectId, w.boss.user.id);
+    const c1 = await insertTask(pool, w.projectId, w.boss.user.id, {
+      parentId: p,
+    });
+    await completeTask(pool, c1);
+    const x = await insertTask(pool, w.projectId, w.boss.user.id);
+    await completeTask(pool, x);
+    await addDependency(pool, x, p); // completing p locks x FOR SHARE
+    const toDo = await statusId("To Do");
+    await waitsBeforeTaskRows(p, x, "share", async () =>
+      bulkChangeStatus(w.boss.actor, {
+        tasks: await sel([c1, x]),
+        statusId: toDo,
+      }),
+    );
+    for (const id of [c1, x])
+      expect((await taskOf(id)).statusCategory).toBe("open");
+  });
+
+  it("reopening a subtask while its parent is being cancelled with its open subtasks", async () => {
+    const p = await insertTask(pool, w.projectId, w.boss.user.id);
+    const c1 = await insertTask(pool, w.projectId, w.boss.user.id, {
+      parentId: p,
+    });
+    await completeTask(pool, c1);
+    const d = await insertTask(pool, w.projectId, w.boss.user.id, {
+      parentId: p,
+    });
+    const toDo = await statusId("To Do");
+    // The cascade locks the open sibling d FOR UPDATE.
+    await waitsBeforeTaskRows(p, d, "update", async () =>
+      bulkChangeStatus(w.boss.actor, {
+        tasks: await sel([c1, d]),
+        statusId: toDo,
+      }),
+    );
+    expect((await taskOf(c1)).statusCategory).toBe("open");
+  });
+
+  it("reopening a subtask while its parent is being moved under a selected task", async () => {
+    const p = await insertTask(pool, w.projectId, w.boss.user.id);
+    const c1 = await insertTask(pool, w.projectId, w.boss.user.id, {
+      parentId: p,
+    });
+    await completeTask(pool, c1);
+    const n = await insertTask(pool, w.projectId, w.boss.user.id);
+    await completeTask(pool, n);
+    const toDo = await statusId("To Do");
+    // Moving p under n locks n FOR SHARE.
+    await waitsBeforeTaskRows(p, n, "share", async () =>
+      bulkChangeStatus(w.boss.actor, {
+        tasks: await sel([c1, n]),
+        statusId: toDo,
+      }),
+    );
+  });
+
+  it("completing a task while its predecessor is being changed", async () => {
+    const r = await insertTask(pool, w.projectId, w.boss.user.id);
+    await completeTask(pool, r);
+    const x = await insertTask(pool, w.projectId, w.boss.user.id);
+    await addDependency(pool, r, x);
+    const y = await insertTask(pool, w.projectId, w.boss.user.id);
+    const done = await statusId("Done");
+    await waitsBeforeTaskRows(r, y, "update", async () =>
+      bulkChangeStatus(w.boss.actor, {
+        tasks: await sel([x, y]),
+        statusId: done,
+      }),
+    );
+    for (const id of [x, y])
+      expect((await taskOf(id)).statusCategory).toBe("completed");
+  });
+
+  it("bulk changes of one project run one after the other (advisory lock)", async () => {
+    const p = await insertTask(pool, w.projectId, w.boss.user.id);
+    const c1 = await insertTask(pool, w.projectId, w.boss.user.id, {
+      parentId: p,
+    });
+    await completeTask(pool, c1);
+    const z = await insertTask(pool, w.projectId, w.boss.user.id);
+    const toDo = await statusId("To Do");
+    for (let round = 0; round < 5; round += 1) {
+      const [a, b] = await Promise.all([
+        errorCode(
+          bulkChangeStatus(w.boss.actor, {
+            tasks: await sel([c1]),
+            statusId: toDo,
+          }),
+        ),
+        errorCode(
+          bulkChangePriority(w.boss.actor, {
+            tasks: await sel([p, z]),
+            priority: round % 2 ? "low" : "high",
+          }),
+        ),
+      ]);
+      expect([a, b]).toEqual(["OK", "OK"]);
+      await completeTask(pool, c1);
+    }
+  });
+});
