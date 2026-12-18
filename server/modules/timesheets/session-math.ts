@@ -30,6 +30,9 @@ export const SESSION_OVERLAP_MESSAGE =
   "Work sessions of one entry cannot overlap.";
 export const SESSION_TOTAL_MESSAGE =
   "The sessions of one entry must total at most 24 hours.";
+/** Clock difference allowed for a session's end; the 0013 session guard allows the same. */
+export const SESSION_END_TOLERANCE_MS = 5 * 60_000;
+
 export const SESSION_FUTURE_MESSAGE =
   "A work session cannot end in the future.";
 
@@ -37,7 +40,7 @@ export const SESSION_FUTURE_MESSAGE =
  * Turns typed sessions on `workDate` into exact instants (company
  * timezone), sorted by start. Refuses malformed times, equal start and end
  * without fullDay, overlaps inside the entry, a total over 24 hours and
- * sessions ending after `now`. Touching sessions (one ends when the next
+ * sessions ending more than five minutes after `now`. Touching sessions (one ends when the next
  * starts) do not overlap.
  */
 export function computeSessions(
@@ -59,7 +62,7 @@ export function computeSessions(
       timeZone,
     );
     const endedAt = new Date(startedAt.getTime() + span.minutes * 60_000);
-    if (endedAt.getTime() > now.getTime()) {
+    if (endedAt.getTime() > now.getTime() + SESSION_END_TOLERANCE_MS) {
       return { ok: false, message: SESSION_FUTURE_MESSAGE, index };
     }
     out.push({

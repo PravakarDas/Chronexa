@@ -16,9 +16,9 @@
 //   7. sessions: superseded and inserted under the entry's row lock
 // Out-of-scope and missing entries, projects and tasks are all NOT_FOUND.
 import "server-only";
-import { type SQL, and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DbExecutor } from "@/db";
-import { companyTimeZone } from "@/lib/company-time";
+import { companyTimeZone, instantToCompanyLocal } from "@/lib/company-time";
 import type { Actor } from "@/server/core/authz/actor";
 import { type Grant, grantOf } from "@/server/core/authz/authorize";
 import { conflict, notFound } from "@/server/core/authz/errors";
@@ -142,18 +142,9 @@ function closedOn(r: {
 }): string | null {
   if (r.statusCategory === "completed") return r.actualCompletionDate;
   if (r.statusCategory === "cancelled" && r.cancelledAt) {
-    return companyDateSql(r.cancelledAt);
+    return instantToCompanyLocal(r.cancelledAt).date;
   }
   return null;
-}
-
-function companyDateSql(at: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: companyTimeZone(),
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(at);
 }
 
 /** A project inside the actor's projects.view scope, optionally locked. */
@@ -538,9 +529,4 @@ export async function coversWholeProject(
 /** timesheets.view grant or null (module off, not granted). */
 export function viewGrantOf(actor: Actor, registry: Registry): Grant | null {
   return grantOf(actor, "timesheets.view", registry);
-}
-
-/** AND of defined conditions. */
-export function all(...conds: (SQL | undefined)[]): SQL | undefined {
-  return and(...conds.filter((c): c is SQL => c !== undefined));
 }

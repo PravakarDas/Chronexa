@@ -6,16 +6,16 @@ Working rule: Claude writes code, tests and migration SQL but never runs builds,
 
 ## Batches and tasks
 
-| Task | Content                                                                                          | Batch | Status (2026-12-18)                                                   |
-| ---- | ------------------------------------------------------------------------------------------------ | ----- | --------------------------------------------------------------------- |
-| TS1  | Decisions, plan, documentation                                                                   | 1     | Written                                                               |
-| TS2  | Schema, migration 0013, database guards, runtime privileges, test reset                          | 1     | Schema written; **0013 not generated**; guard SQL drafted (see below) |
-| TS3  | Registry module, scope SQL, repository and lock helpers, errors, audit redaction, time utilities | 1     | Written                                                               |
-| TS4  | Time entry services (create, update, void, move, read, list, warnings, form options), actions    | 1     | Written                                                               |
-| TS5  | Planned hours, billing default, roll-ups, reports, activity, Finance read interface, public API  | 1     | Written                                                               |
-| TS6  | Timesheets pages and dialogs                                                                     | 2     | Not started                                                           |
-| TS7  | Project, task and dashboard UI integration, HTTP tests                                           | 2     | Not started                                                           |
-| TS8  | Final review and documentation                                                                   | 2     | Not started                                                           |
+| Task | Content                                                                                          | Batch | Status (2026-12-18)                                          |
+| ---- | ------------------------------------------------------------------------------------------------ | ----- | ------------------------------------------------------------ |
+| TS1  | Decisions, plan, documentation                                                                   | 1     | Written                                                      |
+| TS2  | Schema, migration 0013, database guards, runtime privileges, test reset                          | 1     | Written; 0013 generated, guard SQL appended; **not applied** |
+| TS3  | Registry module, scope SQL, repository and lock helpers, errors, audit redaction, time utilities | 1     | Written                                                      |
+| TS4  | Time entry services (create, update, void, move, read, list, warnings, form options), actions    | 1     | Written                                                      |
+| TS5  | Planned hours, billing default, roll-ups, reports, activity, Finance read interface, public API  | 1     | Written                                                      |
+| TS6  | Timesheets pages and dialogs                                                                     | 2     | Not started                                                  |
+| TS7  | Project, task and dashboard UI integration, HTTP tests                                           | 2     | Not started                                                  |
+| TS8  | Final review and documentation                                                                   | 2     | Not started                                                  |
 
 ## Approved decisions
 
@@ -77,7 +77,7 @@ Also approved: manual entry only (no timer, attendance, approval workflow or QA 
 - Utilities: `lib/duration.ts` (new), `lib/company-time.ts` (local time ↔ instant, Sunday weeks).
 - Module: `server/modules/timesheets/{schema,constants,scope-sql,repository,errors,validation,session-math,entry-service,options-service,budget-service,rollup,report-service,activity-service,public-api,actions}.ts`.
 - Registry: `server/core/registry/modules/timesheets.ts`, `server/core/registry/index.ts`.
-- Database: `db/index.ts`, `drizzle.config.ts`, `db/provisioning/runtime-privileges.sql`, `db/drafts/0013_timesheets_custom.sql` (draft guard SQL, not a migration), `test/db.ts`.
+- Database: `db/index.ts`, `drizzle.config.ts`, `db/provisioning/runtime-privileges.sql`, `db/migrations/0013_timesheets.sql` (generated, then the guard SQL appended), `test/db.ts`.
 - Tests: `server/modules/timesheets/tests/*`, `server/core/registry/tests/registry.test.ts`, `server/modules/access/tests/db-hardening.test.ts`.
 
 ## Migration 0013 checkpoint

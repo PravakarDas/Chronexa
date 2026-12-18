@@ -119,16 +119,16 @@ describe("computeSessions", () => {
     expect(over).toEqual({ ok: false, message: SESSION_TOTAL_MESSAGE });
   });
 
-  it("refuses sessions that end in the future", () => {
+  it("refuses sessions that end more than five minutes in the future", () => {
     const now = new Date("2026-12-10T05:00:00Z"); // 11:00 in Dhaka
     expect(
-      computeSessions("2026-12-10", [{ start: "09:00", end: "11:00" }], now, TZ)
+      computeSessions("2026-12-10", [{ start: "09:00", end: "11:05" }], now, TZ)
         .ok,
     ).toBe(true);
     expect(
       computeSessions(
         "2026-12-10",
-        [{ start: "09:00", end: "11:01" }],
+        [{ start: "09:00", end: "11:06" }],
         now,
         TZ,
       ),

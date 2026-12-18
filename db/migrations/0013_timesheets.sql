@@ -1,13 +1,127 @@
--- DRAFT — NOT A MIGRATION. Drizzle never reads this folder.
---
--- Custom SQL for migration 0013 (Timesheets & Time Tracking). After the
--- user generates 0013 with `pnpm db:generate --name timesheets`, this text
--- is appended (by Claude, on request) below the generated statements of
--- db/migrations/0013_timesheets.sql, each statement followed by
--- `--> statement-breakpoint`, exactly like the custom SQL of 0007, 0009 and
--- 0011. The journal and snapshot are produced by drizzle-kit only; they are
--- never written by hand. Do not apply 0013 before 0011 and 0012 are
--- verified and applied.
+CREATE TYPE "public"."time_entry_mode" AS ENUM('duration', 'sessions');--> statement-breakpoint
+CREATE TABLE "project_time_setting" (
+	"project_id" uuid PRIMARY KEY NOT NULL,
+	"billable_by_default" boolean DEFAULT true NOT NULL,
+	"version" integer DEFAULT 1 NOT NULL,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "project_time_setting_version_ck" CHECK ("project_time_setting"."version" >= 1)
+);
+--> statement-breakpoint
+CREATE TABLE "time_budget" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"project_id" uuid NOT NULL,
+	"task_id" uuid,
+	"proposed_minutes" integer,
+	"approved_minutes" integer,
+	"estimated_minutes" integer,
+	"version" integer DEFAULT 1 NOT NULL,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "time_budget_values_ck" CHECK (("time_budget"."proposed_minutes" is null or "time_budget"."proposed_minutes" between 0 and 6000000)
+      and ("time_budget"."approved_minutes" is null or "time_budget"."approved_minutes" between 0 and 6000000)
+      and ("time_budget"."estimated_minutes" is null or "time_budget"."estimated_minutes" between 0 and 6000000)),
+	CONSTRAINT "time_budget_version_ck" CHECK ("time_budget"."version" >= 1)
+);
+--> statement-breakpoint
+CREATE TABLE "time_entry" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"user_id" uuid NOT NULL,
+	"project_id" uuid NOT NULL,
+	"task_id" uuid,
+	"work_date" date NOT NULL,
+	"mode" time_entry_mode NOT NULL,
+	"entered_minutes" integer,
+	"sessions_minutes" integer,
+	"override_minutes" integer,
+	"override_reason" varchar(500),
+	"duration_minutes" integer NOT NULL,
+	"billable_minutes" integer NOT NULL,
+	"non_billable_minutes" integer GENERATED ALWAYS AS (duration_minutes - billable_minutes) STORED,
+	"description" text,
+	"client_request_id" uuid NOT NULL,
+	"request_hash" varchar(64) NOT NULL,
+	"voided_at" timestamp with time zone,
+	"voided_by" uuid,
+	"void_reason" varchar(500),
+	"replaced_by_entry_id" uuid,
+	"version" integer DEFAULT 1 NOT NULL,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "time_entry_id_user_uq" UNIQUE("id","user_id"),
+	CONSTRAINT "time_entry_duration_range_ck" CHECK ("time_entry"."duration_minutes" between 1 and 1440),
+	CONSTRAINT "time_entry_entered_range_ck" CHECK ("time_entry"."entered_minutes" is null or "time_entry"."entered_minutes" between 1 and 1440),
+	CONSTRAINT "time_entry_sessions_range_ck" CHECK ("time_entry"."sessions_minutes" is null or "time_entry"."sessions_minutes" between 1 and 1440),
+	CONSTRAINT "time_entry_override_range_ck" CHECK ("time_entry"."override_minutes" is null or "time_entry"."override_minutes" between 1 and 1440),
+	CONSTRAINT "time_entry_mode_ck" CHECK (("time_entry"."mode" = 'duration' and "time_entry"."entered_minutes" is not null and "time_entry"."sessions_minutes" is null
+            and "time_entry"."override_minutes" is null and "time_entry"."override_reason" is null)
+       or ("time_entry"."mode" = 'sessions' and "time_entry"."entered_minutes" is null and "time_entry"."sessions_minutes" is not null
+            and ("time_entry"."override_minutes" is null) = ("time_entry"."override_reason" is null))),
+	CONSTRAINT "time_entry_duration_ck" CHECK ("time_entry"."duration_minutes" = coalesce("time_entry"."override_minutes", "time_entry"."entered_minutes", "time_entry"."sessions_minutes")),
+	CONSTRAINT "time_entry_billable_ck" CHECK ("time_entry"."billable_minutes" between 0 and "time_entry"."duration_minutes"),
+	CONSTRAINT "time_entry_override_reason_ck" CHECK ("time_entry"."override_reason" is null or length(trim("time_entry"."override_reason")) > 0),
+	CONSTRAINT "time_entry_description_ck" CHECK ("time_entry"."description" is null or (length("time_entry"."description") <= 2000 and length(trim("time_entry"."description")) > 0)),
+	CONSTRAINT "time_entry_request_hash_ck" CHECK ("time_entry"."request_hash" ~ '^[0-9a-f]{64}$'),
+	CONSTRAINT "time_entry_void_ck" CHECK (("time_entry"."voided_at" is null) = ("time_entry"."void_reason" is null)
+        and ("time_entry"."void_reason" is null or length(trim("time_entry"."void_reason")) > 0)
+        and ("time_entry"."replaced_by_entry_id" is null or "time_entry"."voided_at" is not null)),
+	CONSTRAINT "time_entry_replaced_not_self_ck" CHECK ("time_entry"."replaced_by_entry_id" is null or "time_entry"."replaced_by_entry_id" <> "time_entry"."id"),
+	CONSTRAINT "time_entry_version_ck" CHECK ("time_entry"."version" >= 1)
+);
+--> statement-breakpoint
+CREATE TABLE "time_entry_session" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"time_entry_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"started_at" timestamp with time zone NOT NULL,
+	"ended_at" timestamp with time zone NOT NULL,
+	"minutes" integer GENERATED ALWAYS AS ((extract(epoch from (ended_at - started_at)) / 60)::integer) STORED,
+	"superseded_at" timestamp with time zone,
+	"superseded_by" uuid,
+	"created_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "time_entry_session_order_ck" CHECK ("time_entry_session"."ended_at" > "time_entry_session"."started_at" and "time_entry_session"."ended_at" - "time_entry_session"."started_at" <= interval '24 hours'),
+	CONSTRAINT "time_entry_session_whole_minutes_ck" CHECK (extract(epoch from "time_entry_session"."started_at") % 60 = 0 and extract(epoch from "time_entry_session"."ended_at") % 60 = 0),
+	CONSTRAINT "time_entry_session_superseded_ck" CHECK ("time_entry_session"."superseded_at" is null or "time_entry_session"."superseded_at" >= "time_entry_session"."created_at")
+);
+--> statement-breakpoint
+ALTER TABLE "project_time_setting" ADD CONSTRAINT "project_time_setting_project_id_project_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."project"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "project_time_setting" ADD CONSTRAINT "project_time_setting_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "project_time_setting" ADD CONSTRAINT "project_time_setting_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_budget" ADD CONSTRAINT "time_budget_project_id_project_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."project"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_budget" ADD CONSTRAINT "time_budget_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_budget" ADD CONSTRAINT "time_budget_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_budget" ADD CONSTRAINT "time_budget_task_fk" FOREIGN KEY ("project_id","task_id") REFERENCES "public"."task"("project_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry" ADD CONSTRAINT "time_entry_user_id_employee_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."employee"("user_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry" ADD CONSTRAINT "time_entry_project_id_project_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."project"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry" ADD CONSTRAINT "time_entry_voided_by_user_id_fk" FOREIGN KEY ("voided_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry" ADD CONSTRAINT "time_entry_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry" ADD CONSTRAINT "time_entry_updated_by_user_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry" ADD CONSTRAINT "time_entry_task_fk" FOREIGN KEY ("project_id","task_id") REFERENCES "public"."task"("project_id","id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry" ADD CONSTRAINT "time_entry_replaced_by_fk" FOREIGN KEY ("replaced_by_entry_id") REFERENCES "public"."time_entry"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry_session" ADD CONSTRAINT "time_entry_session_superseded_by_user_id_fk" FOREIGN KEY ("superseded_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry_session" ADD CONSTRAINT "time_entry_session_created_by_user_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "time_entry_session" ADD CONSTRAINT "time_entry_session_entry_fk" FOREIGN KEY ("time_entry_id","user_id") REFERENCES "public"."time_entry"("id","user_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "time_budget_project_uq" ON "time_budget" USING btree ("project_id") WHERE "time_budget"."task_id" is null;--> statement-breakpoint
+CREATE UNIQUE INDEX "time_budget_task_uq" ON "time_budget" USING btree ("task_id") WHERE "time_budget"."task_id" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "time_entry_request_uq" ON "time_entry" USING btree ("created_by","client_request_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "time_entry_replaced_by_uq" ON "time_entry" USING btree ("replaced_by_entry_id") WHERE "time_entry"."replaced_by_entry_id" is not null;--> statement-breakpoint
+CREATE INDEX "time_entry_user_date_idx" ON "time_entry" USING btree ("user_id","work_date");--> statement-breakpoint
+CREATE INDEX "time_entry_project_date_idx" ON "time_entry" USING btree ("project_id","work_date");--> statement-breakpoint
+CREATE INDEX "time_entry_project_task_idx" ON "time_entry" USING btree ("project_id","task_id");--> statement-breakpoint
+CREATE INDEX "time_entry_task_idx" ON "time_entry" USING btree ("task_id") WHERE "time_entry"."task_id" is not null;--> statement-breakpoint
+CREATE INDEX "time_entry_work_date_idx" ON "time_entry" USING btree ("work_date");--> statement-breakpoint
+CREATE INDEX "time_entry_session_entry_current_idx" ON "time_entry_session" USING btree ("time_entry_id") WHERE "time_entry_session"."superseded_at" is null;--> statement-breakpoint
+CREATE INDEX "time_entry_session_user_current_idx" ON "time_entry_session" USING btree ("user_id","started_at") WHERE "time_entry_session"."superseded_at" is null;--> statement-breakpoint
+-- ---------------------------------------------------------------- guards
+-- Timesheets (TS2). Custom SQL below this line; the statements above were
+-- generated by drizzle-kit from server/modules/timesheets/schema.ts.
 --
 -- Messages are matched exactly by server/modules/timesheets/constants.ts
 -- (TIME_DB_MESSAGES) and contain no record values.

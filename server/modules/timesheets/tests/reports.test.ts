@@ -228,6 +228,26 @@ describe("employee, team and dashboard summaries", () => {
     expect(team.employees[0].total.durationMinutes).toBe(20);
   });
 
+  it("are partial at timesheets All when projects.view hides projects", async () => {
+    const { projectId: hidden } = await makeProject(w.boss.actor);
+    await recordTime(w.boss.actor, hidden, { minutes: 10 });
+    await recordTime(worker.actor, w.projectId, { minutes: 20 });
+    const lead = await teamMember(
+      w.projectId,
+      [["projects.view", "assigned"], ...timeAt("all")],
+      "Lead All Time",
+    );
+    const s = await employeeTimeSummary(lead.actor, {
+      from: daysAgo(7),
+      to: today(),
+    });
+    expect(s.total.durationMinutes).toBe(20);
+    expect(s.complete).toBe(false);
+    const team = await teamTimeSummary(lead.actor, { weekOf: daysAgo(1) });
+    expect(team.complete).toBe(false);
+    expect((await dashboardTimeSummary(lead.actor)).team?.complete).toBe(false);
+  });
+
   it("dashboard: my today and week; team only beyond Own scope", async () => {
     await recordTime(worker.actor, w.projectId, {
       minutes: 20,
@@ -268,6 +288,7 @@ describe("Finance interface", () => {
       ]);
     }
     expect(page.nextAfter).toBeNull();
+    expect(page.complete).toBe(true);
     const after = await timeQuantitiesForFinance(w.boss.actor, {
       from: daysAgo(30),
       to: today(),
@@ -310,5 +331,6 @@ describe("Finance interface", () => {
       to: today(),
     });
     expect(r.rows).toEqual([]);
+    expect(r.complete).toBe(false);
   });
 });

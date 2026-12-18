@@ -364,7 +364,7 @@ Tests: `server/modules/tasks/tests/completion-guard.test.ts` — migration text,
 
 ## Timesheets (migration 0013)
 
-Status (2026-12-18): **not generated.** The schema is written (`server/modules/timesheets/schema.ts`, registered in `db/index.ts` and `drizzle.config.ts`). The user generates the migration with `pnpm db:generate --name timesheets` (expected `0013_timesheets.sql`, journal idx 13); Claude then appends the custom SQL drafted in `db/drafts/0013_timesheets_custom.sql` (not a migration; Drizzle never reads `db/drafts/`). Journal and snapshot come only from drizzle-kit. Migrations 0000–0012 are unchanged. **Do not apply 0013 before 0011 and 0012 are verified and applied** (as of 2026-12-18 the development database has 0000–0010 only).
+Status (2026-12-18): **generated, custom SQL appended, not applied.** The user generated `db/migrations/0013_timesheets.sql` (journal idx 13, `meta/0013_snapshot.json`) with `pnpm db:generate --name timesheets`; the generated part holds only the enum `time_entry_mode` and the four tables with their keys, indexes and checks. Claude appended the custom guard SQL below the generated statements (marked `-- guards`) and deleted the draft `db/drafts/0013_timesheets_custom.sql`. Journal and snapshot come only from drizzle-kit. Migrations 0000–0012 are unchanged. **Do not apply 0013 before 0011 and 0012 are verified and applied** (as of 2026-12-18 the development database has 0000–0010 only).
 
 Tables:
 

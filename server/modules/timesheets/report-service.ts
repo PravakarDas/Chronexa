@@ -84,6 +84,16 @@ function shown(t: ActualTotals, billingRead: boolean): TimeTotals {
     : { durationMinutes: t.durationMinutes };
 }
 
+/**
+ * Whether the viewer sees every project (projects.view without limit). At
+ * timesheets.view All, entries are still limited to visible projects, so a
+ * cross-project total is complete only then.
+ */
+function seesAllProjects(actor: Actor, registry: Registry): boolean {
+  const { projects } = viewScopes(actor, registry);
+  return projectVisibleCondition(actor.userId, projects) === undefined;
+}
+
 function assertRange(from: string, to: string) {
   if (daysBetween(from, to) + 1 > MAX_REPORT_RANGE_DAYS) {
     throw validation(
@@ -303,7 +313,7 @@ export async function employeeTimeSummary(
   const viewGrant = authorize(actor, "timesheets.view", registry);
   const f = parseInput(employeeSummarySchema, input);
   assertRange(f.from, f.to);
-  let complete = viewGrant.scope === "all";
+  let complete = viewGrant.scope === "all" && seesAllProjects(actor, registry);
   let projectCond: SQL | undefined;
   if (f.projectId) {
     const p = await findVisibleProject(db, actor, f.projectId, registry);
@@ -389,7 +399,12 @@ export async function teamTimeSummary(
       };
     })
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { weekStart, dates, employees, complete: viewGrant.scope === "all" };
+  return {
+    weekStart,
+    dates,
+    employees,
+    complete: viewGrant.scope === "all" && seesAllProjects(actor, registry),
+  };
 }
 
 // ---------------------------------------------------------------- projects
@@ -782,13 +797,19 @@ export interface FinanceTimeRow {
  * snapshots, currencies and profitability, keyed by entry id and version.
  * Needs timesheets.view_reports, timesheets.view at All and billing Read.
  * Visible projects only (the own-entry exception does not apply); voided
- * entries excluded; keyset pagination by entry id.
+ * entries excluded; keyset pagination by entry id. `complete` is false
+ * when the reader's projects.view scope hides projects (their rows are left
+ * out, never returned).
  */
 export async function timeQuantitiesForFinance(
   actor: Actor,
   input: unknown,
   registry: Registry = appRegistry,
-): Promise<{ rows: FinanceTimeRow[]; nextAfter: string | null }> {
+): Promise<{
+  rows: FinanceTimeRow[];
+  nextAfter: string | null;
+  complete: boolean;
+}> {
   authorize(actor, "timesheets.view_reports", registry);
   const viewGrant = authorize(actor, "timesheets.view", registry);
   if (viewGrant.scope !== "all") {
@@ -841,5 +862,6 @@ export async function timeQuantitiesForFinance(
     })),
     nextAfter:
       rows.length > FINANCE_PAGE_SIZE ? page[page.length - 1].entryId : null,
+    complete: visibleProject === undefined,
   };
 }
