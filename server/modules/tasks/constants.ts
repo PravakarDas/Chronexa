@@ -191,6 +191,15 @@ export const DUE_SOON_DAYS = 7;
  * compares these with migration 0011. The read-only project and client
  * messages are shared with migration 0009.
  */
+/**
+ * Messages of the migration 0012 completion guard. The open-subtask message
+ * is the one 0009 uses, so the application maps both triggers the same way.
+ */
+export const TASK_COMPLETION_DB_MESSAGES = {
+  openSubtasks: "A task cannot be completed while it has open subtasks",
+  isolation: "Tasks can only be completed in a READ COMMITTED transaction",
+} as const;
+
 export const TASK_COMMENT_DB_MESSAGES = {
   commentDelete: "Task comments cannot be deleted",
   commentStart: "A new task comment must start unedited and not removed",

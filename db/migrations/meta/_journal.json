@@ -85,6 +85,13 @@
       "when": 1797496718253,
       "tag": "0011_task_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797576051899,
+      "tag": "0012_task_completion_descendants",
+      "breakpoints": true
     }
   ]
 }

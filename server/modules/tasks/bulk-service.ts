@@ -23,15 +23,23 @@
 //
 // Lock order (lockBulk, revised 2026-12-18): actor → the bulk advisory lock
 // of every project (id order) → every client FOR SHARE (id order) → every
-// project FOR SHARE (id order) → related task rows that are not selected
-// (parents of reopened tasks, predecessors of completed tasks) FOR SHARE
-// (id order) → every selected task FOR UPDATE (id order) → statuses,
-// milestone, employee rows FOR SHARE. This removes the waits found in the
-// review (a bulk change holding selected tasks while waiting for a parent
-// or predecessor held by a single-task change or another bulk change). It
-// is tested for those cases, not proven deadlock-free for every
-// combination: PostgreSQL detects any remaining cycle and rolls one side
-// back (all or nothing, nothing written).
+// project FOR SHARE (id order) → first pass, in id order: related task rows
+// that are not selected (parents of reopened tasks, predecessors of
+// completed tasks) FOR SHARE, and selected parents of selected closed tasks
+// FOR UPDATE → every selected task FOR UPDATE (id order) → statuses,
+// milestone, employee rows FOR SHARE. Single reopenings lock the parent
+// before the task (the same "related rows first" rule).
+//
+// Tested for the waits found in the reviews (a parent completed, cancelled,
+// moved or reopened under; a predecessor changed; a selected parent and
+// child while the child is reopened on its own; two bulk changes). NOT
+// deadlock-free for every combination: a single move locks the moved task
+// before its new parent, so a bulk change selecting both can still form a
+// cycle. Closing that needs one id-ordered locking protocol across every
+// task service (including the rows the 0009 triggers lock), which is a
+// larger change. PostgreSQL detects such a cycle and rolls one transaction
+// back whole; it is reported as a retryable conflict ("Another change
+// happened at the same time. Please try again."), nothing written.
 //
 // Optimistic concurrency: the request carries the version of every selected
 // task as the user saw it. Once every lock is held, and before any write,
@@ -214,13 +222,27 @@ async function lockBulk(
     return out;
   };
   const prelocked = await relatedIds(seen);
-  if (prelocked.size > 0) {
+  // A selected task that is the parent of a selected closed task is locked
+  // in this first pass too (FOR UPDATE), whatever the operation: a single
+  // reopening of that subtask locks the parent before the subtask
+  // (lockTaskForChange sharedFirst), so both transactions start at the
+  // parent and one simply waits for the other.
+  const selectedParents = new Set(
+    seen
+      .filter(
+        (r) =>
+          r.parentTaskId !== null &&
+          selected.has(r.parentTaskId) &&
+          !OPEN_TASK_CATEGORIES.includes(r.statusCategory),
+      )
+      .map((r) => r.parentTaskId as string),
+  );
+  for (const id of [...new Set([...prelocked, ...selectedParents])].sort()) {
     await tx
       .select({ id: task.id })
       .from(task)
-      .where(inArray(task.id, [...prelocked].sort()))
-      .orderBy(asc(task.id))
-      .for("share");
+      .where(eq(task.id, id))
+      .for(selectedParents.has(id) ? "update" : "share");
   }
 
   const tasks = await tx

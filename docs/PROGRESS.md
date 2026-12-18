@@ -830,3 +830,14 @@ Migration 0011: **not applied** (development database application not confirmed)
 **Tests added or changed:** `server/core/tests/confirmation-token.test.ts`; `features/projects/lib/tests/cancel-confirmation.test.ts`; `server/modules/tasks/tests/project-lifecycle.test.ts` (privacy: no task permissions, narrow scope, Super Admin, Tasks disabled, hidden counts, stale, tampered and borrowed tokens, revocation, atomicity; audit marker); `completion-guard.test.ts`; `bulk.test.ts` (lock order).
 
 **Status:** implementation complete, verification incomplete; migration 0011 application not confirmed; 0012 not generated. **NOT RUN — Awaiting manual execution by the user.**
+
+### T8–T15 — migration 0012 and final database hardening (2026-12-18)
+
+The user generated `db/migrations/0012_task_completion_descendants.sql` (custom, journal idx 12). No database inspection results were provided with the request.
+
+1. **Migration 0012 written (not applied):** `chronexa_task_open_descendants_guard()` and trigger `task_guard_open_descendants` (fires after `task_guard`): completion refused while any descendant at any depth is open or on hold, including below cancelled subtasks; completion refused outside READ COMMITTED (stricter: SERIALIZABLE now refused too, see DATABASE.md). No new locks, no data or privilege changes, 0000–0011 untouched. Messages in `TASK_COMPLETION_DB_MESSAGES`.
+2. **`completion-guard.test.ts` completed:** direct SQL at every depth, max depth, closed trees, READ COMMITTED races against completion (insert, reopen, move; parent level both orders; below a cancelled subtask), REPEATABLE READ / SERIALIZABLE refusals, historical inconsistent rows and the read-only check query.
+3. **Bulk lock order:** single reopenings lock the parent before the task (`lockTaskForChange` `sharedFirst`); bulk locks selected parents of selected closed tasks in its first pass. Tests: bulk vs single reopening of a selected child (waits at the parent, stale refusal, nothing written); real services run together (no deadlock conflict); the remaining move cycle forced as a real deadlock (retryable conflict, rows and audit unchanged, retry succeeds). **Not deadlock-free:** a bulk change and a single move of a selected task under another selected task can still deadlock; rolled back whole.
+4. **Token review:** no change needed in the token; tests get a synthetic secret from `test/setup.ts` when none is configured (SECURITY.md).
+
+**Status:** implementation complete, verification incomplete; 0011 and 0012 not applied. **NOT RUN — Awaiting manual execution by the user.**

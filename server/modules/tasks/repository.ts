@@ -280,7 +280,17 @@ export async function lockTaskForChange(
   keys: readonly string[],
   taskId: string,
   registry: Registry,
-  opts: { expectedVersion?: number; allowClosedProject?: boolean } = {},
+  opts: {
+    expectedVersion?: number;
+    allowClosedProject?: boolean;
+    /**
+     * Task rows to lock FOR SHARE before the target (id order), given the
+     * task as seen before locking: the shared "related rows first" rule
+     * (bulk changes follow it too). The version check catches a target that
+     * changed in between.
+     */
+    sharedFirst?: (seen: TaskRecord) => string[];
+  } = {},
 ): Promise<{
   me: Actor;
   viewGrant: Grant;
@@ -295,6 +305,18 @@ export async function lockTaskForChange(
   const locked = await lockProjectForTasks(tx, me, seen.projectId, registry, {
     allowClosed: opts.allowClosedProject,
   });
+  const first = [...new Set(opts.sharedFirst?.(seen) ?? [])]
+    .filter((id) => id !== seen.id)
+    .sort();
+  if (first.length > 0) {
+    // Hidden rows included: only locked, never returned.
+    await tx
+      .select({ id: task.id })
+      .from(task)
+      .where(inArray(task.id, first))
+      .orderBy(asc(task.id))
+      .for("share");
+  }
   const target = await findTaskInScope(
     tx,
     me,

@@ -16,6 +16,7 @@ import {
   bulkChangeStatus,
 } from "@/server/modules/tasks/bulk-service";
 import { BULK_TASK_LIMIT } from "@/server/modules/tasks/constants";
+import { changeTaskStatus } from "@/server/modules/tasks/lifecycle-service";
 import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import {
@@ -30,6 +31,7 @@ import {
   completeTask,
   insertMilestone,
   insertTask,
+  setTaskStatus,
 } from "./helpers";
 import {
   TASKS_ALL,
@@ -698,5 +700,149 @@ describe("lock order with single-task changes (review 2026-12-18)", () => {
       expect([a, b]).toEqual(["OK", "OK"]);
       await completeTask(pool, c1);
     }
+  });
+});
+
+describe("a selected parent and child while the child is reopened on its own", () => {
+  const RETRY = "Another change happened at the same time. Please try again.";
+
+  async function settle(p: Promise<unknown>) {
+    try {
+      await p;
+      return null;
+    } catch (e) {
+      return e as { code: string; message: string };
+    }
+  }
+
+  it("both start at the parent: the bulk change waits holding no task row, then sees the reopening", async () => {
+    const p = await insertTask(pool, w.projectId, w.boss.user.id);
+    const c = await insertTask(pool, w.projectId, w.boss.user.id, {
+      parentId: p,
+    });
+    await completeTask(pool, c);
+    const selected = await sel([p, c]);
+    const inProgress = await statusId("In Progress");
+
+    // The single reopening's lock order: parent FOR SHARE, then the task.
+    const single = await openConnection();
+    await single.client.query("BEGIN");
+    await single.client.query("SET LOCAL lock_timeout = '3s'");
+    await single.client.query("select id from task where id = $1 for share", [
+      p,
+    ]);
+    const pending = settle(
+      bulkChangeStatus(w.boss.actor, { tasks: selected, statusId: inProgress }),
+    );
+    await backendBlockedBy(single.pid);
+    // Whatever the id order, the bulk change holds neither task yet.
+    await single.client.query("select id from task where id = $1 for update", [
+      c,
+    ]);
+    await setTaskStatus(single.client, c, "To Do");
+    await single.client.query("COMMIT");
+
+    const err = await pending;
+    expect(err).toMatchObject({
+      code: "CONFLICT",
+      message: BULK_STALE_MESSAGE,
+    });
+    expect((await taskOf(c)).statusCategory).toBe("open"); // the reopening
+    expect((await taskOf(p)).statusId).not.toBe(inProgress); // nothing from the bulk
+    expect(await auditOf("task", p)).toEqual([]);
+  });
+
+  it("the real services, run together, never deadlock", async () => {
+    const p = await insertTask(pool, w.projectId, w.boss.user.id);
+    const c = await insertTask(pool, w.projectId, w.boss.user.id, {
+      parentId: p,
+    });
+    const [toDo, blocked] = [
+      await statusId("To Do"),
+      await statusId("Blocked"),
+    ];
+    for (let round = 0; round < 8; round += 1) {
+      await completeTask(pool, c);
+      const selected = await sel([p, c]);
+      const child = await taskOf(c);
+      const [bulk, single] = await Promise.all([
+        settle(
+          bulkChangeStatus(w.boss.actor, {
+            tasks: selected,
+            statusId: round % 2 ? toDo : blocked,
+          }),
+        ),
+        settle(
+          changeTaskStatus(w.boss.actor, {
+            taskId: c,
+            expectedVersion: child.version,
+            statusId: toDo,
+          }),
+        ),
+      ]);
+      // One may lose to the other (a stale version), never to a deadlock.
+      for (const r of [bulk, single]) {
+        if (r) {
+          expect(r.code).toBe("CONFLICT");
+          expect(r.message).not.toBe(RETRY);
+        }
+      }
+      expect((await taskOf(c)).statusCategory).not.toBe("completed");
+    }
+  });
+});
+
+describe("the remaining cycle (a selected task moved under another selected task)", () => {
+  it("is rolled back whole and reported as a retryable conflict", async () => {
+    const [x, y] = await tasks(2);
+    const [lo, hi] = [x, y].sort();
+    const selected = await sel([lo, hi]);
+    const before = { lo: await taskOf(lo), hi: await taskOf(hi) };
+
+    // A single move of `hi` under `lo` locks hi FOR UPDATE, then lo FOR
+    // SHARE. The bulk change locks lo, then waits for hi: a real cycle.
+    const mover = await openConnection();
+    await mover.client.query("BEGIN");
+    // This side checks for deadlocks late, so PostgreSQL picks the bulk
+    // change as the victim (test database: superuser setting).
+    await mover.client.query("SET LOCAL deadlock_timeout = '10s'");
+    await mover.client.query("select id from task where id = $1 for update", [
+      hi,
+    ]);
+    const pending = bulkChangePriority(w.boss.actor, {
+      tasks: selected,
+      priority: "urgent",
+    }).then(
+      () => null,
+      (e: { code: string; message: string; details?: unknown }) => e,
+    );
+    await backendBlockedBy(mover.pid);
+    const moving = mover.client.query(
+      "select id from task where id = $1 for share",
+      [lo],
+    );
+    const err = await pending;
+    await moving;
+    await mover.client.query("ROLLBACK");
+
+    expect(err).toMatchObject({
+      code: "CONFLICT",
+      message: "Another change happened at the same time. Please try again.",
+    });
+    expect(JSON.stringify(err)).not.toMatch(/40P01|deadlock/i);
+    // Nothing written: rows and audit unchanged.
+    expect(await taskOf(lo)).toEqual(before.lo);
+    expect(await taskOf(hi)).toEqual(before.hi);
+    expect(await auditOf("task", lo)).toEqual([]);
+    expect(await auditOf("task", hi)).toEqual([]);
+    // Retryable: the same request succeeds afterwards.
+    expect(
+      await bulkChangePriority(w.boss.actor, {
+        tasks: selected,
+        priority: "urgent",
+      }),
+    ).toMatchObject({
+      changed: 2,
+    });
   });
 });

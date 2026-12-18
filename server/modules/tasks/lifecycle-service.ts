@@ -25,9 +25,10 @@
 // the change) and enforces every rule above again (migration 0009).
 //
 // Lock order (repository.ts): actor → client FOR SHARE → project FOR SHARE →
-// task FOR UPDATE → subtasks being cancelled FOR UPDATE (id order) → the
-// task's assignments FOR UPDATE → status row FOR SHARE → employee rows FOR
-// SHARE (id order).
+// (reopening a subtask) its parent FOR SHARE → task FOR UPDATE → subtasks
+// being cancelled FOR UPDATE (id order) → the task's assignments FOR UPDATE
+// → status row FOR SHARE → employee rows FOR SHARE (id order). The parent is
+// locked before the task (revised 2026-12-18), as bulk changes do.
 import "server-only";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { type DbExecutor, db } from "@/db";
@@ -555,7 +556,17 @@ export async function changeTaskStatus(
         ["tasks.change_status"],
         data.taskId,
         registry,
-        { expectedVersion: data.expectedVersion },
+        {
+          expectedVersion: data.expectedVersion,
+          // Reopening locks the parent FOR SHARE: take it before the task
+          // (the "related rows first" rule shared with bulk changes), so a
+          // bulk change selecting both never holds one while waiting for
+          // the other.
+          sharedFirst: (seen) =>
+            seen.parentTaskId && !isOpenTaskCategory(seen.statusCategory)
+              ? [seen.parentTaskId]
+              : [],
+        },
       );
       return applyTaskStatusChange(
         tx,
