@@ -445,26 +445,51 @@ describe("completion races with changes below a descendant", () => {
 // ---------------------------------------------------------------- history
 
 describe("existing inconsistent records", () => {
+  const TRIGGER_STATE_SQL = `select tgenabled from pg_trigger
+     where tgrelid = 'task'::regclass and tgname = 'task_guard_open_descendants'`;
+  const SNAPSHOT_SQL = `select id, version, status_id, status_category, parent_task_id,
+       name, completed_at, cancelled_at, updated_at, xmin::text as xmin
+     from task order by id`;
+
   it("are found by the read-only check query and never modified", async () => {
-    const { p, x } = await family();
+    const { p, x, g } = await family();
     await cancelTask(pool, x);
     const client = await pool.connect();
+    let broken = false;
     try {
-      // Simulate a row completed before 0012 (rolled back afterwards).
+      // Simulate a row completed before 0012. Everything below happens in
+      // one transaction that is always rolled back.
       await client.query("BEGIN");
       await client.query(
         'ALTER TABLE "task" DISABLE TRIGGER "task_guard_open_descendants"',
       );
       await completeTask(client, p);
+      // The completion queued 0009's deferred constraint checks; ALTER TABLE
+      // is refused while such events are pending. Run them now (the same
+      // checks, earlier, not skipped), then enable the guard again so the
+      // rest of the scenario runs with it.
+      await client.query("SET CONSTRAINTS ALL IMMEDIATE");
       await client.query(
         'ALTER TABLE "task" ENABLE TRIGGER "task_guard_open_descendants"',
       );
+      expect((await client.query(TRIGGER_STATE_SQL)).rows).toEqual([
+        { tgenabled: "O" },
+      ]);
+
+      // The inspection query finds the record and changes nothing.
+      const before = (await client.query(SNAPSHOT_SQL)).rows;
       const { rows } = await client.query<{
         task_id: string;
         open_descendants: number;
       }>(INCONSISTENT_COMPLETED_TASKS_SQL);
       expect(rows).toEqual([{ task_id: p, open_descendants: 1 }]);
-      // Unrelated updates of that row still work; it is never "repaired".
+      expect((await client.query(SNAPSHOT_SQL)).rows).toEqual(before);
+      expect(INCONSISTENT_COMPLETED_TASKS_SQL).not.toMatch(
+        /\b(insert|update|delete|truncate|alter|drop|create|grant|for\s+(update|share))\b/i,
+      );
+
+      // With the guard enabled, unrelated updates of that row still work;
+      // the record is never "repaired".
       await client.query(
         "update task set name = 'Still completed', version = version + 1 where id = $1",
         [p],
@@ -474,12 +499,26 @@ describe("existing inconsistent records", () => {
         [p],
       );
       expect(after.rows[0].status_category).toBe("completed");
+      const child = await client.query(
+        "select status_category from task where id = $1",
+        [g],
+      );
+      expect(child.rows[0].status_category).toBe("open");
     } finally {
-      await client.query("ROLLBACK").catch(() => {});
-      client.release();
+      // Always rolled back (restores the trigger state and the row); a
+      // connection that cannot roll back is destroyed, not reused.
+      await client.query("ROLLBACK").catch(() => {
+        broken = true;
+      });
+      client.release(broken);
     }
+    // After cleanup: the guard is enabled and no inconsistent row remains.
+    expect((await pool.query(TRIGGER_STATE_SQL)).rows).toEqual([
+      { tgenabled: "O" },
+    ]);
     expect((await pool.query(INCONSISTENT_COMPLETED_TASKS_SQL)).rows).toEqual(
       [],
     );
+    expect((await taskRow(p)).status_category).toBe("open");
   });
 });

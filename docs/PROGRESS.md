@@ -841,3 +841,15 @@ The user generated `db/migrations/0012_task_completion_descendants.sql` (custom,
 4. **Token review:** no change needed in the token; tests get a synthetic secret from `test/setup.ts` when none is configured (SECURITY.md).
 
 **Status:** implementation complete, verification incomplete; 0011 and 0012 not applied. **NOT RUN — Awaiting manual execution by the user.**
+
+### T8–T15 — third verification and final test corrections (2026-12-18)
+
+**Verification by the user (after the 0012 round):** `git diff --check` passed; ESLint passed; TypeScript passed; focused tests 588 passed, 1 failed, 1 unhandled rejection; full suite 911 passed, 1 failed (912); build and HTTP tests not reached. Every earlier failing test now passes.
+
+**Corrections (NOT RUN — Awaiting manual execution by the user):**
+
+1. **`completion-guard.test.ts` › existing inconsistent records** failed with "cannot ALTER TABLE "task" because it has pending trigger events": completing the task queued 0009's deferred constraint checks (`task_ownership_check`, DEFERRABLE INITIALLY DEFERRED), and PostgreSQL refuses ALTER TABLE on a table with pending events. The fixture now runs those checks at once (`SET CONSTRAINTS ALL IMMEDIATE`; same checks, earlier, none skipped) before enabling the guard again. The test also checks that the guard is enabled inside the transaction and after cleanup, that the inspection query finds the record and leaves every task row (including `xmin`) unchanged, that no inconsistent row remains, and rolls back in `finally` (a connection that cannot roll back is destroyed). Migration 0012 unchanged.
+2. **Unhandled rejection in `bulk.test.ts`:** "one stale task refuses every operation" created all four bulk promises at once and attached each refusal handler only when the loop reached it; the milestone change rejected while the loop still awaited the first. Now deferred calls run one after another, each handled as it starts. Also: the parent/child bulk race reads both selections before starting the two requests (they previously started one `await` apart), and the forced-deadlock test handles the other connection's query at once and rethrows an unexpected failure.
+3. **Known limitation kept:** bulk change vs a single move of one selected task under another can deadlock; rolled back whole, retryable conflict, retry succeeds (tested). Not deadlock-free.
+
+**Status:** implementation complete, verification incomplete; build and HTTP tests not yet run; 0011 and 0012 application not confirmed. **NOT RUN — Awaiting manual execution by the user.**

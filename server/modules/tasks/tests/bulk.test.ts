@@ -414,16 +414,25 @@ describe("versions", () => {
     const codeOfB = (await taskOf(b)).code;
     const before = { a: await taskOf(a), b: await taskOf(b) };
 
-    for (const p of [
-      bulkChangeStatus(w.boss.actor, {
-        tasks: selected,
-        statusId: await statusId("In Progress"),
-      }),
-      bulkChangePriority(w.boss.actor, { tasks: selected, priority: "urgent" }),
-      bulkAssign(w.boss.actor, { tasks: selected, userId: dev.user.id }),
-      bulkChangeMilestone(w.boss.actor, { tasks: selected, milestoneId: m }),
+    const inProgress = await statusId("In Progress");
+    // Deferred calls: each operation starts only when its refusal handler
+    // is attached, one after the other (this test is not about concurrency).
+    for (const run of [
+      () =>
+        bulkChangeStatus(w.boss.actor, {
+          tasks: selected,
+          statusId: inProgress,
+        }),
+      () =>
+        bulkChangePriority(w.boss.actor, {
+          tasks: selected,
+          priority: "urgent",
+        }),
+      () => bulkAssign(w.boss.actor, { tasks: selected, userId: dev.user.id }),
+      () =>
+        bulkChangeMilestone(w.boss.actor, { tasks: selected, milestoneId: m }),
     ]) {
-      const err = await refusal(p);
+      const err = await refusal(run());
       expect(err).toMatchObject({
         code: "CONFLICT",
         message: BULK_STALE_MESSAGE,
@@ -683,16 +692,15 @@ describe("lock order with single-task changes (review 2026-12-18)", () => {
     const z = await insertTask(pool, w.projectId, w.boss.user.id);
     const toDo = await statusId("To Do");
     for (let round = 0; round < 5; round += 1) {
+      // Both selections are read first, so the two requests start together.
+      const [reopen, others] = [await sel([c1]), await sel([p, z])];
       const [a, b] = await Promise.all([
         errorCode(
-          bulkChangeStatus(w.boss.actor, {
-            tasks: await sel([c1]),
-            statusId: toDo,
-          }),
+          bulkChangeStatus(w.boss.actor, { tasks: reopen, statusId: toDo }),
         ),
         errorCode(
           bulkChangePriority(w.boss.actor, {
-            tasks: await sel([p, z]),
+            tasks: others,
             priority: round % 2 ? "low" : "high",
           }),
         ),
@@ -817,13 +825,17 @@ describe("the remaining cycle (a selected task moved under another selected task
       (e: { code: string; message: string; details?: unknown }) => e,
     );
     await backendBlockedBy(mover.pid);
-    const moving = mover.client.query(
-      "select id from task where id = $1 for share",
-      [lo],
-    );
+    // Handled at once; an unexpected failure is rethrown below, not lost.
+    const moving = mover.client
+      .query("select id from task where id = $1 for share", [lo])
+      .then(
+        () => null,
+        (e: unknown) => e,
+      );
     const err = await pending;
-    await moving;
+    const moverError = await moving;
     await mover.client.query("ROLLBACK");
+    if (moverError) throw moverError;
 
     expect(err).toMatchObject({
       code: "CONFLICT",
