@@ -14,9 +14,9 @@ import {
   type TaskDetailData,
   TaskHeaderBadges,
   TaskOverview,
-  taskReadOnlyReason,
 } from "@/features/tasks/components/task-detail";
 import { TaskStatusHistory } from "@/features/tasks/components/task-history";
+import { taskReadOnlyReason } from "@/features/tasks/lib/read-only";
 import { pageParam } from "@/features/tasks/lib/task-tree";
 import { can } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";

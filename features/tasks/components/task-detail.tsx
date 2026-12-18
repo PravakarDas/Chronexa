@@ -60,14 +60,6 @@ export interface TaskDetailData {
   };
 }
 
-/** Why the task cannot be changed at all, or null. */
-export function taskReadOnlyReason(t: Pick<TaskDetailData, "project">): string | null {
-  if (t.project.archived) return "This project is archived, so its tasks are read-only. Restore the project first.";
-  if (t.project.closed)
-    return "This project is completed or cancelled, so its tasks are read-only. Reopen the project first.";
-  return null;
-}
-
 export function TaskHeaderBadges({ t }: { t: TaskDetailData }) {
   return (
     <span className="flex flex-wrap items-center gap-2">

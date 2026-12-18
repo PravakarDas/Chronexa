@@ -853,3 +853,13 @@ The user generated `db/migrations/0012_task_completion_descendants.sql` (custom,
 3. **Known limitation kept:** bulk change vs a single move of one selected task under another can deadlock; rolled back whole, retryable conflict, retry succeeds (tested). Not deadlock-free.
 
 **Status:** implementation complete, verification incomplete; build and HTTP tests not yet run; 0011 and 0012 application not confirmed. **NOT RUN — Awaiting manual execution by the user.**
+
+### T8–T15 — task detail HTTP 500 (2026-12-18)
+
+**HTTP tests by the user:** 179 tests, 175 passed, 4 failed (security 86/86, tasks 9/13, employees 39/39, authentication hardening 14/14, projects 14/14, clients 13/13). The route authorization and streaming corrections pass. The four failures (`test/http/tasks.test.ts` lines 185, 232, 244, 298) were all an authorised `GET /tasks/[taskId]` answering 500.
+
+**Root cause (one, shared by all four):** the Server Component `app/(dashboard)/tasks/[taskId]/page.tsx` called `taskReadOnlyReason`, a plain function exported from the `"use client"` module `features/tasks/components/task-detail.tsx`. In a production build a Server Component receives only client references for such a module's exports; calling one throws during render, so every authorised render failed (refusals and 404s are decided before it, so they passed). Typecheck and unit tests cannot see this. The server output of the HTTP test server is kept in memory only, so the exact exception text was not available; it was found by source inspection and is the only such import in `app/`.
+
+**Correction (NOT RUN — Awaiting manual execution by the user):** the function moved, unchanged, to the plain module `features/tasks/lib/read-only.ts`, used by the page. No permission, scope, status code or data loading changed. Regression tests: `test/server-client-boundary.test.ts` (no Server Component under `app/` uses a non-component export of a `"use client"` module), `features/tasks/lib/read-only.test.ts`, and in `test/http/tasks.test.ts` every detail tab answering 200 for Super Admin and for a narrow viewer with only `tasks.view` at Own (no optional task permission; hidden client and hidden task text absent; other tasks 404). The four failing tests are unchanged.
+
+**Status:** implementation complete, verification incomplete; 0011 and 0012 application not confirmed. **NOT RUN — Awaiting manual execution by the user.**

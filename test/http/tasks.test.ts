@@ -35,7 +35,7 @@ import {
 import { assertConnectedToTestDatabase } from "@/test/test-database";
 import { DEFAULT_CLIENT_IP, baseUrl, html, signIn, summary } from "./client";
 
-type Who = "superAdmin" | "developer" | "member" | "noTasks";
+type Who = "superAdmin" | "developer" | "member" | "viewer" | "noTasks";
 
 const password = randomBytes(18).toString("base64url");
 const users = {} as Record<Who, { id: string; email: string }>;
@@ -45,6 +45,7 @@ let memberRoleId: string;
 let projectId: string;
 let memberTaskId: string;
 let hiddenTaskId: string;
+let viewerTaskId: string;
 
 const CLIENT_NAME = "HTTP Tasks Hidden Client 4c1d";
 const HIDDEN_DESCRIPTION = "Synthetic hidden task description 5e9a";
@@ -120,6 +121,14 @@ beforeAll(async () => {
   memberRoleId = memberRole.id;
   users.member = await employee("http_tasks_member", "HTTP Tasks Member");
 
+  // Narrow viewer: tasks.view at Own only, no optional task permission
+  // (no comment, activity, status, assign or dependency permission).
+  await createRoleWithGrants("http_tasks_viewer", [
+    ["projects.view", "assigned"],
+    ["tasks.view", "own"],
+  ]);
+  users.viewer = await employee("http_tasks_viewer", "HTTP Tasks Viewer");
+
   await createRoleWithGrants("http_projects_only", [["projects.view", "all"]]);
   users.noTasks = await employee("http_projects_only", "HTTP Projects Only");
 
@@ -132,12 +141,20 @@ beforeAll(async () => {
     await createProject(superAdmin, { clientId, name: "HTTP Tasks Project" })
   ).projectId;
   await addAssignment(superAdmin, { projectId, userId: users.member.id });
+  await addAssignment(superAdmin, { projectId, userId: users.viewer.id });
 
   memberTaskId = (
     await createTask(superAdmin, {
       projectId,
       name: "HTTP Member Task",
       ownerUserId: users.member.id,
+    })
+  ).taskId;
+  viewerTaskId = (
+    await createTask(superAdmin, {
+      projectId,
+      name: "HTTP Viewer Task",
+      ownerUserId: users.viewer.id,
     })
   ).taskId;
   hiddenTaskId = (
@@ -188,6 +205,43 @@ describe("page access", () => {
       "404",
     );
     expect(await summary("/tasks/not-a-uuid", cookies.superAdmin)).toBe("404");
+  });
+});
+
+describe("task detail renders for every authorised viewer (regression: HTTP 500)", () => {
+  // The page once called a function exported from a "use client" module,
+  // which fails every authorised render in a production build.
+  const TABS = [
+    "",
+    "?tab=overview",
+    "?tab=subtasks",
+    "?tab=dependencies",
+    "?tab=comments",
+    "?tab=history",
+    "?tab=activity",
+  ];
+
+  it("Super Admin: every tab is 200", async () => {
+    for (const tab of TABS) {
+      expect(
+        await summary(`/tasks/${memberTaskId}${tab}`, cookies.superAdmin),
+        tab,
+      ).toBe("200");
+    }
+  });
+
+  it("a narrow viewer without optional task permissions: every tab is 200, other tasks 404", async () => {
+    for (const tab of TABS) {
+      const path = `/tasks/${viewerTaskId}${tab}`;
+      expect(await summary(path, cookies.viewer), path).toBe("200");
+      const body = await html(path, cookies.viewer);
+      expect(body, path).toContain("HTTP Viewer Task");
+      expect(body, path).not.toContain(CLIENT_NAME);
+      expect(body, path).not.toContain("HTTP Hidden Task");
+      expect(body, path).not.toContain(HIDDEN_DESCRIPTION);
+    }
+    expect(await summary(`/tasks/${memberTaskId}`, cookies.viewer)).toBe("404");
+    expect(await summary(`/tasks/${hiddenTaskId}`, cookies.viewer)).toBe("404");
   });
 });
 
