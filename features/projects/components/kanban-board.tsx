@@ -74,7 +74,23 @@ interface Allowed {
 type Pending =
   | { kind: "complete"; card: KanbanCard; from: string; to: KanbanColumnData["status"]; date: string }
   | { kind: "cancel"; card: KanbanCard; from: string; to: KanbanColumnData["status"]; reason: string }
-  | { kind: "reopen"; card: KanbanCard; from: string; to: KanbanColumnData["status"] };
+  | { kind: "reopen"; card: KanbanCard; from: string; to: KanbanColumnData["status"] }
+  | {
+      kind: "cascade";
+      card: KanbanCard;
+      from: string;
+      to: KanbanColumnData["status"];
+      reason: string;
+      openTasks: number;
+      openMilestones: number;
+    };
+
+type MoveExtra = {
+  completionDate?: string;
+  cancellationReason?: string;
+  confirmedOpenTasks?: number;
+  confirmedOpenMilestones?: number;
+};
 
 /**
  * Kanban board. Moving a card calls the same changeProjectStatus action as
@@ -175,7 +191,7 @@ export function KanbanBoard({
     card: KanbanCard,
     fromId: string,
     to: KanbanColumnData["status"],
-    extra: { completionDate?: string; cancellationReason?: string },
+    extra: MoveExtra,
   ) {
     const before = columns;
     setColumns(moveLocally(columns, card, fromId, to.id, to));
@@ -194,6 +210,19 @@ export function KanbanBoard({
       }
       setColumns(before);
       setAnnouncement(`${card.name} could not be moved.`);
+      // Open tasks or milestones (C5): ask to confirm cancelling them too.
+      if (res.details?.needsConfirmation && to.category === "cancelled") {
+        setPending({
+          kind: "cascade",
+          card,
+          from: fromId,
+          to,
+          reason: extra.cancellationReason ?? "",
+          openTasks: Number(res.details.openTasks ?? 0),
+          openMilestones: Number(res.details.openMilestones ?? 0),
+        });
+        return;
+      }
       toast.error(res.message);
       if (res.code === "CONFLICT" || res.code === "NOT_FOUND") await reload();
     });
@@ -351,6 +380,39 @@ export function KanbanBoard({
           )}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={pending?.kind === "cascade"} onOpenChange={(o) => !o && setPending(null)}>
+        <AlertDialogContent>
+          {pending?.kind === "cascade" && (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Cancel {pending.card.name} and its open work?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  The project still has {pending.openTasks} open or on-hold task{pending.openTasks === 1 ? "" : "s"} and{" "}
+                  {pending.openMilestones} open milestone{pending.openMilestones === 1 ? "" : "s"}. They are cancelled together
+                  with the project. Completed and cancelled ones are not changed. If you go back, nothing is changed.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Go back</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => {
+                    const p = pending;
+                    setPending(null);
+                    commit(p.card, p.from, p.to, {
+                      ...(canEditReason && p.reason.trim() ? { cancellationReason: p.reason } : {}),
+                      confirmedOpenTasks: p.openTasks,
+                      confirmedOpenMilestones: p.openMilestones,
+                    });
+                  }}
+                >
+                  Cancel project and open work
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={pending?.kind === "reopen"} onOpenChange={(o) => !o && setPending(null)}>
         <AlertDialogContent>

@@ -74,6 +74,8 @@ import {
 import {
   MAX_TASK_DEPTH,
   OPEN_TASK_CATEGORIES,
+  TASK_BOARD_CLOSED_LIMIT,
+  TASK_BOARD_OPEN_LIMIT,
   TASK_DB_MESSAGES,
   TASK_PAGE_SIZE,
 } from "./constants";
@@ -83,6 +85,7 @@ import {
   type TaskRecord,
   defaultTaskStatus,
   findTaskInScope,
+  findVisibleProject,
   lockEligibility,
   lockMilestoneShared,
   lockProjectForTaskChange,
@@ -104,6 +107,8 @@ import {
   createTaskSchema,
   listTasksSchema,
   presentKeys,
+  projectIdSchema,
+  taskBoardSchema,
   taskIdSchema,
   updateTaskSchema,
 } from "./validation";
@@ -954,6 +959,27 @@ function listConditions(
   if (f.milestoneId) conds.push(eq(task.milestoneId, f.milestoneId));
   if (f.parentTaskId) conds.push(eq(task.parentTaskId, f.parentTaskId));
   if (f.level === "top") conds.push(isNull(task.parentTaskId));
+  if (f.mine) {
+    // My tasks (T11): owned by me or currently assigned to me; the record
+    // scope above still applies.
+    conds.push(
+      or(
+        eq(task.ownerUserId, actor.userId),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(taskAssignment)
+            .where(
+              and(
+                eq(taskAssignment.taskId, task.id),
+                eq(taskAssignment.userId, actor.userId),
+                isNull(taskAssignment.removedAt),
+              ),
+            ),
+        ),
+      ),
+    );
+  }
   if (f.assigneeUserId) {
     conds.push(
       exists(
@@ -1014,6 +1040,100 @@ const priorityRank = sql`case ${task.priority} ${sql.raw(
     .join(" "),
 )} end`;
 
+/**
+ * Task rows for the list and the board: the caller passes the full
+ * condition (scope included), ordering and page.
+ */
+async function fetchTaskRows(
+  actor: Actor,
+  registry: Registry,
+  where: SQL | undefined,
+  order: SQL[],
+  limit: number,
+  offset: number,
+  today: string,
+): Promise<TaskRow[]> {
+  const raw = await db
+    .select({
+      id: task.id,
+      code: task.code,
+      name: task.name,
+      projectId: task.projectId,
+      projectCode: project.code,
+      projectName: project.name,
+      projectCategory: project.statusCategory,
+      projectArchivedAt: project.archivedAt,
+      clientId: client.id,
+      clientCode: client.code,
+      clientName: client.name,
+      clientVisible: sql<boolean>`${clientVisibleExpr(actor, registry)}`,
+      parentTaskId: task.parentTaskId,
+      milestoneId: task.milestoneId,
+      milestoneName: milestone.name,
+      statusId: task.statusId,
+      statusCategory: task.statusCategory,
+      statusLabel: taskStatus.label,
+      statusColor: taskStatus.color,
+      statusActive: taskStatus.isActive,
+      priority: task.priority,
+      ownerName: ownerUser.name,
+      startDate: task.startDate,
+      dueDate: task.dueDate,
+      version: task.version,
+      updatedAt: task.updatedAt,
+    })
+    .from(task)
+    .innerJoin(project, eq(project.id, task.projectId))
+    .innerJoin(client, eq(client.id, project.clientId))
+    .innerJoin(taskStatus, eq(taskStatus.id, task.statusId))
+    .leftJoin(milestone, eq(milestone.id, task.milestoneId))
+    .leftJoin(ownerUser, eq(ownerUser.id, task.ownerUserId))
+    .where(where)
+    .orderBy(...order, asc(task.id))
+    .limit(limit)
+    .offset(offset);
+
+  return raw.map((r) => {
+    const archived = r.projectArchivedAt !== null;
+    return {
+      id: r.id,
+      code: r.code,
+      name: r.name,
+      project: { id: r.projectId, code: r.projectCode, name: r.projectName },
+      client: r.clientVisible
+        ? { id: r.clientId, code: r.clientCode, name: r.clientName }
+        : null,
+      parentTaskId: r.parentTaskId,
+      milestone:
+        r.milestoneId && r.milestoneName
+          ? { id: r.milestoneId, name: r.milestoneName }
+          : null,
+      status: {
+        id: r.statusId,
+        label: r.statusLabel,
+        category: r.statusCategory,
+        color: r.statusColor,
+        active: r.statusActive,
+      },
+      priority: r.priority,
+      ownerName: r.ownerName,
+      startDate: r.startDate,
+      dueDate: r.dueDate,
+      overdue: overdueOf(
+        r.dueDate,
+        r.statusCategory,
+        r.projectCategory,
+        archived,
+        today,
+      ),
+      dueSoon: dueSoonOf(r.dueDate, r.statusCategory, today),
+      archived,
+      version: r.version,
+      updatedAt: r.updatedAt,
+    };
+  });
+}
+
 export async function listTasks(
   actor: Actor,
   input: unknown = {},
@@ -1052,90 +1172,149 @@ export async function listTasks(
     status: [dir(taskStatus.sortOrder)],
   }[f.sort];
 
-  const raw = await db
-    .select({
-      id: task.id,
-      code: task.code,
-      name: task.name,
-      projectId: task.projectId,
-      projectCode: project.code,
-      projectName: project.name,
-      projectCategory: project.statusCategory,
-      projectArchivedAt: project.archivedAt,
-      clientId: client.id,
-      clientCode: client.code,
-      clientName: client.name,
-      clientVisible: sql<boolean>`${clientVisibleExpr(actor, registry)}`,
-      parentTaskId: task.parentTaskId,
-      milestoneId: task.milestoneId,
-      milestoneName: milestone.name,
-      statusId: task.statusId,
-      statusCategory: task.statusCategory,
-      statusLabel: taskStatus.label,
-      statusColor: taskStatus.color,
-      statusActive: taskStatus.isActive,
-      priority: task.priority,
-      ownerName: ownerUser.name,
-      startDate: task.startDate,
-      dueDate: task.dueDate,
-      version: task.version,
-      updatedAt: task.updatedAt,
-    })
-    .from(task)
-    .innerJoin(project, eq(project.id, task.projectId))
-    .innerJoin(client, eq(client.id, project.clientId))
-    .innerJoin(taskStatus, eq(taskStatus.id, task.statusId))
-    .leftJoin(milestone, eq(milestone.id, task.milestoneId))
-    .leftJoin(ownerUser, eq(ownerUser.id, task.ownerUserId))
-    .where(where)
-    .orderBy(...order, asc(task.id))
-    .limit(TASK_PAGE_SIZE)
-    .offset((f.page - 1) * TASK_PAGE_SIZE);
+  const rows = await fetchTaskRows(
+    actor,
+    registry,
+    where,
+    order,
+    TASK_PAGE_SIZE,
+    (f.page - 1) * TASK_PAGE_SIZE,
+    today,
+  );
 
   return {
-    rows: raw.map((r) => {
-      const archived = r.projectArchivedAt !== null;
-      return {
-        id: r.id,
-        code: r.code,
-        name: r.name,
-        project: { id: r.projectId, code: r.projectCode, name: r.projectName },
-        client: r.clientVisible
-          ? { id: r.clientId, code: r.clientCode, name: r.clientName }
-          : null,
-        parentTaskId: r.parentTaskId,
-        milestone:
-          r.milestoneId && r.milestoneName
-            ? { id: r.milestoneId, name: r.milestoneName }
-            : null,
-        status: {
-          id: r.statusId,
-          label: r.statusLabel,
-          category: r.statusCategory,
-          color: r.statusColor,
-          active: r.statusActive,
-        },
-        priority: r.priority,
-        ownerName: r.ownerName,
-        startDate: r.startDate,
-        dueDate: r.dueDate,
-        overdue: overdueOf(
-          r.dueDate,
-          r.statusCategory,
-          r.projectCategory,
-          archived,
-          today,
-        ),
-        dueSoon: dueSoonOf(r.dueDate, r.statusCategory, today),
-        archived,
-        version: r.version,
-        updatedAt: r.updatedAt,
-      };
-    }),
+    rows,
     total: Number(total),
     page: f.page,
     pageSize: TASK_PAGE_SIZE,
     scope: grant.scope,
+  };
+}
+
+// ---------------------------------------------------------------- board
+
+export interface TaskBoardColumn {
+  status: TaskStatusRef & { sortOrder: number };
+  cards: TaskRow[];
+  /** Tasks in this column (matching the filters, inside the scope). */
+  total: number;
+}
+
+export interface TaskBoard {
+  columns: TaskBoardColumn[];
+  /** The viewer may move cards (tasks.change_status). */
+  canMove: boolean;
+  canCancel: boolean;
+}
+
+/**
+ * The Kanban board (T11): one column per active task status, plus inactive
+ * statuses that still hold visible tasks. The list filters apply (except
+ * paging, sorting and level); tasks of archived projects are not shown.
+ * Open columns show up to 100 cards, closed columns the 30 most recently
+ * updated. Moves go through changeTaskStatus, as everywhere else.
+ */
+export async function getTaskBoard(
+  actor: Actor,
+  input: unknown = {},
+  registry: Registry = appRegistry,
+): Promise<TaskBoard> {
+  const grant = authorize(actor, "tasks.view", registry);
+  const b = parseInput(taskBoardSchema, input);
+  const f: ListFilters = {
+    ...b,
+    archive: "current",
+    level: "all",
+    sort: "updatedAt",
+    dir: "desc",
+    page: 1,
+  };
+  const today = companyToday();
+  const where = listConditions(actor, grant, f, registry, today);
+  const counts = await db
+    .select({ statusId: task.statusId, n: count() })
+    .from(task)
+    .innerJoin(project, eq(project.id, task.projectId))
+    .innerJoin(client, eq(client.id, project.clientId))
+    .where(where)
+    .groupBy(task.statusId);
+  const totals = new Map(counts.map((c) => [c.statusId, Number(c.n)]));
+  const statuses = await db
+    .select({
+      id: taskStatus.id,
+      label: taskStatus.label,
+      category: taskStatus.category,
+      color: taskStatus.color,
+      active: taskStatus.isActive,
+      sortOrder: taskStatus.sortOrder,
+    })
+    .from(taskStatus)
+    .orderBy(asc(taskStatus.sortOrder), asc(taskStatus.label));
+  const columns: TaskBoardColumn[] = [];
+  for (const st of statuses) {
+    const total = totals.get(st.id) ?? 0;
+    if (!st.active && total === 0) continue;
+    const open = (OPEN_TASK_CATEGORIES as readonly string[]).includes(
+      st.category,
+    );
+    const cards =
+      total === 0
+        ? []
+        : await fetchTaskRows(
+            actor,
+            registry,
+            and(where, eq(task.statusId, st.id)),
+            open
+              ? [sql`${task.dueDate} asc nulls last`, desc(task.updatedAt)]
+              : [desc(task.updatedAt)],
+            open ? TASK_BOARD_OPEN_LIMIT : TASK_BOARD_CLOSED_LIMIT,
+            0,
+            today,
+          );
+    columns.push({ status: st, cards, total });
+  }
+  return {
+    columns,
+    canMove: can(actor, "tasks.change_status", registry),
+    canCancel: can(actor, "tasks.cancel", registry),
+  };
+}
+
+// ---------------------------------------------------------------- project tab
+
+export const PROJECT_TASK_TREE_LIMIT = 1000;
+
+/**
+ * Tasks of one visible project for the project's Tasks tab (tree and list):
+ * only tasks the viewer can see, in sort order, at most 1000. A task whose
+ * parent is hidden is shown at the top level by the client.
+ */
+export async function projectTasks(
+  actor: Actor,
+  projectId: string,
+  registry: Registry = appRegistry,
+): Promise<{ rows: TaskRow[]; truncated: boolean; canCreate: boolean }> {
+  const grant = authorize(actor, "tasks.view", registry);
+  const id = parseInput(projectIdSchema, projectId);
+  const p = await findVisibleProject(db, actor, id, registry);
+  if (!p) throw notFound("Project not found.");
+  const today = companyToday();
+  const rows = await fetchTaskRows(
+    actor,
+    registry,
+    and(eq(task.projectId, id), scopeWhere(actor, grant, registry)),
+    [asc(task.sortOrder), asc(task.createdAt)],
+    PROJECT_TASK_TREE_LIMIT + 1,
+    0,
+    today,
+  );
+  const writable =
+    p.archivedAt === null &&
+    (p.statusCategory === "open" || p.statusCategory === "on_hold");
+  return {
+    rows: rows.slice(0, PROJECT_TASK_TREE_LIMIT),
+    truncated: rows.length > PROJECT_TASK_TREE_LIMIT,
+    canCreate: writable && can(actor, "tasks.create", registry),
   };
 }
 

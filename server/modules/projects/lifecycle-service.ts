@@ -17,6 +17,14 @@
 //
 // Archiving needs a completed or cancelled project; archived projects (and
 // projects of archived clients) are read-only until restored.
+//
+// Tasks and milestones (Tasks module, D8 and C5): completing is refused while
+// the project has open or on-hold tasks or open milestones. Cancelling while
+// they remain needs the counts the user confirmed (confirmedOpenTasks,
+// confirmedOpenMilestones); the open records are then cancelled in the same
+// transaction (projects.cancel only), otherwise nothing changes and the
+// current counts are returned. Reopening the project does not reopen them.
+// The database refuses both transitions while open records remain.
 import "server-only";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -27,6 +35,11 @@ import { authorize } from "@/server/core/authz/authorize";
 import { conflict, validation } from "@/server/core/authz/errors";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
+import {
+  assertProjectCompletable,
+  cancelProjectOpenWork,
+  throwTaskGuardError,
+} from "../tasks/public-api";
 import { isClosedCategory, isOpenCategory } from "./constants";
 import { assertWritable } from "./project-service";
 import {
@@ -142,6 +155,26 @@ export async function changeProjectStatus(
         statusCategory: to,
       };
       let action = "project.status_changed";
+      let cascade: {
+        cancelledTasks: number;
+        cancelledMilestones: number;
+      } | null = null;
+      if (to === "completed" && !isClosedCategory(from)) {
+        await assertProjectCompletable(tx, target.id);
+      }
+      if (to === "cancelled" && !isClosedCategory(from)) {
+        // Tasks and milestones first (the database refuses the project
+        // change while they are open), all in this transaction.
+        cascade = await cancelProjectOpenWork(
+          tx,
+          { userId: me.userId, context: auditContext(me) },
+          target.id,
+          {
+            openTasks: data.confirmedOpenTasks,
+            openMilestones: data.confirmedOpenMilestones,
+          },
+        );
+      }
       if (to === "completed") {
         const today = companyToday();
         const date = data.completionDate ?? today;
@@ -158,6 +191,13 @@ export async function changeProjectStatus(
         if (data.cancellationReason !== null) {
           // The reason is internal; its text is never audited.
           after.cancellationReasonChanged = true;
+        }
+        if (
+          cascade &&
+          (cascade.cancelledTasks || cascade.cancelledMilestones)
+        ) {
+          after.cancelledTasks = cascade.cancelledTasks;
+          after.cancelledMilestones = cascade.cancelledMilestones;
         }
         action = "project.cancelled";
       } else if (reopening) {
@@ -190,6 +230,7 @@ export async function changeProjectStatus(
       return { version };
     });
   } catch (e) {
+    throwTaskGuardError(e);
     rethrowProjectError(e);
   }
 }

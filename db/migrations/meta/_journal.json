@@ -78,6 +78,13 @@
       "when": 1797421667233,
       "tag": "0010_project_restore_guard",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797496718253,
+      "tag": "0011_task_comments",
+      "breakpoints": true
     }
   ]
 }

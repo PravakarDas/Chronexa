@@ -9,6 +9,7 @@ import {
   type ProjectDetailData,
   ProjectHeaderBadges,
   ProjectOverview,
+  ProjectTaskSummary,
   ReadOnlyNotice,
 } from "@/features/projects/components/project-detail";
 import { ProjectLifecycleActions } from "@/features/projects/components/project-lifecycle";
@@ -17,6 +18,7 @@ import { ProjectNotes } from "@/features/projects/components/project-notes";
 import { ProjectPricing } from "@/features/projects/components/project-pricing";
 import { ProjectTeam } from "@/features/projects/components/project-team";
 import { MilestoneList } from "@/features/tasks/components/milestone-list";
+import { ProjectTasks } from "@/features/tasks/components/project-tasks";
 import { can } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
@@ -25,14 +27,16 @@ import { assignableEmployees } from "@/server/modules/projects/assignment-servic
 import type { DuplicateCopyOption } from "@/server/modules/projects/constants";
 import { getProject, projectFormOptions, statusOptions } from "@/server/modules/projects/project-service";
 import { listProjectMilestones } from "@/server/modules/tasks/milestone-service";
+import { projectTaskOverview } from "@/server/modules/tasks/report-service";
+import { projectTasks } from "@/server/modules/tasks/task-service";
 
 export const metadata: Metadata = { title: "Project" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// No placeholder tabs: Tasks, Timesheets, Attachments and Finance add
-// theirs when they exist. Milestones need tasks.view (Tasks module).
-const TABS = ["overview", "team", "milestones", "notes", "links", "pricing", "activity"] as const;
+// No placeholder tabs: Timesheets, Attachments and Finance add theirs when
+// they exist. Tasks and Milestones need tasks.view (Tasks module enabled).
+const TABS = ["overview", "team", "tasks", "milestones", "notes", "links", "pricing", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function first(v: string | string[] | undefined) {
@@ -71,12 +75,18 @@ export default async function ProjectPage({
   const employees = p.allowed.manageAssignments ? await assignableEmployees(actor) : null;
   const statuses = p.allowed.changeStatus ? await statusOptions() : [];
   // Milestones: tasks.view inside this (visible) project; absent otherwise.
-  const milestones = can(actor, "tasks.view")
-    ? await listProjectMilestones(actor, p.id).catch((err) => {
-        if (isAppError(err) && err.code === "NOT_FOUND") return null;
-        throw err;
-      })
-    : null;
+  const tasksOn = can(actor, "tasks.view");
+  const orNull = (err: unknown) => {
+    if (isAppError(err) && err.code === "NOT_FOUND") return null;
+    throw err;
+  };
+  const [milestones, tasks, taskSummary] = tasksOn
+    ? await Promise.all([
+        listProjectMilestones(actor, p.id).catch(orNull),
+        projectTasks(actor, p.id).catch(orNull),
+        projectTaskOverview(actor, p.id).catch(orNull),
+      ])
+    : [null, null, null];
 
   // Serialized props. Notes, pricing, links and assignments go only to
   // their own tabs; masked values are already absent from `p`.
@@ -116,7 +126,8 @@ export default async function ProjectPage({
     (t) =>
       (t !== "pricing" || p.fields.pricingRead) &&
       (t !== "activity" || activity !== null) &&
-      (t !== "milestones" || milestones !== null),
+      (t !== "milestones" || milestones !== null) &&
+      (t !== "tasks" || tasks !== null),
   );
   const requested = first(sp.tab) as Tab | undefined;
   const tab: Tab = requested && available.includes(requested) ? requested : "overview";
@@ -149,15 +160,29 @@ export default async function ProjectPage({
         <TabsList className="flex-wrap">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="team">Team ({currentTeam})</TabsTrigger>
+          {tasks && <TabsTrigger value="tasks">Tasks ({tasks.rows.length}{tasks.truncated ? "+" : ""})</TabsTrigger>}
           {milestones && <TabsTrigger value="milestones">Milestones ({milestones.rows.length})</TabsTrigger>}
           <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="links">Links ({links.length})</TabsTrigger>
           {p.fields.pricingRead && <TabsTrigger value="pricing">Pricing</TabsTrigger>}
           {activity && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
-        <TabsContent value="overview" className="pt-2">
+        <TabsContent value="overview" className="space-y-4 pt-2">
+          {taskSummary && <ProjectTaskSummary s={taskSummary} projectId={p.id} />}
           <ProjectOverview p={data} options={p.allowed.update ? formOptions : null} />
         </TabsContent>
+        {tasks && (
+          <TabsContent value="tasks" className="pt-2">
+            <ProjectTasks
+              projectId={p.id}
+              rows={tasks.rows}
+              truncated={tasks.truncated}
+              canCreate={tasks.canCreate && data.owner.active}
+              progress={taskSummary?.progress ?? { state: "empty" }}
+              readOnlyReason={milestones?.readOnlyReason ?? null}
+            />
+          </TabsContent>
+        )}
         <TabsContent value="team" className="pt-2">
           <ProjectTeam
             projectId={p.id}
@@ -190,6 +215,7 @@ export default async function ProjectPage({
               }))}
               canManage={milestones.allowed.manage}
               readOnlyReason={milestones.readOnlyReason}
+              canViewActivity={can(actor, "tasks.view_activity")}
             />
           </TabsContent>
         )}

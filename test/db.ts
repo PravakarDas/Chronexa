@@ -21,7 +21,7 @@ export async function resetDatabase(): Promise<void> {
     await client.query(`
       TRUNCATE TABLE "audit_log", "employee_invitation", "employee", "role_permission", "role",
         "module_setting", "session", "account", "verification", "user",
-        "rate_limit", "task_status_change", "task_dependency", "task_assignment",
+        "rate_limit", "task_comment", "task_status_change", "task_dependency", "task_assignment",
         "task", "milestone", "task_status", "project_status_change", "project_zoho_application",
         "project_link", "project_pricing", "project_assignment", "project",
         "project_status", "client_contact", "client", "reference_item"

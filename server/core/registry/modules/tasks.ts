@@ -87,6 +87,12 @@ export const tasksModule = defineModule({
         "Create, rename, recolour, reorder, activate and deactivate task statuses.",
       requires: ["view"],
     },
+    comment: {
+      label: "Comment",
+      description:
+        "Add internal comments to visible tasks, and edit or remove your own (edits within 15 minutes of posting). Removing other people's comments needs Edit and View at the All scope.",
+      requires: ["view"],
+    },
     view_activity: {
       label: "View activity",
       description: "See the history of changes to a task or milestone.",
@@ -132,11 +138,24 @@ export const tasksModule = defineModule({
   //   (projects.view scope);
   // - a client id, should one ever be recorded, only to readers who can see
   //   that client;
+  // - parent, predecessor and successor task ids and milestone ids only to
+  //   readers who can see that task or milestone;
   // - description text is never returned (it is never written either).
   auditRedaction: {
     task: {
-      omit: ["description"],
-      references: { projectId: "project", clientId: "client" },
+      // Comment text (T13) is never written either; "body" is dropped in
+      // case an entry ever carried it.
+      omit: ["description", "body"],
+      references: {
+        projectId: "project",
+        clientId: "client",
+        // Other tasks (parent, dependencies) and milestones: kept only for
+        // readers who can see them.
+        parentTaskId: "task",
+        predecessorTaskId: "task",
+        successorTaskId: "task",
+        milestoneId: "milestone",
+      },
     },
     milestone: {
       omit: ["description"],

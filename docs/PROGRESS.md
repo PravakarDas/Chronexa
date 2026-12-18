@@ -620,14 +620,14 @@ Migration 0008 (`project_restore_guard`, Project Management review L2) is writte
 
 ### Tasks
 
-| Task                              | Status                                   |
-| --------------------------------- | ---------------------------------------- |
-| T1                                | Done (documentation only), committed     |
-| T2                                | Done, committed (`f8a55bd`)              |
-| T3                                | Written, NOT RUN (awaiting verification) |
-| T4–T7                             | Implemented, verification varified       |
-| T8–T12, T15                       | Not started                              |
-| T13 comments, T14 bulk operations | Deferred                                 |
+| Task   | Status                                                                               |
+| ------ | ------------------------------------------------------------------------------------ |
+| T1     | Done (documentation only), committed                                                 |
+| T2     | Done, committed (`f8a55bd`)                                                          |
+| T3     | Committed (`6cebf34`)                                                                |
+| T4–T7  | Committed (`e9d6673`, corrections `e847bd5`)                                         |
+| T8–T14 | Implemented; verification incomplete (corrections 2026-12-18 NOT RUN); not committed |
+| T15    | Documentation and review done; verification incomplete                               |
 
 ### T1 — decisions and plan (documentation only)
 
@@ -767,3 +767,50 @@ Verification after the corrections: **NOT RUN — Awaiting manual execution by t
 - No other select-list correlated subqueries remain under `server/`.
 
 Verification: **NOT RUN — Awaiting manual execution by the user.**
+
+### T8–T15 — lifecycle, dependencies, activity, UI, reports, comments, bulk, docs (2026-12-17)
+
+Written in one batch at the user's request. Answers given at the start: keep manual-only verification; Claude ran `pnpm db:generate --name task_comments` once (migration 0011); comment edit window 15 minutes; comment removal by the author, or by `tasks.update` with `tasks.view` at All; bulk limit 100 tasks; completed and cancelled tasks keep refusing new assignees, in bulk too. Not committed.
+
+- **T8 lifecycle:** `tasks/lifecycle-service.ts` (`changeTaskStatus`, `applyTaskStatusChange`, `taskStatusHistory`, `projectOpenWork`, `assertProjectCompletable`, `cancelProjectOpenWork`): completion blocked by open subtasks (any depth) and open predecessors; cancelling with open subtasks needs an explicit choice (keep or cancel) and, for cancel, the confirmed count; reopening needs an open parent, transfers an ineligible owner to the project owner and ends ineligible assignments; version checks and audit; history with due-date snapshots (database trigger). Projects: `changeProjectStatus` refuses completion with open work and runs the confirmed cancellation cascade in its transaction (`confirmedOpenTasks`, `confirmedOpenMilestones`); confirmation dialogs in `project-lifecycle.tsx` and the project Kanban.
+- **T9 dependencies:** `dependency-service.ts` (add, remove, blocked-by and blocking, picker). Both tasks are locked `FOR SHARE` in id order (opposite concurrent additions cannot deadlock); hidden dependencies are flagged without names or counts.
+- **T10 activity:** `activity-service.ts` (task and milestone Activity), `task-activity.tsx`, `milestone-activity.tsx`; registry redaction extended (`parentTaskId`, `predecessorTaskId`, `successorTaskId` → task; `milestoneId` → milestone; `body` omitted); audit action labels.
+- **T11 UI:** `/tasks` (My tasks by default, everything in scope on request; search, filters, sorting, pagination, overdue and due-soon badges, bulk selection), board (dnd-kit plus a keyboard "Move to" menu, same status service), `/tasks/[taskId]` (overview, assignees, subtasks, dependencies, comments, status history, activity), task form dialog, project Tasks tab (tree and list, progress, creation), sidebar link, loading and error states. New services: `options-service.ts`, `getTaskBoard`, `projectTasks`, the `mine` list filter.
+- **T12 reports:** `report-service.ts` (`projectTaskOverview`, `myTaskSummary`, `taskWorkload`), dashboard widget, project overview card. Company date (Asia/Dhaka), leaf-only progress, cancelled excluded, closed and archived projects excluded from overdue, every count scoped.
+- **T13 comments:** migration 0011 (`task_comment`, guard and no-truncate triggers), runtime privileges, test reset, `tasks.comment` permission, `comment-service.ts`, `task-comments.tsx`.
+- **T14 bulk:** `bulk-service.ts` (status, priority, assignee, milestone; ≤100 tasks; all or nothing; per-task checks; locks in id order), bulk bar in `tasks-table.tsx`.
+- **T15:** PERMISSIONS, DATABASE (0011 and lock orders), SECURITY (task data), ARCHITECTURE, BUSINESS_RULES (comments and bulk rules), the plan (T13, T14 rows and notes). Review by inspection (`/chronexa-review` checklist): one issue found and fixed before tests (dependency locks could deadlock on opposite additions). `git diff --check`: clean.
+- **Existing tests changed (with reason):** `server/core/registry/tests/registry.test.ts` asserted that `tasks.comment` did not exist (comments were deferred); it now asserts the approved `comment` action and the extended redaction.
+- **Tests written:** `tasks/tests/lifecycle.test.ts`, `project-lifecycle.test.ts`, `dependencies.test.ts`, `audit-privacy.test.ts`, `reports.test.ts`, `comments.test.ts`, `bulk.test.ts`, `features/tasks/lib/task-tree.test.ts`, `test/http/tasks.test.ts`.
+- **Known limitations:** board columns show at most 100 open / 30 closed cards; the project Tasks tab lists at most 1,000 tasks; bulk changes use no version check (each task is re-validated under lock); bulk assignment never adds to the team; the milestone Activity is a dialog; removed comment text remains in the database (never returned).
+
+Migration 0011: **not applied** (development database application not confirmed).
+
+### T8–T15 — verification results and corrections (2026-12-18)
+
+**First verification (user, before these corrections):**
+
+| Check                                    | Result                                        |
+| ---------------------------------------- | --------------------------------------------- |
+| Focused Tasks, registry and UI tests     | 258 passed, 11 failed                         |
+| Full unit and integration suite          | 840 passed, 11 failed (851)                   |
+| HTTP tests                               | 172 passed, 6 failed (178)                    |
+| Production build (TypeScript included)   | Passed                                        |
+| `pnpm audit --prod`                      | Only the documented moderate esbuild advisory |
+| Standalone `pnpm lint`, `pnpm typecheck` | Results not supplied: not verified            |
+
+**Failures and fixes:**
+
+1. `comments.test.ts` (7) and `audit-privacy.test.ts` "markers only" (1): **test mistake.** The tests' project owner held `TASKS_ALL`, which does not include `tasks.comment`, so `addComment` was correctly refused. The tests grant `tasks.comment` explicitly; production authorization unchanged.
+2. `audit-privacy.test.ts` global log and CSV (2): **test mistake.** The auditors lacked `audit.export`, which `exportAuditCsv` needs. Granted to those auditors only; every scope assertion kept.
+3. `lifecycle.test.ts` nested count (1): **application bug.** Completion counted direct subtasks only. Now every open or on-hold descendant blocks (a cancelled subtask can keep open subtasks); refusals report the visible count plus `hiddenOpenSubtasks`; cascading cancellation over hidden subtasks is refused. Tests added.
+4. `security.test.ts` removed demo routes (1): **outdated test.** `/tasks` removed from that list only.
+5. `test/http/tasks.test.ts` (5): **application bug.** `app/(dashboard)/tasks/loading.tsx` streamed a 200 response before the pages' permission, module and not-found checks. Removed; the layout now checks `tasks.view` first. Tests added (no task data in refused or 404 HTML and RSC payloads; disabling Projects disables Tasks).
+
+**Hardening:** bulk operations now send `tasks: [{ taskId, expectedVersion }]` and refuse the whole request when any task's version changed (checked under lock, before any write). Tests added (stale and mixed selections, no partial writes, a concurrent edit while waiting for the lock, overlapping requests, success with fresh versions).
+
+**Approved decisions (2026-12-18):** recorded in BUSINESS_RULES.md (workload hidden at Own; My tasks = owned or assigned; comments on closed tasks of open or on-hold projects; internal only; 15-minute window; soft removal; 100-task bulk limit; no automatic team membership; milestone activity in a dialog; integration tests in Tasks; no new assignees on closed tasks; display limits deferred, with limited results stated in the UI).
+
+**Open items:** project completion and cancellation confirmations show project-wide open counts, hidden tasks included (decision needed); the 0009 completion guard checks direct subtasks only (service checks every depth; a guard change needs a new migration, not approved).
+
+**Verification after the corrections: NOT RUN — Awaiting manual execution by the user.** T8–T15 implemented, verification incomplete; not complete, not production-ready.

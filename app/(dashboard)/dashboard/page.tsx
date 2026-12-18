@@ -5,15 +5,19 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { can } from "@/server/core/authz/authorize";
+import { MyTasksWidget } from "@/features/tasks/components/my-tasks-widget";
+import { can, grantOf } from "@/server/core/authz/authorize";
 import { requireStaffPage } from "@/server/core/authz/current-actor";
+import { myTaskSummary, taskWorkload } from "@/server/modules/tasks/report-service";
 import Link from "next/link";
 
-// Placeholder home until business modules (projects, timesheets, finance)
-// exist. Shows only the areas this user can open.
+// Home: the areas this user can open and, with the Tasks module and
+// tasks.view, their tasks (open, overdue, due within 7 days in company
+// time) and the workload of the tasks they can see. Every count is scoped.
 const AREAS = [
   { href: "/clients", title: "Clients", description: "Client companies, individuals and their contacts.", permission: "clients.view" },
   { href: "/projects", title: "Projects", description: "Client projects, their teams and progress.", permission: "projects.view" },
+  { href: "/tasks", title: "Tasks", description: "Tasks, subtasks, dependencies and milestones.", permission: "tasks.view" },
   { href: "/admin/roles", title: "Roles", description: "Roles and their permissions.", permission: "roles.view" },
   { href: "/admin/employees", title: "Employees", description: "Employee role assignments.", permission: "employees.view" },
   { href: "/admin/modules", title: "Modules", description: "Company-wide module switches.", permission: "modules.view" },
@@ -24,6 +28,14 @@ const AREAS = [
 export default async function DashboardPage() {
   const actor = await requireStaffPage();
   const areas = AREAS.filter((a) => can(actor, a.permission));
+  const taskGrant = grantOf(actor, "tasks.view");
+  const [mine, workload] = taskGrant
+    ? await Promise.all([
+        myTaskSummary(actor),
+        // A workload of one's own tasks only says nothing new.
+        taskGrant.scope === "own" ? Promise.resolve(null) : taskWorkload(actor),
+      ])
+    : [null, null];
 
   return (
     <div className="space-y-6 px-4 py-4 lg:px-6">
@@ -33,6 +45,7 @@ export default async function DashboardPage() {
           Signed in with the role <Badge variant="secondary">{actor.role?.name}</Badge>
         </p>
       </div>
+      {mine && <MyTasksWidget mine={mine} workload={workload} />}
       {areas.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {areas.map((a) => (

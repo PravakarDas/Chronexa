@@ -51,6 +51,12 @@ export const sidebarData: SidebarData = {
           icon: IconLayoutKanban,
           permission: "projects.view",
         },
+        {
+          title: "Tasks",
+          url: "/tasks",
+          icon: IconListCheck,
+          permission: "tasks.view",
+        },
       ],
     },
     {

@@ -274,6 +274,18 @@ New dependencies (2026-12-16, user-installed): `react-markdown` 10.1.0 and `rema
 
 Final read-only review (2026-12-16): no critical or high findings; one medium and several low findings, awaiting the user's decisions (PROGRESS.md).
 
+## Task data (migrations 0009 and 0011, T2–T14)
+
+- **Access is decided before streaming.** The Tasks segment layout calls `requirePagePermission("tasks.view")` and the segment has no `loading.tsx`: a Suspense boundary above the pages would send a 200 response before their redirects and not-found ran (found by the HTTP tests on 2026-12-18; no data was rendered, the pages threw before loading any, but the status and the streamed redirect were wrong). Do not add `loading.tsx` or a page-level Suspense boundary above an authorization or not-found check in any protected segment.
+- **Server-side only.** Every task page, service and Server Action checks the action and the task scope, which always includes the `projects.view` scope; missing and out-of-scope tasks, milestones, dependencies and comments are the same not-found (404 on pages). Writes re-load the actor and module settings inside the transaction and lock in the documented order (DATABASE.md); reads use the actor loaded for the request.
+- **Never trusted from the client:** ids (every id is re-read inside the scope under lock), counts (the project cancellation and subtask cascades need the counts the user confirmed and refuse stale ones), permissions (the UI hides actions with `useCan`/`allowed` only for convenience) and option lists (dependency, owner, assignee and milestone choices are re-checked).
+- **Client privacy.** Task lists, boards, detail pages, the project Tasks tab and the dashboard name a client only when `clients.view` covers it; search over client names applies only to visible clients.
+- **No hidden counts.** Progress, overdue, due-soon and workload numbers count only visible tasks; completion and cancellation refusals give the visible number of open subtasks and a hidden yes/no flag (hidden subtasks still block); dependencies on hidden tasks are flagged ("tasks you cannot see") without names or counts.
+- **Audit privacy.** Description and comment text never reach the audit log (change markers only; `description` and `body` are also dropped on read). Project, client, other task and milestone ids in task audit payloads are returned only to readers who can see them, in the Activity tabs, the global audit log and its CSV. Names only, never e-mail addresses.
+- **Comments** are internal, Markdown rendered without raw HTML (as for projects), never deleted; removed text is never returned (it stays in the database for history, readable only with direct database access). The 15-minute edit window is enforced by the database clock.
+- **Bulk operations** are capped at 100 tasks, all or nothing, with per-task authorisation under lock, a deadlock-free lock order and the selected version of every task checked under lock (stale selections are refused whole).
+- **Deferred (not implemented):** notifications and reminders, client portal views, estimates and time, task prices, recurrence, templates, attachments, calendar and Gantt, task duplication, task data exports. The only CSV is the existing audit-log export.
+
 ## Verification results (2026-12-15)
 
 | Check                                                                  | Result                                                                                                                                                                                                                                                                                                                           |

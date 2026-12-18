@@ -169,6 +169,7 @@ describe("registry validation", () => {
       "manage_dependencies",
       "manage_milestones",
       "manage_statuses",
+      "comment",
       "view_activity",
     ]);
     expect(m.actions.view.scopes).toEqual(["own", "assigned", "all"]);
@@ -183,13 +184,15 @@ describe("registry validation", () => {
       "manage_dependencies",
       "manage_milestones",
       "manage_statuses",
+      // T13 (approved 2026-12-17): internal comments.
+      "comment",
     ]) {
       expect(m.actions[a].scopes).toBeUndefined();
       expect(m.actions[a].requires).toEqual(["view"]);
     }
-    // No field groups; deferred features (comments, bulk) register nothing.
+    // No field groups. Bulk operations (T14) use the single-task permissions,
+    // so they register no action of their own.
     expect(m.fields).toBeUndefined();
-    expect(m.actions.comment).toBeUndefined();
     expect(m.actions.bulk_update).toBeUndefined();
     for (const t of ["task", "milestone", "task_status"]) {
       expect(appRegistry.moduleForEntityType(t)?.key).toBe("tasks");
@@ -199,10 +202,20 @@ describe("registry validation", () => {
       "milestone",
     ]);
     expect(m.auditRedaction?.task).toEqual({
+      omit: ["description", "body"],
+      references: {
+        projectId: "project",
+        clientId: "client",
+        parentTaskId: "task",
+        predecessorTaskId: "task",
+        successorTaskId: "task",
+        milestoneId: "milestone",
+      },
+    });
+    expect(m.auditRedaction?.milestone).toEqual({
       omit: ["description"],
       references: { projectId: "project", clientId: "client" },
     });
-    expect(m.auditRedaction?.milestone).toEqual(m.auditRedaction?.task);
   });
 
   it("disabling Projects or Clients disables Tasks", () => {

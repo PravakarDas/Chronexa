@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress as ProgressBar } from "@/components/ui/progress";
 import { formatUtc } from "@/features/access/lib/labels";
 import type { ComboOption } from "@/features/clients/components/option-combobox";
 import { STATUS_CATEGORY_LABELS } from "@/server/modules/projects/constants";
@@ -13,6 +14,7 @@ import type {
   ProjectStatusCategory,
   RecordVisibility,
 } from "@/server/modules/projects/schema";
+import { type Progress, progressLabel } from "@/server/modules/tasks/progress";
 import { formatDate } from "../lib/format";
 import { MarkdownView } from "./markdown";
 import {
@@ -298,5 +300,61 @@ export function ProjectOverview({
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** Task and milestone progress of a project (Tasks module, read-only). */
+export interface ProjectTaskSummaryData {
+  progress: Progress;
+  openTasks: number;
+  overdueTasks: number;
+  milestones: { open: number; completed: number; cancelled: number; overdue: number };
+}
+
+/**
+ * Task progress on the project overview (T12): leaf tasks only (a parent
+ * and its subtasks are never counted twice), cancelled tasks excluded from
+ * the total, computed on read. Counts only tasks the viewer can see.
+ */
+export function ProjectTaskSummary({ s, projectId }: { s: ProjectTaskSummaryData; projectId: string }) {
+  const m = s.milestones;
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between gap-2">
+        <CardTitle>Tasks &amp; milestones</CardTitle>
+        <Button asChild size="sm" variant="outline">
+          <Link href={`/projects/${projectId}?tab=tasks`}>View tasks</Link>
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="space-y-1">
+          {s.progress.state === "progress" && (
+            <ProgressBar value={s.progress.percent} aria-label={progressLabel(s.progress)} className="h-2" />
+          )}
+          <p className="text-sm text-muted-foreground">{progressLabel(s.progress)}</p>
+        </div>
+        <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <div>
+            <dt className="text-xs text-muted-foreground">Open tasks</dt>
+            <dd className="font-medium tabular-nums">{s.openTasks}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Overdue tasks</dt>
+            <dd className="font-medium tabular-nums">{s.overdueTasks}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Milestones</dt>
+            <dd className="font-medium tabular-nums">
+              {m.completed} of {m.open + m.completed} done
+              {m.cancelled > 0 && <span className="font-normal text-muted-foreground"> · {m.cancelled} cancelled</span>}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Overdue milestones</dt>
+            <dd className="font-medium tabular-nums">{m.overdue}</dd>
+          </div>
+        </dl>
+      </CardContent>
+    </Card>
   );
 }

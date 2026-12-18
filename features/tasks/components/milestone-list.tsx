@@ -50,6 +50,7 @@ import {
   MILESTONE_STATUS_LABELS,
 } from "@/server/modules/tasks/constants";
 import { type Progress, progressLabel } from "@/server/modules/tasks/progress";
+import { MilestoneActivityButton } from "./milestone-activity";
 import type { MilestoneStatus } from "@/server/modules/tasks/schema";
 
 /** A milestone as serialised for the client (dates as strings). */
@@ -105,11 +106,14 @@ export function MilestoneList({
   rows,
   canManage,
   readOnlyReason,
+  canViewActivity = false,
 }: {
   projectId: string;
   rows: MilestoneRowData[];
   canManage: boolean;
   readOnlyReason: string | null;
+  /** tasks.view_activity: each milestone offers its Activity. */
+  canViewActivity?: boolean;
 }) {
   const { run, isPending, error } = useServerAction();
   const [editing, setEditing] = useState<{ row: MilestoneRowData | null; draft: Draft } | null>(null);
@@ -215,8 +219,11 @@ export function MilestoneList({
                     )}
                   </div>
                   <ProgressLine p={r.progress} />
-                  {canManage && (
+                  {(canManage || canViewActivity) && (
                     <div className="flex flex-wrap justify-end gap-2">
+                      {canViewActivity && <MilestoneActivityButton milestoneId={r.id} name={r.name} />}
+                      {canManage && (
+                      <>
                       <Button
                         size="sm"
                         variant="outline"
@@ -243,6 +250,8 @@ export function MilestoneList({
                         <Button size="sm" variant="outline" disabled={isPending} onClick={() => void changeStatus(r, "open")}>
                           Reopen
                         </Button>
+                      )}
+                      </>
                       )}
                     </div>
                   )}

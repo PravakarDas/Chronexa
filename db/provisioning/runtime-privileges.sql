@@ -71,3 +71,7 @@ GRANT SELECT, INSERT, DELETE ON TABLE "task_dependency" TO chronexa_app;
 GRANT SELECT ON TABLE "task_status_change" TO chronexa_app;
 -- Task codes: nextval only (no setval).
 GRANT USAGE ON SEQUENCE "task_code_seq" TO chronexa_app;
+
+-- Task comments (migration 0011): removed by recording removed_at/by, never
+-- deleted (guard trigger as well).
+GRANT SELECT, INSERT, UPDATE ON TABLE "task_comment" TO chronexa_app;

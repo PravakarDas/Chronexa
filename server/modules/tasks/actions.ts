@@ -7,7 +7,32 @@
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/server/core/action-result";
 import { parseInput } from "@/server/core/service-utils";
-import { assignTask, unassignTask } from "./assignment-service";
+import { listMilestoneActivity, listTaskActivity } from "./activity-service";
+import {
+  assignTask,
+  taskAssigneeOptions,
+  unassignTask,
+} from "./assignment-service";
+import {
+  bulkAssign,
+  bulkChangeMilestone,
+  bulkChangePriority,
+  bulkChangeStatus,
+} from "./bulk-service";
+import {
+  addComment,
+  editComment,
+  listTaskComments,
+  removeComment,
+} from "./comment-service";
+import {
+  addDependency,
+  dependencyOptions,
+  removeDependency,
+  taskDependencies,
+} from "./dependency-service";
+import { changeTaskStatus, taskStatusHistory } from "./lifecycle-service";
+import { taskFormOptions } from "./options-service";
 import {
   changeMilestoneStatus,
   createMilestone,
@@ -22,7 +47,13 @@ import {
   setDefaultTaskStatus,
   updateTaskStatus,
 } from "./status-service";
-import { createTask, getTask, listTasks, updateTask } from "./task-service";
+import {
+  createTask,
+  getTask,
+  getTaskBoard,
+  listTasks,
+  updateTask,
+} from "./task-service";
 import { taskIdSchema } from "./validation";
 
 function refresh() {
@@ -102,4 +133,95 @@ export async function assignTaskAction(input: unknown) {
 }
 export async function unassignTaskAction(input: unknown) {
   return run((a) => unassignTask(a, input));
+}
+export async function taskAssigneeOptionsAction(taskId: unknown) {
+  return runAction((a) =>
+    taskAssigneeOptions(a, parseInput(taskIdSchema, taskId)),
+  );
+}
+
+// ---------------------------------------------------------------- lifecycle (T8)
+
+export async function changeTaskStatusAction(input: unknown) {
+  return run((a) => changeTaskStatus(a, input));
+}
+export async function taskStatusHistoryAction(taskId: unknown) {
+  return runAction((a) =>
+    taskStatusHistory(a, parseInput(taskIdSchema, taskId)),
+  );
+}
+export async function getTaskBoardAction(input: unknown) {
+  return runAction((a) => getTaskBoard(a, input));
+}
+
+// ---------------------------------------------------------------- dependencies (T9)
+
+export async function addDependencyAction(input: unknown) {
+  return run((a) => addDependency(a, input));
+}
+export async function removeDependencyAction(input: unknown) {
+  return run((a) => removeDependency(a, input));
+}
+export async function taskDependenciesAction(taskId: unknown) {
+  return runAction((a) =>
+    taskDependencies(a, parseInput(taskIdSchema, taskId)),
+  );
+}
+export async function dependencyOptionsAction(input: unknown) {
+  return runAction((a) => dependencyOptions(a, input));
+}
+
+// ---------------------------------------------------------------- activity (T10)
+
+export async function taskActivityAction(input: unknown) {
+  return runAction((a) => listTaskActivity(a, input));
+}
+export async function milestoneActivityAction(input: unknown) {
+  return runAction((a) => listMilestoneActivity(a, input));
+}
+
+// ---------------------------------------------------------------- comments (T13)
+
+export async function addCommentAction(input: unknown) {
+  return run((a) => addComment(a, input));
+}
+export async function editCommentAction(input: unknown) {
+  return run((a) => editComment(a, input));
+}
+export async function removeCommentAction(input: unknown) {
+  return run((a) => removeComment(a, input));
+}
+export async function taskCommentsAction(taskId: unknown) {
+  return runAction((a) =>
+    listTaskComments(a, parseInput(taskIdSchema, taskId)),
+  );
+}
+
+// ---------------------------------------------------------------- bulk (T14)
+
+export async function bulkChangeStatusAction(input: unknown) {
+  return run((a) => bulkChangeStatus(a, input));
+}
+export async function bulkChangePriorityAction(input: unknown) {
+  return run((a) => bulkChangePriority(a, input));
+}
+export async function bulkAssignAction(input: unknown) {
+  return run((a) => bulkAssign(a, input));
+}
+export async function bulkChangeMilestoneAction(input: unknown) {
+  return run((a) => bulkChangeMilestone(a, input));
+}
+
+// ---------------------------------------------------------------- options (T11)
+
+export async function taskFormOptionsAction(input: {
+  projectId: unknown;
+  taskId?: unknown;
+}) {
+  return runAction((a) =>
+    taskFormOptions(a, {
+      projectId: String(input?.projectId ?? ""),
+      ...(input?.taskId ? { taskId: String(input.taskId) } : {}),
+    }),
+  );
 }

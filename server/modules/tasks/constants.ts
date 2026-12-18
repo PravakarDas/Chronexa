@@ -166,3 +166,40 @@ export const OWNERSHIP_REASONS = [
   "task_reopened",
 ] as const;
 export type OwnershipReason = (typeof OWNERSHIP_REASONS)[number];
+
+/** Comments (T13): Markdown text limit (database check agrees). */
+export const COMMENT_BODY_MAX = 5_000;
+/** The author may edit a comment this long after posting (database agrees). */
+export const COMMENT_EDIT_WINDOW_MINUTES = 15;
+
+/** Bulk operations (T14): tasks per action, all-or-nothing. */
+export const BULK_TASK_LIMIT = 100;
+
+/** Kanban board (T11): cards per open column; closed columns show the latest. */
+export const TASK_BOARD_OPEN_LIMIT = 100;
+export const TASK_BOARD_CLOSED_LIMIT = 30;
+
+/** Task activity (T10). */
+export const TASK_ACTIVITY_PAGE_SIZE = 25;
+
+/** Reports (T12): due soon = today … today + 7 days (C6). */
+export const DUE_SOON_DAYS = 7;
+
+/**
+ * Messages raised by the migration 0011 comment guard (T13). Kept apart from
+ * TASK_DB_MESSAGES, whose tests compare it with migration 0009; a test
+ * compares these with migration 0011. The read-only project and client
+ * messages are shared with migration 0009.
+ */
+export const TASK_COMMENT_DB_MESSAGES = {
+  commentDelete: "Task comments cannot be deleted",
+  commentStart: "A new task comment must start unedited and not removed",
+  commentFuture: "A task comment cannot be dated in the future",
+  commentIdentity:
+    "Task comment authors, tasks and identities cannot be changed",
+  commentRemoved: "A removed task comment cannot be changed",
+  commentEditRemove: "A task comment cannot be edited and removed at once",
+  commentWindow:
+    "A task comment can only be edited within 15 minutes of posting",
+  commentEditedAt: "An edited task comment must record when it was edited",
+} as const;

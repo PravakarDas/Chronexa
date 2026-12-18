@@ -454,3 +454,60 @@ export const taskStatusChange = pgTable(
     ),
   ],
 );
+
+// ---------------------------------------------------------------- comments
+
+/**
+ * Internal task comments (T13, migration 0011). Markdown, internal only (the
+ * client portal never shows them). The author may edit the text within 15
+ * minutes of posting; a comment is removed by recording removed_at/by once
+ * (never deleted; the text stays stored but is never shown again). Comments
+ * of a completed, cancelled or archived project, or of an archived client,
+ * are read-only (guard trigger). Comment text is never written to the audit
+ * log.
+ */
+export const taskComment = pgTable(
+  "task_comment",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id").notNull(),
+    // Copy of the task's project (composite foreign key), never changes.
+    projectId: uuid("project_id").notNull(),
+    authorUserId: uuid("author_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "restrict" }),
+    body: text("body").notNull(),
+    // Always internal (check); kept explicit for the Day 11 portal.
+    visibility: recordVisibility("visibility").default("internal").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+    removedBy: uuid("removed_by").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    version: integer("version").default(1).notNull(),
+  },
+  (t) => [
+    foreignKey({
+      name: "task_comment_task_fk",
+      columns: [t.projectId, t.taskId],
+      foreignColumns: [task.projectId, task.id],
+    }).onDelete("restrict"),
+    index("task_comment_task_created_idx").on(t.taskId, t.createdAt),
+    index("task_comment_project_idx").on(t.projectId),
+    check("task_comment_body_not_blank_ck", sql`length(trim(${t.body})) > 0`),
+    check("task_comment_body_length_ck", sql`length(${t.body}) <= 5000`),
+    check("task_comment_internal_ck", sql`${t.visibility} = 'internal'`),
+    check(
+      "task_comment_edited_ck",
+      sql`${t.editedAt} is null or ${t.editedAt} >= ${t.createdAt}`,
+    ),
+    check(
+      "task_comment_removed_ck",
+      sql`${t.removedAt} is null or ${t.removedAt} >= ${t.createdAt}`,
+    ),
+    check("task_comment_version_ck", sql`${t.version} >= 1`),
+  ],
+);

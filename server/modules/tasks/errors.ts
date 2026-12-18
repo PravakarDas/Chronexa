@@ -5,7 +5,10 @@
 // and checks that every key below is raised by the migration.
 import "server-only";
 import { AppError, conflict } from "@/server/core/authz/errors";
-import { TASK_DB_MESSAGES as M } from "./constants";
+import {
+  TASK_COMMENT_DB_MESSAGES as CM,
+  TASK_DB_MESSAGES as M,
+} from "./constants";
 
 /** Database message → message shown to the user. */
 export const TASK_GUARD_MESSAGES: Readonly<Record<string, string>> = {
@@ -55,6 +58,13 @@ export const TASK_GUARD_MESSAGES: Readonly<Record<string, string>> = {
   [M.statusSetDefault]: "Exactly one default status is required.",
 };
 
+/** Migration 0011 (comments) message → message shown to the user. */
+export const TASK_COMMENT_GUARD_MESSAGES: Readonly<Record<string, string>> = {
+  [CM.commentRemoved]: "This comment was removed and cannot be changed.",
+  [CM.commentWindow]:
+    "Comments can only be edited within 15 minutes of posting. Add a new comment instead.",
+};
+
 type PgErrorFields = { code?: string; constraint?: string; message?: string };
 
 function pgFields(e: unknown): PgErrorFields {
@@ -73,6 +83,12 @@ export function taskGuardError(e: unknown): AppError | null {
   const { code, constraint, message } = pgFields(e);
   if (message !== undefined && Object.hasOwn(TASK_GUARD_MESSAGES, message)) {
     return conflict(TASK_GUARD_MESSAGES[message]);
+  }
+  if (
+    message !== undefined &&
+    Object.hasOwn(TASK_COMMENT_GUARD_MESSAGES, message)
+  ) {
+    return conflict(TASK_COMMENT_GUARD_MESSAGES[message]);
   }
   if (code === "23505") {
     switch (constraint) {

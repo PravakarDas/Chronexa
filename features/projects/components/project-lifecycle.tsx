@@ -55,6 +55,7 @@ export interface StatusChoice {
 
 type Dialogs =
   | { kind: "status"; to: StatusChoice; date: string; reason: string }
+  | { kind: "cascade"; to: StatusChoice; reason: string; openTasks: number; openMilestones: number }
   | { kind: "completionDate"; date: string }
   | { kind: "archive" }
   | { kind: "restore" }
@@ -86,9 +87,14 @@ export function ProjectLifecycleActions({
   }
   const targets = statuses.filter((s) => s.active && s.id !== p.status.id);
 
-  async function changeStatus(to: StatusChoice, date: string, reason: string) {
+  async function changeStatus(
+    to: StatusChoice,
+    date: string,
+    reason: string,
+    confirmed?: { openTasks: number; openMilestones: number },
+  ) {
     setDialog(null);
-    await run(
+    const res = await run(
       () =>
         changeProjectStatusAction({
           projectId: p.id,
@@ -96,9 +102,21 @@ export function ProjectLifecycleActions({
           statusId: to.id,
           ...(to.category === "completed" ? { completionDate: date } : {}),
           ...(to.category === "cancelled" && p.fields.notesEdit && reason.trim() ? { cancellationReason: reason } : {}),
+          ...(confirmed ? { confirmedOpenTasks: confirmed.openTasks, confirmedOpenMilestones: confirmed.openMilestones } : {}),
         }),
       { success: `Status changed to ${to.label}.` },
     );
+    // Open tasks or milestones (C5): show the counts and ask to confirm the
+    // cancellation together with them. Declining changes nothing.
+    if (!res.ok && res.details?.needsConfirmation && to.category === "cancelled") {
+      setDialog({
+        kind: "cascade",
+        to,
+        reason,
+        openTasks: Number(res.details.openTasks ?? 0),
+        openMilestones: Number(res.details.openMilestones ?? 0),
+      });
+    }
   }
 
   const showStatusMenu = a.changeStatus && targets.length > 0;
@@ -186,6 +204,7 @@ export function ProjectLifecycleActions({
                   {p.name} moves from “{p.status.label}” to “{dialog.to.label}”.
                   {closed && " Its completion or cancellation details are cleared on the project and kept in its history."}
                   {dialog.to.category === "cancelled" && " Nothing is deleted; it can be reopened later by someone allowed to."}
+                  {dialog.to.category === "completed" && " A project with open or on-hold tasks or open milestones cannot be completed."}
                 </DialogDescription>
               </DialogHeader>
               {dialog.to.category === "completed" && (
@@ -232,6 +251,35 @@ export function ProjectLifecycleActions({
           )}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={dialog?.kind === "cascade"} onOpenChange={(o) => !o && setDialog(null)}>
+        <AlertDialogContent>
+          {dialog?.kind === "cascade" && (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Cancel the project and its open work?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {p.name} still has {plural(dialog.openTasks, "open or on-hold task")} and{" "}
+                  {plural(dialog.openMilestones, "open milestone")}. Cancelling the project also cancels them, in the same
+                  step. Completed and cancelled tasks and milestones are not changed, and reopening the project later does
+                  not reopen them. If you go back, nothing is changed.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Go back</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => {
+                    const d = dialog;
+                    void changeStatus(d.to, p.today, d.reason, { openTasks: d.openTasks, openMilestones: d.openMilestones });
+                  }}
+                >
+                  Cancel project and open work
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={dialog?.kind === "completionDate"} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent>
@@ -307,4 +355,8 @@ export function ProjectLifecycleActions({
       {duplicate && <DuplicateProjectDialog {...duplicate} open={duplicateOpen} onOpenChange={setDuplicateOpen} />}
     </div>
   );
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }

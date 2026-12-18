@@ -16,6 +16,8 @@ import {
   updateStatusSchema,
 } from "../projects/validation";
 import {
+  BULK_TASK_LIMIT,
+  COMMENT_BODY_MAX,
   MILESTONE_DESCRIPTION_MAX,
   MILESTONE_STATUSES,
   TASK_DESCRIPTION_MAX,
@@ -213,6 +215,8 @@ export const listTasksSchema = z.object({
   parentTaskId: uuid.optional(),
   level: z.enum(TASK_LEVEL_FILTERS).optional().default("all"),
   due: z.enum(TASK_DUE_FILTERS).optional(),
+  /** My tasks: tasks I own or am currently assigned to (inside my scope). */
+  mine: z.boolean().optional().default(false),
   sort: z.enum(TASK_SORTS).optional().default("updatedAt"),
   dir: z.enum(["asc", "desc"]).optional().default("desc"),
   page: z.number().int().min(1).max(10_000).optional().default(1),
@@ -234,4 +238,134 @@ export const assignTaskSchema = z.object({
 export const unassignTaskSchema = z.object({
   taskId: uuid,
   assignmentId: uuid,
+});
+
+// ---------------------------------------------------------------- board
+
+/** The Kanban board takes the list filters except paging, sorting and level. */
+export const taskBoardSchema = listTasksSchema.omit({
+  archive: true,
+  sort: true,
+  dir: true,
+  page: true,
+  level: true,
+});
+
+// ---------------------------------------------------------------- lifecycle (T8)
+
+export const SUBTASK_CHOICES = ["keep", "cancel"] as const;
+
+export const changeTaskStatusSchema = z.object({
+  taskId: uuid,
+  expectedVersion: version,
+  statusId: uuid,
+  /**
+   * Cancelling a task with open subtasks: keep them open, or cancel them too
+   * (explicit). Without a choice, the service reports the count and changes
+   * nothing.
+   */
+  subtasks: z.enum(SUBTASK_CHOICES).optional(),
+  /** The count of open subtasks the user confirmed (cancel only). */
+  confirmedOpenSubtasks: z.number().int().min(0).max(100_000).optional(),
+});
+
+// ---------------------------------------------------------------- dependencies (T9)
+
+export const addDependencySchema = z.object({
+  /** The successor: it cannot be completed while the predecessor is open. */
+  taskId: uuid,
+  predecessorTaskId: uuid,
+});
+
+export const removeDependencySchema = z.object({
+  taskId: uuid,
+  dependencyId: uuid,
+});
+
+export const dependencyOptionsSchema = z.object({
+  taskId: uuid,
+  search: z.string().trim().max(100).optional(),
+});
+
+// ---------------------------------------------------------------- activity (T10)
+
+export const taskActivitySchema = z.object({
+  taskId: uuid,
+  page: z.number().int().min(1).max(10_000).optional().default(1),
+});
+
+export const milestoneActivitySchema = z.object({
+  milestoneId: uuid,
+  page: z.number().int().min(1).max(10_000).optional().default(1),
+});
+
+// ---------------------------------------------------------------- comments (T13)
+
+const commentBody = z
+  .string()
+  .max(
+    COMMENT_BODY_MAX,
+    `Comments can be at most ${COMMENT_BODY_MAX} characters.`,
+  )
+  .refine((v) => v.trim().length > 0, "Write a comment.")
+  // Control characters other than line breaks and tabs are refused.
+  .refine(
+    (v) =>
+      ![...v].some((ch) => {
+        const c = ch.codePointAt(0) ?? 0;
+        return (c < 32 && c !== 9 && c !== 10 && c !== 13) || c === 127;
+      }),
+    "The comment contains characters that are not allowed.",
+  );
+
+export const addCommentSchema = z.object({
+  taskId: uuid,
+  body: commentBody,
+});
+
+export const editCommentSchema = z.object({
+  commentId: uuid,
+  expectedVersion: version,
+  body: commentBody,
+});
+
+export const removeCommentSchema = z.object({
+  commentId: uuid,
+  expectedVersion: version,
+});
+
+// ---------------------------------------------------------------- bulk (T14)
+
+/**
+ * The selected tasks with the version each one had when the user selected
+ * it (optimistic concurrency, checked under lock for every task).
+ */
+const bulkTasks = z
+  .array(z.object({ taskId: uuid, expectedVersion: version }))
+  .min(1, "Select at least one task.")
+  .max(BULK_TASK_LIMIT, `Select at most ${BULK_TASK_LIMIT} tasks.`)
+  .refine(
+    (ts) => new Set(ts.map((t) => t.taskId)).size === ts.length,
+    "A task is selected twice.",
+  );
+
+export const bulkStatusSchema = z.object({
+  tasks: bulkTasks,
+  statusId: uuid,
+});
+
+export const bulkPrioritySchema = z.object({
+  tasks: bulkTasks,
+  priority: z.enum(PRIORITIES, { message: "Choose a priority." }),
+});
+
+export const bulkAssignSchema = z.object({
+  tasks: bulkTasks,
+  userId: uuid,
+});
+
+export const bulkMilestoneSchema = z.object({
+  tasks: bulkTasks,
+  /** Null or empty removes the milestone link. */
+  milestoneId: optionalId,
 });
