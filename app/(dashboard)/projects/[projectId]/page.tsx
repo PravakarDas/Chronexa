@@ -19,6 +19,7 @@ import { ProjectPricing } from "@/features/projects/components/project-pricing";
 import { ProjectTeam } from "@/features/projects/components/project-team";
 import { MilestoneList } from "@/features/tasks/components/milestone-list";
 import { ProjectTasks } from "@/features/tasks/components/project-tasks";
+import { ProjectTimeTab } from "@/features/timesheets/components/time-tabs";
 import { can } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
@@ -29,14 +30,19 @@ import { getProject, projectFormOptions, statusOptions } from "@/server/modules/
 import { listProjectMilestones } from "@/server/modules/tasks/milestone-service";
 import { projectTaskOverview } from "@/server/modules/tasks/report-service";
 import { projectTasks } from "@/server/modules/tasks/task-service";
+import { listBillingDefaultActivity, listPlannedActivity } from "@/server/modules/timesheets/activity-service";
+import { getBillingDefault, getPlannedHours } from "@/server/modules/timesheets/budget-service";
+import { listEntries } from "@/server/modules/timesheets/entry-service";
+import { projectTimeSummary } from "@/server/modules/timesheets/report-service";
 
 export const metadata: Metadata = { title: "Project" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// No placeholder tabs: Timesheets, Attachments and Finance add theirs when
-// they exist. Tasks and Milestones need tasks.view (Tasks module enabled).
-const TABS = ["overview", "team", "tasks", "milestones", "notes", "links", "pricing", "activity"] as const;
+// No placeholder tabs: Attachments and Finance add theirs when they exist.
+// Tasks and Milestones need tasks.view (Tasks module enabled); Time needs
+// timesheets.view (Timesheets module enabled; works without Tasks).
+const TABS = ["overview", "team", "tasks", "milestones", "time", "notes", "links", "pricing", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function first(v: string | string[] | undefined) {
@@ -88,6 +94,32 @@ export default async function ProjectPage({
       ])
     : [null, null, null];
 
+  // Time: timesheets.view inside this (visible) project. Planned-hour and
+  // billing-default history need view_activity; their pagers use their own
+  // query keys (ppage, bpage).
+  const timeOn = can(actor, "timesheets.view");
+  const pageOf = (v: string | undefined) => Math.min(10_000, Math.max(1, Number.parseInt(v ?? "1", 10) || 1));
+  const timeActivityOn = timeOn && can(actor, "timesheets.view_activity");
+  const [timeSummary, planned, billingDefault, timeEntries, plannedActivity, billingActivity] = timeOn
+    ? await Promise.all([
+        projectTimeSummary(actor, { projectId: p.id }).catch(orNull),
+        getPlannedHours(actor, { projectId: p.id }).catch(orNull),
+        getBillingDefault(actor, p.id).catch(orNull),
+        listEntries(actor, { projectId: p.id }).catch(orNull),
+        timeActivityOn
+          ? listPlannedActivity(actor, { projectId: p.id, page: pageOf(first(sp.ppage)) }).catch(orNull)
+          : Promise.resolve(null),
+        timeActivityOn
+          ? listBillingDefaultActivity(actor, { projectId: p.id, page: pageOf(first(sp.bpage)) }).catch(orNull)
+          : Promise.resolve(null),
+      ])
+    : [null, null, null, null, null, null];
+  const timeReadOnly = p.archivedAt
+    ? "This project is archived: its time is read-only."
+    : p.clientArchived
+      ? "This project's client is archived: its time is read-only."
+      : null;
+
   // Serialized props. Notes, pricing, links and assignments go only to
   // their own tabs; masked values are already absent from `p`.
   const {
@@ -127,7 +159,8 @@ export default async function ProjectPage({
       (t !== "pricing" || p.fields.pricingRead) &&
       (t !== "activity" || activity !== null) &&
       (t !== "milestones" || milestones !== null) &&
-      (t !== "tasks" || tasks !== null),
+      (t !== "tasks" || tasks !== null) &&
+      (t !== "time" || timeSummary !== null),
   );
   const requested = first(sp.tab) as Tab | undefined;
   const tab: Tab = requested && available.includes(requested) ? requested : "overview";
@@ -162,6 +195,7 @@ export default async function ProjectPage({
           <TabsTrigger value="team">Team ({currentTeam})</TabsTrigger>
           {tasks && <TabsTrigger value="tasks">Tasks ({tasks.rows.length}{tasks.truncated ? "+" : ""})</TabsTrigger>}
           {milestones && <TabsTrigger value="milestones">Milestones ({milestones.rows.length})</TabsTrigger>}
+          {timeSummary && <TabsTrigger value="time">Time</TabsTrigger>}
           <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="links">Links ({links.length})</TabsTrigger>
           {p.fields.pricingRead && <TabsTrigger value="pricing">Pricing</TabsTrigger>}
@@ -216,6 +250,21 @@ export default async function ProjectPage({
               canManage={milestones.allowed.manage}
               readOnlyReason={milestones.readOnlyReason}
               canViewActivity={can(actor, "tasks.view_activity")}
+            />
+          </TabsContent>
+        )}
+        {timeSummary && (
+          <TabsContent value="time" className="pt-2">
+            <ProjectTimeTab
+              project={{ id: p.id, label: `${p.code} · ${p.name}` }}
+              summary={timeSummary}
+              planned={planned}
+              billing={billingDefault}
+              entries={timeEntries}
+              canLog={can(actor, "timesheets.create") && timeReadOnly === null}
+              readOnlyReason={timeReadOnly}
+              plannedActivity={plannedActivity}
+              billingActivity={billingActivity}
             />
           </TabsContent>
         )}

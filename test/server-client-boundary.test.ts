@@ -69,4 +69,25 @@ describe("server / client component boundary", () => {
       isClientModule(path.join(root, "features/tasks/lib/read-only.ts")),
     ).toBe(false);
   });
+
+  it("no loading.tsx under the dashboard: refusals are decided before anything is streamed", () => {
+    const loading = walk(path.join(root, "app"))
+      .filter((f) => path.basename(f) === "loading.tsx")
+      .map((f) => path.relative(root, f));
+    expect(loading).toEqual([]);
+  });
+
+  it("timesheet pages use only components from client modules", () => {
+    const pages = walk(path.join(root, "app/(dashboard)/timesheets")).filter(
+      (f) => f.endsWith(".tsx"),
+    );
+    expect(pages.length).toBeGreaterThan(0);
+    expect(pages.flatMap(clientValueImports)).toEqual([]);
+    for (const lib of ["time.ts", "labels.ts", "rows.ts"]) {
+      expect(
+        isClientModule(path.join(root, "features/timesheets/lib", lib)),
+        lib,
+      ).toBe(false);
+    }
+  });
 });

@@ -7,6 +7,7 @@ import * as employeesSchema from "../server/modules/employees/schema";
 import * as projectsSchema from "../server/modules/projects/schema";
 import * as referenceDataSchema from "../server/modules/reference-data/schema";
 import * as tasksSchema from "../server/modules/tasks/schema";
+import * as timesheetsSchema from "../server/modules/timesheets/schema";
 import * as authSchema from "./schema";
 
 const schema = {
@@ -17,6 +18,7 @@ const schema = {
   ...clientsSchema,
   ...projectsSchema,
   ...tasksSchema,
+  ...timesheetsSchema,
   ...auditSchema,
 };
 

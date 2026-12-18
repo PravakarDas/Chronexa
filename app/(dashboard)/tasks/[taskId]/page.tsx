@@ -18,6 +18,7 @@ import {
 import { TaskStatusHistory } from "@/features/tasks/components/task-history";
 import { taskReadOnlyReason } from "@/features/tasks/lib/read-only";
 import { pageParam } from "@/features/tasks/lib/task-tree";
+import { TaskTimeTab } from "@/features/timesheets/components/time-tabs";
 import { can } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
@@ -27,11 +28,15 @@ import { taskDependencies } from "@/server/modules/tasks/dependency-service";
 import { taskStatusHistory } from "@/server/modules/tasks/lifecycle-service";
 import { listTaskStatuses } from "@/server/modules/tasks/status-service";
 import { getTask } from "@/server/modules/tasks/task-service";
+import { listPlannedActivity } from "@/server/modules/timesheets/activity-service";
+import { getPlannedHours } from "@/server/modules/timesheets/budget-service";
+import { listEntries } from "@/server/modules/timesheets/entry-service";
+import { taskTimeSummary } from "@/server/modules/timesheets/report-service";
 
 export const metadata: Metadata = { title: "Task" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TABS = ["overview", "subtasks", "dependencies", "comments", "history", "activity"] as const;
+const TABS = ["overview", "subtasks", "dependencies", "comments", "history", "time", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function first(v: string | string[] | undefined) {
@@ -74,6 +79,27 @@ export default async function TaskPage({
       : Promise.resolve(null),
   ]);
 
+  // Time: timesheets.view (Timesheets module enabled), for this visible task.
+  const orNull = (err: unknown) => {
+    if (isAppError(err) && err.code === "NOT_FOUND") return null;
+    throw err;
+  };
+  const timeOn = can(actor, "timesheets.view");
+  const [timeSummary, planned, timeEntries, plannedActivity] = timeOn
+    ? await Promise.all([
+        taskTimeSummary(actor, { taskId: t.id }).catch(orNull),
+        getPlannedHours(actor, { projectId: t.project.id, taskId: t.id }).catch(orNull),
+        listEntries(actor, { projectId: t.project.id, taskId: t.id }).catch(orNull),
+        can(actor, "timesheets.view_activity")
+          ? listPlannedActivity(actor, {
+              projectId: t.project.id,
+              taskId: t.id,
+              page: pageParam(first(sp.ppage)),
+            }).catch(orNull)
+          : Promise.resolve(null),
+      ])
+    : [null, null, null, null];
+
   const { completedAt, cancelledAt, createdAt, updatedAt, assignees, ...rest } = t;
   const data: TaskDetailData = {
     ...rest,
@@ -85,7 +111,9 @@ export default async function TaskPage({
   const readOnly = taskReadOnlyReason(data);
   const canUnassign = !readOnly && can(actor, "tasks.assign");
 
-  const available: Tab[] = TABS.filter((x) => x !== "activity" || activity !== null);
+  const available: Tab[] = TABS.filter(
+    (x) => (x !== "activity" || activity !== null) && (x !== "time" || timeSummary !== null),
+  );
   const requested = first(sp.tab) as Tab | undefined;
   const tab: Tab = requested && available.includes(requested) ? requested : "overview";
 
@@ -115,6 +143,7 @@ export default async function TaskPage({
           <TabsTrigger value="dependencies">Dependencies ({deps.blockedBy.length + deps.blocking.length})</TabsTrigger>
           <TabsTrigger value="comments">Comments ({comments.comments.filter((c) => !c.removed).length})</TabsTrigger>
           <TabsTrigger value="history">Status history</TabsTrigger>
+          {timeSummary && <TabsTrigger value="time">Time</TabsTrigger>}
           {activity && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview" className="space-y-4 pt-2">
@@ -165,6 +194,20 @@ export default async function TaskPage({
         <TabsContent value="history" className="pt-2">
           <TaskStatusHistory rows={history.map((h) => ({ ...h, changedAt: h.changedAt.toISOString() }))} />
         </TabsContent>
+        {timeSummary && (
+          <TabsContent value="time" className="pt-2">
+            <TaskTimeTab
+              project={{ id: t.project.id, label: `${t.project.code} · ${t.project.name}` }}
+              task={{ id: t.id, label: `${t.code} · ${t.name}` }}
+              summary={timeSummary}
+              planned={planned}
+              entries={timeEntries}
+              // Completed or cancelled tasks still take late time (a warning); archived projects do not.
+              canLog={can(actor, "timesheets.create") && !t.project.archived}
+              plannedActivity={plannedActivity}
+            />
+          </TabsContent>
+        )}
         {activity && (
           <TabsContent value="activity" className="pt-2">
             <TaskActivity

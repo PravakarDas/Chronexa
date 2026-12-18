@@ -565,6 +565,108 @@ describe("production runtime role (db/provisioning/runtime-privileges.sql)", () 
 
     await client.query("ROLLBACK");
   });
+
+  it("time tables (migration 0013): normal writes allowed; deletes and truncation refused", async () => {
+    const { client } = await connection();
+    const runtime = `chronexa_app_t${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const grants = readFileSync(
+      path.resolve(process.cwd(), "db/provisioning/runtime-privileges.sql"),
+      "utf8",
+    ).replace(/\bchronexa_app\b/g, runtime);
+    await client.query("BEGIN");
+    await client.query(`CREATE ROLE ${runtime} NOLOGIN NOSUPERUSER NOINHERIT`);
+    await client.query(grants);
+    const emp = await client.query<{ user_id: string }>(
+      "select user_id from employee where is_protected",
+    );
+    const owner = emp.rows[0].user_id;
+    await client.query(
+      "insert into client (type, name) values ('company', 'Runtime Time Client')",
+    );
+    await client.query(
+      `insert into project (name, client_id, owner_user_id, status_id, status_category, created_by, updated_by)
+       select 'Runtime Time Project', c.id, '${owner}', s.id, s.category, '${owner}', '${owner}'
+         from client c, project_status s where c.name = 'Runtime Time Client' and s.is_default`,
+    );
+    await client.query(`SET LOCAL ROLE ${runtime}`);
+
+    // The guards lock client, project, employee, project_assignment and
+    // time_entry rows; they run as the runtime role.
+    const project =
+      "(select id from project where name = 'Runtime Time Project')";
+    const allowed = {
+      insertEntry: await codeOf(
+        client,
+        `insert into time_entry (user_id, project_id, work_date, mode, entered_minutes, duration_minutes,
+           billable_minutes, client_request_id, request_hash, created_by, updated_by)
+         values ('${owner}', ${project}, current_date - 1, 'duration', 60, 60, 60, gen_random_uuid(),
+           repeat('a', 64), '${owner}', '${owner}')`,
+      ),
+      updateEntry: await codeOf(
+        client,
+        "update time_entry set description = 'Runtime note', version = version + 1",
+      ),
+      insertSessionsEntry: await codeOf(
+        client,
+        `insert into time_entry (user_id, project_id, work_date, mode, sessions_minutes, duration_minutes,
+           billable_minutes, client_request_id, request_hash, created_by, updated_by)
+         values ('${owner}', ${project}, current_date - 2, 'sessions', 60, 60, 60, gen_random_uuid(),
+           repeat('a', 64), '${owner}', '${owner}')`,
+      ),
+      insertSession: await codeOf(
+        client,
+        `insert into time_entry_session (time_entry_id, user_id, started_at, ended_at, created_by)
+         select id, user_id, (work_date::timestamp at time zone 'Asia/Dhaka') + interval '9 hours',
+                (work_date::timestamp at time zone 'Asia/Dhaka') + interval '10 hours', user_id
+           from time_entry where mode = 'sessions'`,
+      ),
+      supersedeSession: await codeOf(
+        client,
+        `update time_entry_session set superseded_at = now(), superseded_by = '${owner}'`,
+      ),
+      insertBudget: await codeOf(
+        client,
+        `insert into time_budget (project_id, estimated_minutes, created_by, updated_by)
+         values (${project}, 600, '${owner}', '${owner}')`,
+      ),
+      updateBudget: await codeOf(
+        client,
+        "update time_budget set estimated_minutes = 0, version = version + 1",
+      ),
+      insertSetting: await codeOf(
+        client,
+        `insert into project_time_setting (project_id, billable_by_default, created_by, updated_by)
+         values (${project}, false, '${owner}', '${owner}')`,
+      ),
+      voidEntry: await codeOf(
+        client,
+        `update time_entry set voided_at = now(), voided_by = '${owner}', void_reason = 'Runtime',
+           version = version + 1 where mode = 'duration'`,
+      ),
+    };
+    expect(allowed).toEqual(
+      Object.fromEntries(Object.keys(allowed).map((k) => [k, "OK"])),
+    );
+
+    const denied = {
+      deleteEntry: await codeOf(client, "delete from time_entry"),
+      deleteSession: await codeOf(client, "delete from time_entry_session"),
+      deleteBudget: await codeOf(client, "delete from time_budget"),
+      deleteSetting: await codeOf(client, "delete from project_time_setting"),
+      truncateEntry: await codeOf(client, "truncate time_entry cascade"),
+      truncateBudget: await codeOf(client, "truncate time_budget"),
+      truncateSetting: await codeOf(client, "truncate project_time_setting"),
+      changeEmployee: await codeOf(
+        client,
+        "update time_entry set user_id = gen_random_uuid(), version = version + 1 where voided_at is null",
+      ),
+    };
+    expect(
+      Object.entries(denied).filter(([, code]) => code !== "42501"),
+    ).toEqual([]);
+
+    await client.query("ROLLBACK");
+  });
 });
 
 describe("assignment racing a role change, at the database level (two connections)", () => {
