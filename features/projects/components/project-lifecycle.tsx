@@ -42,6 +42,12 @@ import {
 import { CANCELLATION_REASON_MAX, isClosedCategory } from "@/server/modules/projects/constants";
 import type { ProjectStatusCategory } from "@/server/modules/projects/schema";
 import { DuplicateProjectDialog, type DuplicateDialogProps } from "./duplicate-dialog";
+import {
+  type CancelConfirmation,
+  cancelConfirmationInput,
+  cancelConfirmationOf,
+  cancelConfirmationText,
+} from "../lib/cancel-confirmation";
 import { StatusDot } from "./project-badges";
 import type { ProjectDetailData } from "./project-detail";
 
@@ -55,6 +61,7 @@ export interface StatusChoice {
 
 type Dialogs =
   | { kind: "status"; to: StatusChoice; date: string; reason: string }
+  | { kind: "cascade"; to: StatusChoice; reason: string; confirmation: CancelConfirmation }
   | { kind: "completionDate"; date: string }
   | { kind: "archive" }
   | { kind: "restore" }
@@ -86,9 +93,14 @@ export function ProjectLifecycleActions({
   }
   const targets = statuses.filter((s) => s.active && s.id !== p.status.id);
 
-  async function changeStatus(to: StatusChoice, date: string, reason: string) {
+  async function changeStatus(
+    to: StatusChoice,
+    date: string,
+    reason: string,
+    confirmed?: CancelConfirmation,
+  ) {
     setDialog(null);
-    await run(
+    const res = await run(
       () =>
         changeProjectStatusAction({
           projectId: p.id,
@@ -96,9 +108,15 @@ export function ProjectLifecycleActions({
           statusId: to.id,
           ...(to.category === "completed" ? { completionDate: date } : {}),
           ...(to.category === "cancelled" && p.fields.notesEdit && reason.trim() ? { cancellationReason: reason } : {}),
+          ...(confirmed ? cancelConfirmationInput(confirmed) : {}),
         }),
       { success: `Status changed to ${to.label}.` },
     );
+    // Open tasks or milestones (C5): ask to confirm the cancellation
+    // together with them (exact counts only when the server disclosed
+    // them). Declining changes nothing.
+    const confirmation = !res.ok && to.category === "cancelled" ? cancelConfirmationOf(res.details) : null;
+    if (confirmation) setDialog({ kind: "cascade", to, reason, confirmation });
   }
 
   const showStatusMenu = a.changeStatus && targets.length > 0;
@@ -186,6 +204,7 @@ export function ProjectLifecycleActions({
                   {p.name} moves from “{p.status.label}” to “{dialog.to.label}”.
                   {closed && " Its completion or cancellation details are cleared on the project and kept in its history."}
                   {dialog.to.category === "cancelled" && " Nothing is deleted; it can be reopened later by someone allowed to."}
+                  {dialog.to.category === "completed" && " A project with open or on-hold tasks or open milestones cannot be completed."}
                 </DialogDescription>
               </DialogHeader>
               {dialog.to.category === "completed" && (
@@ -232,6 +251,32 @@ export function ProjectLifecycleActions({
           )}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={dialog?.kind === "cascade"} onOpenChange={(o) => !o && setDialog(null)}>
+        <AlertDialogContent>
+          {dialog?.kind === "cascade" && (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Cancel the project and its open work?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {cancelConfirmationText(dialog.confirmation, p.name)}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Go back</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => {
+                    const d = dialog;
+                    void changeStatus(d.to, p.today, d.reason, d.confirmation);
+                  }}
+                >
+                  Cancel project and open work
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={dialog?.kind === "completionDate"} onOpenChange={(o) => !o && setDialog(null)}>
         <DialogContent>

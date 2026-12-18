@@ -33,7 +33,7 @@ Keys are defined in code by the module registry (`server/core/registry/`). The d
 | Assigned | Records assigned to the user, plus their own. Each module defines "assigned". |
 | All      | Every record.                                                                 |
 
-All > Assigned > Own. An action lists the scopes it supports; unscoped actions (for example `roles.edit`) have none. Scopes are applied as SQL conditions by `scopeWhere()`, so lists, counts, exports, search, sorting and totals all see the same rows.
+All > Assigned > Own. An action lists the scopes it supports; unscoped actions (for example `roles.edit`) have none. Scopes are applied as SQL conditions by `scopeWhere()`, so lists, counts, exports, search, sorting and totals all see the same rows. A module may also declare a `base` scope builder, ANDed with the result at every scope, All included. It is used by records that live inside another module's records and must never be visible outside that module's scope: Tasks uses it for the actor's `projects.view` scope.
 
 Current module definitions:
 
@@ -144,6 +144,49 @@ Duplication: the source must be visible; the target client must be active and ow
 
 The employee picker for assignments and owners exposes id and name only. No seeded role receives any Projects action or field permission; Super Admin holds them implicitly.
 
+### Tasks and milestones
+
+Approved on 2026-12-16 (plan: [plans/task-milestone-management.md](plans/task-milestone-management.md)). Registered in T3 (`server/core/registry/modules/tasks.ts`). Services written in T4–T7 (statuses, milestones, tasks, assignees and the ownership consequences in Projects and Employees) and T8–T14 (status changes and the project lifecycle, dependencies, activity, the Tasks UI, reports, comments, bulk operations; tests NOT RUN). The permissions appear in Administration → Roles and Modules.
+
+Module `tasks` ("Tasks & milestones"), optional, enabled by default, depends on `projects` (so disabling Clients or Projects disables it).
+
+| Action                | Allows                                                                                                                      | Requires        |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `view`                | List, board and open tasks and milestones in scope                                                                          | —               |
+| `create`              | Create tasks and subtasks in visible, open, non-archived projects; the creator becomes the owner                            | `view`          |
+| `update`              | Edit name, description, dates, priority, milestone, parent and visibility. Changing the owner also needs `view` at **All**  | `view`          |
+| `assign`              | Add and remove task assignees (project owner and team members only)                                                         | `view`          |
+| `change_status`       | Move between statuses, complete and reopen                                                                                  | `view`          |
+| `cancel`              | Cancel tasks, including the optional cancellation of open subtasks                                                          | `change_status` |
+| `manage_dependencies` | Add and remove dependencies                                                                                                 | `view`          |
+| `manage_milestones`   | Create, edit, reorder, complete, cancel and reopen milestones                                                               | `view`          |
+| `manage_statuses`     | Administer task statuses (Administration → Task statuses)                                                                   | `view`          |
+| `comment`             | Add internal comments to visible tasks; edit own comments within 15 minutes; remove own comments (T13, approved 2026-12-17) | `view`          |
+| `view_activity`       | See the history of a task or milestone in scope                                                                             | `view`          |
+
+Scopes (`view`, `view_activity`): **Own** = tasks the employee owns. **Assigned** = Own, plus tasks with a current assignment of the employee, plus every task of projects the employee owns or is currently assigned to. **All** = every task. Every scope is intersected with the employee's `projects.view` scope, evaluated in SQL through `ScopeSubject.grantScope("projects.view")` without evaluating the Projects scope builders: a task in a project outside that scope is never visible, and without `projects.view` no task is. Milestones are visible to holders of `tasks.view` (any scope) inside visible projects. Out-of-scope and missing tasks and milestones are both not found.
+
+Ownership and assignment: the owner (one per task) defines the Own scope; assignees (zero or more) widen the Assigned scope. Neither grants a permission. Both must be eligible: an active employee who is the project owner or a current project team member. Adding an assignee to the project team at the same time also needs `projects.manage_assignments`.
+
+Consequences of other actions (no task permission needed; audited with a reason; BUSINESS_RULES.md):
+
+- `projects.manage_assignments` (team removal): ends the employee's task assignments in the project and passes their open tasks to the project owner, unless the employee is the project owner.
+- `projects.update` (owner change, needs `projects.view` at All): passes the previous owner's open tasks to the new owner unless the previous owner is still on the team.
+- `employees.deactivate`: ends the employee's task assignments in non-archived projects and passes their open tasks to each project's active owner. Archived projects are never modified (owners, task owners and assignment history kept). If the employee owns non-archived projects, an active replacement project owner is required; choosing it is a project owner change and also needs `projects.update` and `projects.view` at All (Projects enabled), otherwise the deactivation is refused and nothing changes. The replacement receives those projects and the employee's open tasks in them. The confirmation shows task counts only to actors with `tasks.view` at All.
+- Projects whose owner is already inactive: a warning for holders of `projects.view` at All; no task can be created or reopened there until `projects.update` with `projects.view` at All sets an active owner.
+- `tasks.change_status` (reopening): passes a reopened task to the active project owner when its owner is no longer eligible.
+- `tasks.change_status` (completing) and `tasks.cancel` (with subtasks), approved 2026-12-18: open subtasks at any depth block completion, including subtasks the actor cannot see; refusals give only the visible count and a hidden yes/no flag, never hidden names, ids or exact counts. Cancelling open subtasks together with the task is refused when any affected open subtask is outside the actor's scope; cancelling the task while keeping them open is allowed. No permission requirement changed. Migration 0012 enforces the completion rule in the database at every depth for every caller (not yet applied); it changes no database privilege.
+- `projects.change_status` + `projects.cancel` (approved 2026-12-18): cancelling a project cancels its unfinished tasks and milestones without any task permission (also with Tasks disabled). Exact counts in the confirmation and in the completion refusal only for actors whose `tasks.view` (Tasks enabled) covers every open task of the project; otherwise a generic message and an opaque confirmation token (`server/core/confirmation-token.ts`). Permissions are checked again under lock when the confirmation is sent.
+- `projects.cancel`: when open tasks or milestones exist, needs an explicit confirmation of their counts and then cancels them in the same transaction; without confirmation nothing changes. Completing a project is refused while open or on-hold tasks or open milestones remain.
+
+Comments (T13): adding, editing and removing need `tasks.comment` (never implied by other task actions; no existing role receives it). Reading needs `tasks.view` on the task. Removing someone else's comment (moderation) needs `tasks.update` and `tasks.view` at **All**. Removal is soft: the text is never returned again and never deleted. Comments of completed, cancelled or archived projects (or archived clients) are read-only; comments on completed or cancelled tasks of an open project are allowed.
+
+Bulk operations (T14, approved 2026-12-17): no permission of their own. A bulk status, priority, assignee or milestone change of up to 100 tasks needs the single-task permission (`change_status`, plus `cancel` for cancelling; `update`; `assign`; `update`), checked for every task under lock; every task must be in scope (one hidden or missing task fails the whole request as not found); every task's version must match the one the user selected (one changed task refuses the whole request); all or nothing. Bulk assignment never adds anyone to a project team and refuses completed or cancelled tasks.
+
+Reports (T12): the dashboard (my open, overdue and due-soon tasks, where "my" means owned or currently assigned; workload per assignee for viewers whose `tasks.view` is not Own, approved 2026-12-18) and the project overview progress count only tasks inside the viewer's scope and never show counts of hidden tasks.
+
+No field groups. Description and comment text is never written to the audit log. The client of a task's project is shown only when the viewer's `clients.view` covers it (as for projects). Audit: `task` and `milestone` entries are limited to the viewer's task scope in the global audit log and CSV, and the `projectId` in their payloads is returned only to readers who can see that project; `parentTaskId`, `predecessorTaskId`, `successorTaskId` and `milestoneId` likewise only to readers who can see that task or milestone (T10). The Activity tabs of a task (`view_activity`, the task inside both the `view` and `view_activity` scopes) and of a milestone (`view_activity`, milestone of a visible project) apply the same redaction. The assignee and owner pickers expose id and name only. No seeded role receives these permissions; Super Admin holds them implicitly.
+
 ## Seeded roles (migration 0001)
 
 | Role                    | Grants                                                                                                                                             |
@@ -198,7 +241,7 @@ Audit entries are masked using the module that owns the entity type. Masking app
 
 Clients is the first module with field groups. Its services apply them in every list, detail, search, activity view and write; audit payloads keep protected values at the top level only (never nested), and internal-note text is never written to the audit log (only `internalNotesChanged: true`).
 
-**Record scope in the global audit log.** A module can declare `auditRecordScope` in the registry. For Clients, entries with `entity_type = 'client'` are visible in Administration → Audit log and its CSV export only for clients the viewer can see through `clients.view`. Without `clients.view` (or with the module disabled) no client entries are shown, whatever the `audit.view` scope. The registry rejects an `auditRecordScope` whose entity type or action does not belong to the module.
+**Record scope in the global audit log.** A module can declare `auditRecordScope` in the registry. Its `recordIds` builder receives the viewer's scope condition and, since T3 of Tasks, the viewer (`ScopeSubject`), for record types whose visibility is not the action's own scope. Milestones use it: a milestone entry is visible to holders of `tasks.view` (any scope) when the milestone's project is inside their `projects.view` scope. Task entries follow the full task scope, project scope included. The CSV export also needs `audit.export`. Task and milestone payloads drop `description` and comment `body`, and keep `projectId` and `clientId` only for readers who can see that project or client. For Clients, entries with `entity_type = 'client'` are visible in Administration → Audit log and its CSV export only for clients the viewer can see through `clients.view`. Without `clients.view` (or with the module disabled) no client entries are shown, whatever the `audit.view` scope. The registry rejects an `auditRecordScope` whose entity type or action does not belong to the module.
 
 ## Enforcement rules for all code
 

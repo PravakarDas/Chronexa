@@ -161,6 +161,15 @@ export const changeStatusSchema = z.object({
     CANCELLATION_REASON_MAX,
     "Cancellation reason",
   ),
+  /**
+   * Cancelling a project with open tasks or milestones (C5): the counts the
+   * user confirmed (accepted only from users who can see all that work), or
+   * the opaque confirmation token from the previous refusal (any user).
+   * Without a matching confirmation nothing changes.
+   */
+  confirmedOpenTasks: z.number().int().min(0).max(1_000_000).optional(),
+  confirmedOpenMilestones: z.number().int().min(0).max(1_000_000).optional(),
+  cancellationConfirmation: z.string().min(1).max(200).optional(),
 });
 
 export const completionDateSchema = z.object({

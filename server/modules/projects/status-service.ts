@@ -12,7 +12,7 @@
 // Every change takes the same transaction advisory lock as the database's
 // deferred status-set check, so status administration is serialised.
 import "server-only";
-import { asc, eq, max, sql } from "drizzle-orm";
+import { asc, count, eq, max, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { writeAudit } from "@/server/core/audit/write";
 import { type Actor, lockActor } from "@/server/core/authz/actor";
@@ -54,10 +54,21 @@ export async function listStatusesForAdmin(
       isActive: projectStatus.isActive,
       isDefault: projectStatus.isDefault,
       version: projectStatus.version,
-      projectCount: sql<number>`(select count(*)::int from ${project} where ${project.statusId} = ${projectStatus.id})`,
     })
     .from(projectStatus)
     .orderBy(asc(projectStatus.sortOrder), asc(projectStatus.label));
+  // Every project using the status (archived included, active or inactive
+  // status). A separate grouped query: a correlated subquery in the select
+  // list of a single-table Drizzle query loses its table qualifiers
+  // ("status_id" = "id" inside the subquery), which counted nothing.
+  const counts = new Map(
+    (
+      await db
+        .select({ statusId: project.statusId, n: count() })
+        .from(project)
+        .groupBy(project.statusId)
+    ).map((c) => [c.statusId, Number(c.n)]),
+  );
   return rows.map((r) => ({
     id: r.id,
     label: r.label,
@@ -66,7 +77,7 @@ export async function listStatusesForAdmin(
     active: r.isActive,
     isDefault: r.isDefault,
     version: r.version,
-    projectCount: Number(r.projectCount),
+    projectCount: counts.get(r.id) ?? 0,
   }));
 }
 

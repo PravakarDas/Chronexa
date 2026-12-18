@@ -50,6 +50,12 @@ import { cn } from "@/lib/utils";
 import { changeProjectStatusAction, getKanbanAction } from "@/server/modules/projects/actions";
 import { CANCELLATION_REASON_MAX, isClosedCategory } from "@/server/modules/projects/constants";
 import type { ProjectStatusCategory } from "@/server/modules/projects/schema";
+import {
+  type CancelConfirmation,
+  cancelConfirmationInput,
+  cancelConfirmationOf,
+  cancelConfirmationText,
+} from "../lib/cancel-confirmation";
 import { formatDate } from "../lib/format";
 import { HiddenClient, OverdueBadge, PriorityBadge, StatusDot } from "./project-badges";
 import type { ProjectRowData } from "./projects-table";
@@ -74,7 +80,21 @@ interface Allowed {
 type Pending =
   | { kind: "complete"; card: KanbanCard; from: string; to: KanbanColumnData["status"]; date: string }
   | { kind: "cancel"; card: KanbanCard; from: string; to: KanbanColumnData["status"]; reason: string }
-  | { kind: "reopen"; card: KanbanCard; from: string; to: KanbanColumnData["status"] };
+  | { kind: "reopen"; card: KanbanCard; from: string; to: KanbanColumnData["status"] }
+  | {
+      kind: "cascade";
+      card: KanbanCard;
+      from: string;
+      to: KanbanColumnData["status"];
+      reason: string;
+      confirmation: CancelConfirmation;
+    };
+
+type MoveExtra = {
+  completionDate?: string;
+  cancellationReason?: string;
+  cancellationConfirmation?: string;
+};
 
 /**
  * Kanban board. Moving a card calls the same changeProjectStatus action as
@@ -175,7 +195,7 @@ export function KanbanBoard({
     card: KanbanCard,
     fromId: string,
     to: KanbanColumnData["status"],
-    extra: { completionDate?: string; cancellationReason?: string },
+    extra: MoveExtra,
   ) {
     const before = columns;
     setColumns(moveLocally(columns, card, fromId, to.id, to));
@@ -194,6 +214,20 @@ export function KanbanBoard({
       }
       setColumns(before);
       setAnnouncement(`${card.name} could not be moved.`);
+      // Open tasks or milestones (C5): ask to confirm cancelling them too
+      // (exact counts only when the server disclosed them).
+      const confirmation = to.category === "cancelled" ? cancelConfirmationOf(res.details) : null;
+      if (confirmation) {
+        setPending({
+          kind: "cascade",
+          card,
+          from: fromId,
+          to,
+          reason: extra.cancellationReason ?? "",
+          confirmation,
+        });
+        return;
+      }
       toast.error(res.message);
       if (res.code === "CONFLICT" || res.code === "NOT_FOUND") await reload();
     });
@@ -351,6 +385,36 @@ export function KanbanBoard({
           )}
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={pending?.kind === "cascade"} onOpenChange={(o) => !o && setPending(null)}>
+        <AlertDialogContent>
+          {pending?.kind === "cascade" && (
+            <>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Cancel {pending.card.name} and its open work?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {cancelConfirmationText(pending.confirmation, pending.card.name)}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Go back</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => {
+                    const p = pending;
+                    setPending(null);
+                    commit(p.card, p.from, p.to, {
+                      ...(canEditReason && p.reason.trim() ? { cancellationReason: p.reason } : {}),
+                      ...cancelConfirmationInput(p.confirmation),
+                    });
+                  }}
+                >
+                  Cancel project and open work
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </>
+          )}
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={pending?.kind === "reopen"} onOpenChange={(o) => !o && setPending(null)}>
         <AlertDialogContent>

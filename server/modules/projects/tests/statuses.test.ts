@@ -32,6 +32,7 @@ import {
   FULL,
   employeeWith,
   makeProject,
+  moveTo,
   projectRow,
   statusByLabel,
 } from "./helpers";
@@ -336,6 +337,48 @@ describe("inactive statuses", () => {
         (c) => c.status.id === statusId,
       ),
     ).toBe(false);
+  });
+
+  // Regression (2026-12-17): the usage count was a correlated subquery in
+  // the select list of a single-table Drizzle query. Drizzle drops table
+  // qualifiers there, so the subquery compared project.status_id with
+  // project.id and every count was 0.
+  it("the administration list counts every project per status, active and inactive", async () => {
+    const { statusId } = await createStatus(admin.actor, {
+      label: "Design",
+      category: "open",
+    });
+    const a = await makeProject(admin.actor);
+    await makeProject(admin.actor);
+    await makeProject(admin.actor);
+    await moveTo(admin.actor, a.projectId, "Design");
+    await deactivateStatus(admin.actor, { statusId, expectedVersion: 1 });
+
+    const rows = await listStatusesForAdmin(admin.actor);
+    const countOf = (label: string) =>
+      rows.find((r) => r.label === label)?.projectCount;
+    expect(rows.find((r) => r.id === statusId)).toMatchObject({
+      active: false,
+      projectCount: 1,
+    });
+    expect(countOf("Not Started")).toBe(2);
+    expect(countOf("In Progress")).toBe(0);
+
+    // Every row agrees with the stored projects (ground truth in SQL).
+    const { rows: truth } = await pool.query<{ id: string; n: number }>(
+      `select s.id, count(p.id)::int as n
+         from project_status s left join project p on p.status_id = s.id
+        group by s.id`,
+    );
+    const expected = new Map(truth.map((t) => [t.id, t.n]));
+    for (const r of rows) expect(r.projectCount).toBe(expected.get(r.id));
+    expect(rows).toHaveLength(truth.length);
+
+    // Reactivated, the status keeps its projects counted.
+    await activateStatus(admin.actor, { statusId, expectedVersion: 2 });
+    expect(
+      (await listStatusesForAdmin(admin.actor)).find((r) => r.id === statusId),
+    ).toMatchObject({ active: true, projectCount: 1 });
   });
 
   it("the status category on a project always matches its status (composite foreign key)", async () => {

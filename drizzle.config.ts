@@ -10,6 +10,7 @@ export default defineConfig({
     "./server/modules/reference-data/schema.ts",
     "./server/modules/clients/schema.ts",
     "./server/modules/projects/schema.ts",
+    "./server/modules/tasks/schema.ts",
     "./server/core/audit/schema.ts",
   ],
   dialect: "postgresql",

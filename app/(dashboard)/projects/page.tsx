@@ -126,6 +126,14 @@ export default async function ProjectsPage({
   return (
     <div className="space-y-4">
       {header}
+      {!!data.inactiveOwnerCount && (
+        <p role="alert" className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+          {data.inactiveOwnerCount === 1
+            ? "1 project has an inactive owner."
+            : `${data.inactiveOwnerCount} projects have an inactive owner.`}{" "}
+          Choose an active owner on each; until then no task can be created or reopened there.
+        </p>
+      )}
       <ProjectFilters options={options} />
       <ProjectsTable
         rows={data.rows}

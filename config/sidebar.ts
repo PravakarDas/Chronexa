@@ -6,6 +6,7 @@ import {
   IconHistory,
   IconLayoutDashboard,
   IconLayoutKanban,
+  IconListCheck,
   IconListDetails,
   IconPuzzle,
   IconSettings,
@@ -50,6 +51,12 @@ export const sidebarData: SidebarData = {
           icon: IconLayoutKanban,
           permission: "projects.view",
         },
+        {
+          title: "Tasks",
+          url: "/tasks",
+          icon: IconListCheck,
+          permission: "tasks.view",
+        },
       ],
     },
     {
@@ -90,6 +97,12 @@ export const sidebarData: SidebarData = {
           url: "/admin/project-statuses",
           icon: IconListDetails,
           permission: "projects.manage_statuses",
+        },
+        {
+          title: "Task statuses",
+          url: "/admin/task-statuses",
+          icon: IconListCheck,
+          permission: "tasks.manage_statuses",
         },
       ],
     },

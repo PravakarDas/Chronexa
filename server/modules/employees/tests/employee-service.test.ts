@@ -529,7 +529,11 @@ describe("deactivating and activating", () => {
       employeeUserId: dev,
       expectedVersion: 1,
     });
-    expect(res).toEqual({ version: 2, sessionsRevoked: 3 });
+    expect(res).toEqual({
+      version: 2,
+      sessionsRevoked: 3,
+      projectsTransferred: 0,
+    });
     expect(
       await db.select().from(session).where(eq(session.userId, dev)),
     ).toEqual([]);

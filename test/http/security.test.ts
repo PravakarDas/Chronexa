@@ -296,7 +296,7 @@ describe("removed demo routes", () => {
     "/kanban",
     "/mail",
     "/chats",
-    "/tasks",
+    // "/tasks" is the real Tasks module since T11 (test/http/tasks.test.ts).
     "/calendar",
     "/pricing/table",
     "/settings/billing",

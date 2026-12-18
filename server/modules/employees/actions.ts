@@ -26,9 +26,7 @@ export async function createEmployeeAction(
   });
 }
 
-export async function updateEmployeeAction(
-  input: unknown,
-): Promise<
+export async function updateEmployeeAction(input: unknown): Promise<
   ActionResult<{
     changed: boolean;
     version: number;
@@ -42,12 +40,19 @@ export async function updateEmployeeAction(
   });
 }
 
-export async function deactivateEmployeeAction(
-  input: unknown,
-): Promise<ActionResult<{ version: number; sessionsRevoked: number }>> {
+export async function deactivateEmployeeAction(input: unknown): Promise<
+  ActionResult<{
+    version: number;
+    sessionsRevoked: number;
+    projectsTransferred: number;
+  }>
+> {
   return runAction(async (actor) => {
     const r = await deactivateEmployee(actor, input);
     refresh();
+    // Projects and tasks may have changed owners (C3).
+    revalidatePath("/projects", "layout");
+    revalidatePath("/tasks", "layout");
     return r;
   });
 }
