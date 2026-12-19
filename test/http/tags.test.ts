@@ -119,20 +119,36 @@ async function employee(
   await withPassword(users[who]);
 }
 
+/**
+ * Creates a tag. The fixtures share one client, so a later tag for the same
+ * application gives the same_client warning, confirmed here like in the form.
+ */
 async function tag(
   project: string,
   zohoApplicationId: string,
   over: Record<string, unknown> = {},
 ) {
-  const r = await createTag(superAdmin, {
+  const input = {
     requestId: randomUUID(),
     projectId: project,
     customerEmail: `${randomUUID()}@example.test`,
     zohoApplicationId,
     requestedOn: "2026-02-10",
     ...over,
-  });
-  return r.tagId!;
+  };
+  let r = await createTag(superAdmin, input);
+  if (r.needsConfirmation && r.warnings.every((w) => w === "same_client")) {
+    r = await createTag(superAdmin, {
+      ...input,
+      confirmationToken: r.confirmationToken,
+    });
+  }
+  if (!r.tagId) {
+    throw new Error(
+      `Fixture tag was not created; warnings: ${r.warnings.join(", ") || "none"}`,
+    );
+  }
+  return r.tagId;
 }
 
 const markTagged = (id: string) =>
