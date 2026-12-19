@@ -109,13 +109,13 @@ export const financeModule = defineModule({
     manage_salaries: {
       label: "Manage salaries",
       description:
-        "Record and correct employee salary periods. Needs Salary Edit.",
+        "Record, correct and void employee salary periods. Needs Salary Edit and Employees View at the All scope.",
       requires: ["view"],
     },
     recalculate_costs: {
       label: "Recalculate costs",
       description:
-        "Re-cost past time with the current salary periods (with a reason and a date range).",
+        "Synchronise developer costs of recorded time, and re-cost past time with the current salary periods (with a reason and a date range). Needs Costs Edit and Timesheets reports at the All scope.",
       requires: ["view"],
     },
     view_reports: {
@@ -190,6 +190,9 @@ export const financeModule = defineModule({
         "costUsd",
         "cashProfitUsd",
         "cashMarginPercent",
+        "contractMinusCostsUsd",
+        "contractMarginPercent",
+        "subtreeLabourCostUsd",
       ],
     },
     salary: {

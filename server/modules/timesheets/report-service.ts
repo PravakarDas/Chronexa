@@ -12,7 +12,18 @@
 // Names and ids of projects, tasks and clients the viewer cannot see are
 // never returned: such time is grouped as "restricted".
 import "server-only";
-import { type SQL, and, asc, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
+import {
+  type SQL,
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  sql,
+} from "drizzle-orm";
 import { type DbExecutor, db } from "@/db";
 import { user } from "@/db/schema";
 import {
@@ -23,7 +34,7 @@ import {
   weekStartOf,
 } from "@/lib/company-time";
 import type { Actor } from "@/server/core/authz/actor";
-import { authorize, can } from "@/server/core/authz/authorize";
+import { authorize, can, grantOf } from "@/server/core/authz/authorize";
 import { forbidden, notFound, validation } from "@/server/core/authz/errors";
 import { canField } from "@/server/core/authz/fields";
 import { scopeWhere } from "@/server/core/authz/scope";
@@ -900,4 +911,54 @@ export async function timeQuantitiesForFinance(
       rows.length > FINANCE_PAGE_SIZE ? page[page.length - 1].entryId : null,
     complete,
   };
+}
+
+/**
+ * Whether the actor may use actual (duration) minutes for Finance figures:
+ * the same rule as timeQuantitiesForFinance. False with Timesheets disabled.
+ */
+export function financeTimeAccess(
+  actor: Actor,
+  registry: Registry = appRegistry,
+): boolean {
+  return (
+    can(actor, "timesheets.view_reports", registry) &&
+    grantOf(actor, "timesheets.view", registry)?.scope === "all"
+  );
+}
+
+/**
+ * Billable minutes per project and work date for hourly charges, summed in
+ * the database (timeQuantitiesForFinance gives single entries). Whole
+ * projects, voided entries excluded. null = the actor may not read them
+ * (no Finance time access, no billing Read, or a project they cannot see):
+ * never a partial answer.
+ */
+export async function billableMinutesForFinance(
+  actor: Actor,
+  projectIds: readonly string[],
+  registry: Registry = appRegistry,
+  exec: DbExecutor = db,
+): Promise<
+  { projectId: string; workDate: string; billableMinutes: number }[] | null
+> {
+  if (
+    !financeTimeAccess(actor, registry) ||
+    !canField(actor, MODULE, "billing", "read", registry)
+  ) {
+    return null;
+  }
+  const ids = [...new Set(projectIds)];
+  if (ids.length === 0) return [];
+  const visible = await visibleProjects(exec, actor, ids, registry);
+  if (ids.some((id) => !visible.has(id))) return null;
+  return exec
+    .select({
+      projectId: timeEntry.projectId,
+      workDate: timeEntry.workDate,
+      billableMinutes: sums.billable,
+    })
+    .from(timeEntry)
+    .where(entryWhere(actor, registry, inArray(timeEntry.projectId, ids)))
+    .groupBy(timeEntry.projectId, timeEntry.workDate);
 }

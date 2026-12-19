@@ -5,7 +5,12 @@
 import { z } from "zod";
 import { isIsoDate } from "@/lib/company-time";
 import { isCurrencyCode } from "@/lib/currency";
-import { NOTES_MAX, REASON_MAX, REFERENCE_MAX } from "./constants";
+import {
+  MAX_MONTHLY_MINUTES,
+  NOTES_MAX,
+  REASON_MAX,
+  REFERENCE_MAX,
+} from "./constants";
 
 const uuid = z.string().uuid();
 const version = z.number().int().min(1);
@@ -221,3 +226,130 @@ export const listTransactionsSchema = z.object({
   includeVoided: z.boolean().default(false),
   page: z.number().int().min(1).max(10_000).default(1),
 });
+
+// ---------------------------------------------------------------- salaries and costs
+
+const salaryFields = {
+  effectiveFrom: isoDate,
+  /** "0" is an explicit zero (costs 0); a missing period is unknown. */
+  monthlySalary: decimal,
+  salaryCurrency: currency,
+  /** Standard working time per month, in minutes. */
+  monthlyMinutes: z.number().int().min(1).max(MAX_MONTHLY_MINUTES),
+  /** USD per one unit of the salary currency; exactly 1 for USD. */
+  salaryUsdRate: decimal,
+};
+
+export const salaryPeriodSchema = z.object({
+  employeeUserId: uuid,
+  ...salaryFields,
+});
+export type SalaryPeriodInput = z.output<typeof salaryPeriodSchema>;
+
+export const voidSalaryPeriodSchema = z.object({
+  salaryPeriodId: uuid,
+  expectedVersion: version,
+  reason: requiredText(REASON_MAX, "A reason"),
+});
+
+export const correctSalaryPeriodSchema = z.object({
+  ...voidSalaryPeriodSchema.shape,
+  ...salaryFields,
+});
+
+export const listSalaryPeriodsSchema = z.object({
+  employeeUserId: uuid,
+  includeVoided: z.boolean().default(false),
+});
+
+/** One project (whole), or a date range; `after` continues an earlier call. */
+export const syncCostsSchema = z
+  .object({
+    projectId: optional(uuid),
+    from: optional(isoDate),
+    to: optional(isoDate),
+    after: optional(uuid),
+  })
+  .refine((v) => (v.from === null) === (v.to === null), {
+    message: "Give both dates or neither.",
+    path: ["to"],
+  })
+  .refine((v) => v.projectId !== null || v.from !== null, {
+    message: "Choose a date range or a project.",
+    path: ["from"],
+  });
+
+export const recalculateCostsSchema = z.object({
+  from: isoDate,
+  to: isoDate,
+  employeeUserId: optional(uuid),
+  reason: requiredText(REASON_MAX, "A reason"),
+});
+
+// ---------------------------------------------------------------- reports
+
+const statusCategory = z.enum(["open", "on_hold", "completed", "cancelled"]);
+const countryCode = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z]{2}$/, "Choose a valid country.");
+
+const projectFilters = {
+  projectId: optional(uuid),
+  /** Needs clients.view (as countryCode). */
+  clientId: optional(uuid),
+  countryCode: optional(countryCode),
+  statusCategory: optional(statusCategory),
+};
+
+const ordered = <T extends { from: string; to: string }>(v: T) =>
+  v.from <= v.to;
+const orderedError = {
+  message: "The end date must not be before the start date.",
+  path: ["to"],
+};
+
+export const REPORT_GROUPS = [
+  "month",
+  "year",
+  "project",
+  "client",
+  "country",
+  "marketplace",
+  "payment_method",
+] as const;
+export type ReportGroup = (typeof REPORT_GROUPS)[number];
+
+export const cashReportSchema = z
+  .object({
+    groupBy: z.enum(REPORT_GROUPS),
+    from: isoDate,
+    to: isoDate,
+    ...projectFilters,
+    marketplaceId: optional(uuid),
+    paymentMethodId: optional(uuid),
+    page: z.number().int().min(1).max(10_000).default(1),
+  })
+  .refine(ordered, orderedError);
+
+export const projectReportSchema = z.object({
+  ...projectFilters,
+  /** Anything but "any" needs revenue and Projects pricing Read. */
+  balance: z.enum(["any", "outstanding", "overpaid"]).default("any"),
+  /** The last project code of the previous page. */
+  after: optional(z.string().trim().max(20)),
+});
+
+export const employeeCostReportSchema = z
+  .object({
+    from: isoDate,
+    to: isoDate,
+    projectId: optional(uuid),
+    page: z.number().int().min(1).max(10_000).default(1),
+  })
+  .refine(ordered, orderedError);
+
+export const contractReportSchema = z
+  .object({ from: isoDate, to: isoDate })
+  .refine(ordered, orderedError);

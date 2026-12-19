@@ -12,6 +12,9 @@
 //   - totals: plain sums of those stored values (no further rounding);
 //   - hourly and monthly charges: exact per entry/month, rounded once per
 //     project total to the contract currency's minor units;
+//   - developer costs: 10 decimals per entry (computed by the database, the
+//     same expression as its guard), each shown total rounded once to cents;
+//   - margins: once, to 2 decimals;
 //   - task roll-ups: exact sums of entered prices (nothing to round).
 import { CURRENCY_MINOR_UNITS, checkAmount } from "@/lib/currency";
 import {
@@ -26,7 +29,12 @@ import {
   str,
   sub,
 } from "@/lib/money";
-import { RATE_MAX_DECIMALS, RATE_MAX_INTEGER_DIGITS } from "./constants";
+import {
+  INCOMPLETE_REASONS as R,
+  type IncompleteReason,
+  RATE_MAX_DECIMALS,
+  RATE_MAX_INTEGER_DIGITS,
+} from "./constants";
 
 export type Check =
   | { ok: true; value: string }
@@ -378,4 +386,94 @@ export function total(values: readonly string[]): string {
 
 export function compare(a: string, b: string): -1 | 0 | 1 {
   return cmp(dec(a), dec(b));
+}
+
+// ---------------------------------------------------------------- costs and profit
+
+/** Hourly cost in USD for display: salary × rate × 60 ÷ monthly minutes. */
+export function hourlyCostUsd(
+  monthlySalary: string,
+  usdRate: string,
+  monthlyMinutes: number,
+): string {
+  const usd = mul(dec(monthlySalary), dec(usdRate));
+  return plain(divRound(mul(usd, dec("60")), BigInt(monthlyMinutes), 4));
+}
+
+/** Sum of cost snapshots of some time, and what is wrong with it. */
+export interface CostSum {
+  /** Exact sum of the known snapshots (10 decimals). */
+  known: string;
+  missing: boolean;
+  stale: boolean;
+  unknown: boolean;
+}
+
+export interface CostFigure {
+  /** null unless every entry has a current, known cost. */
+  labourCostUsd: string | null;
+  complete: boolean;
+  reasons: IncompleteReason[];
+}
+
+/** One figure from disjoint sums, rounded once to cents. No time = 0. */
+export function costFigure(parts: readonly CostSum[]): CostFigure {
+  const reasons: IncompleteReason[] = [];
+  if (parts.some((p) => p.missing)) reasons.push(R.costMissing);
+  if (parts.some((p) => p.stale)) reasons.push(R.costStale);
+  if (parts.some((p) => p.unknown)) reasons.push(R.costUnknown);
+  const complete = reasons.length === 0;
+  return {
+    labourCostUsd: complete
+      ? plain(round(dec(total(parts.map((p) => p.known))), 2))
+      : null,
+    complete,
+    reasons,
+  };
+}
+
+/** part ÷ base in percent (2 decimals); null when the base is not positive. */
+export function marginPercent(part: string, base: string): string | null {
+  const p = dec(part);
+  const b = dec(base);
+  if (cmp(b, ZERO) <= 0) return null;
+  // part/base = p.units × 10^b.scale ÷ (b.units × 10^p.scale)
+  const scale = (n: number) => BigInt(10) ** BigInt(n);
+  return plain(
+    divRound(
+      { units: p.units * BigInt(100) * scale(b.scale), scale: 0 },
+      b.units * scale(p.scale),
+      2,
+    ),
+  );
+}
+
+/**
+ * Cost of every task's subtree over the viewer's tree: own time plus the
+ * children's subtrees, each entry once (an entry belongs to one task).
+ */
+export function rollupTaskCosts(
+  tasks: readonly { id: string; parentId: string | null }[],
+  own: ReadonlyMap<string, CostSum>,
+): Map<string, CostSum[]> {
+  const children = new Map<string, string[]>();
+  for (const t of tasks) {
+    if (t.parentId)
+      children.set(t.parentId, [...(children.get(t.parentId) ?? []), t.id]);
+  }
+  const out = new Map<string, CostSum[]>();
+  const visit = (id: string, depth: number): CostSum[] => {
+    const done = out.get(id);
+    if (done) return done;
+    if (depth > 64) throw new Error("Task tree too deep.");
+    const mine = own.get(id);
+    const parts = [
+      ...(mine ? [mine] : []),
+      ...(children.get(id) ?? []).flatMap((c) => visit(c, depth + 1)),
+    ];
+    out.set(id, parts);
+    return parts;
+  };
+  for (const t of tasks) visit(t.id, 0);
+  return out;
 }

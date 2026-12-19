@@ -1,6 +1,6 @@
 # Finance & Payment Management — plan and final decisions
 
-Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) written and corrected after the first manual run; migration 0014 finalised (guards appended); verification of the corrections NOT RUN — Awaiting manual execution by the user.** Batch 2 (FN6–FN10: cost snapshot services, reports, pages, exports, review) not started.
+Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 applied.** **Batch 2 backend written (FN6, FN7, and the FN10 source review): NOT RUN — Awaiting manual execution by the user.** FN8 (pages) was excluded from Batch 2 by the user; FN9 (exports) is deferred, see "Remaining decisions".
 
 ## Batches
 
@@ -83,6 +83,14 @@ Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) writt
 - Recalculation: an immutable `finance_cost_recalculation` record (range, optional employee, reason) supersedes snapshots in range and inserts new ones.
 - Finance disabled: no sync runs; entries created meanwhile are simply missing until the next sync. Pre-existing entries are synced the same way.
 
+### As built (Batch 2)
+
+- **Salary periods** (`salary-service.ts`): add, correct, void, list. A correction voids the period and then adds the corrected one in the same transaction. `replaced_by_id` stays empty: 0014 accepts it only for a row that already exists, while the unique index allows one active period per start date, so a same-date replacement cannot be linked that way. The link is `replacesId` in the audit entry.
+- **Sync** (`syncCosts`): one project or a date range; one transaction per page of 500 entries, at most 20 pages a call (`nextAfter` continues). It needs `finance.recalculate_costs` and Costs Edit, as no separate permission was approved. Timesheets never calls Finance, so a time change never fails or waits because of costs. The rows carry `created_by` and `created_at`; there is no audit event per sync.
+- **Basis of a new snapshot:** the period of the latest snapshot (or of the entry it was moved from) while the work date is the same and the period is active; else the period in force on the work date; else unknown. An unknown snapshot is resolved by a recalculation, or by the next edit of the entry.
+- **Recalculation** (`recalculateCosts`): one transaction, at most 366 days and 20,000 entries; supersedes only what differs, adds what is missing and writes nothing when nothing differs. Archived projects and clients are skipped and reported (`skippedArchived`). Choosing one employee needs Salary Read.
+- **Reports** (`report-service.ts`): `cashReport` (month, year, project, client, country, marketplace, payment method), `projectReport` (whole-life figures; outstanding or overpaid filter), `taskReport` (own and subtree), `employeeCostReport` (Salary Read), `contractReport` (completed by month, open now). Totals only when no record scope hides anything.
+
 ## Lock order and transactions
 
 Writes: actor (`lockActor`) → client `FOR SHARE` → project `FOR SHARE` (re-read in scope; archived refused) → `project_finance` `FOR UPDATE` (per-project finance lock, created on first use) → original record `FOR UPDATE` (refunds: the payment first, then a refund being corrected) → reference rows and currencies `FOR SHARE` → insert/update. Guards re-take client → project `FOR SHARE` and, for refunds, the payment `FOR UPDATE`. READ COMMITTED only (guards refuse others). Deadlocks and serialisation failures are reported as retryable conflicts; the order is **not claimed deadlock-free**. Reads (project summary) use one REPEATABLE READ read-only transaction, time pages included.
@@ -100,3 +108,5 @@ Writes: actor (`lockActor`) → client `FOR SHARE` → project `FOR SHARE` (re-r
 2. As-of outstanding reproduction rules for reports (D24).
 3. Cost allocation to marketplaces/methods (D24: none until agreed).
 4. Whether a reason is required for Finance pricing changes (currently audited without text).
+5. FN9 exports: which reports, which format, and whether a separate export permission is needed. Not built: the plan only names them.
+6. Whether costs may be shown to holders without Salary Read for a single task or a narrow date range: with one developer they give the hourly cost (accepted in D26 for projects; the same inference applies here).

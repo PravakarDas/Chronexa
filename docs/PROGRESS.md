@@ -946,9 +946,9 @@ Backend review (source only) of `budget-service`, `activity-service`, `options-s
 
 ## Finance & Payment Management (branch `feat/finance-payment-management`, 2026-12-19)
 
-Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/finance.md)). Batch 2 (FN6–FN10) not started.
+Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/finance.md)). Batch 2 backend written, see below.
 
-### Batch 1 — FN1–FN5 (written, NOT RUN)
+### Batch 1 — FN1–FN5 (completed; verified manually by the user)
 
 - **FN1 decisions and docs:** `docs/plans/finance.md`; BUSINESS_RULES (Finance rules; open decisions 2, 3, 4 resolved, 9 partly); PERMISSIONS (Finance section; Timesheets Finance interface); DATABASE ("Finance (migration 0014)", lock order); SECURITY (Finance data; interface text).
 - **FN2 schema:** `server/modules/finance/schema.ts` (9 tables, 4 enums); custom guard SQL (now part of migration 0014); runtime privileges; test reset; `payment_method` reference category; active currency set (`finance_currency`, USD seeded).
@@ -981,4 +981,23 @@ Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/fin
 
 **Remaining limits:** someone who may record payments but not read pricing still learns from a refusal that the project takes no payments (decision open); the limits listed above.
 
-**Verification of the corrections (lint, typecheck, tests, HTTP tests, build): NOT RUN — Awaiting manual execution by the user.**
+**Verification of the corrections:** completed manually by the user, who reports Batch 1 as verified and 0014 as applied (committed as `ec4a64c`). No figures were given to Claude.
+
+### Batch 2 — FN6, FN7 (backend) and FN10 source review (2026-12-19, written, NOT RUN)
+
+**Implemented:**
+
+- **FN6 salaries and costs:** `salary-service.ts` (add, correct, void, history) and `cost-service.ts` (synchronisation, recalculation, cost sums). Timesheets code paths are unchanged; a time change only makes a snapshot missing or stale.
+- **FN7 reports:** `report-service.ts` (cash, project, task, employee cost and contract reports). `valuation-service.ts` now calculates many projects with one query per kind of input; the project summary uses the same code.
+- **Timesheets interface:** `financeTimeAccess` and `billableMinutesForFinance` (sums per project and day) in `public-api.ts`.
+- **Server Actions** for all of these. No pages.
+- **Privacy correction to Batch 1:** the project summary returned net after fees to a viewer with fees Read but without revenue Read, which gave away the received amount. It is now withheld.
+- **Migration:** none needed; 0014 and earlier are untouched.
+
+**Tests written:** `salaries.test.ts`, `costs.test.ts`, `reports.test.ts`; additions to `calc.test.ts` and Timesheets `reports.test.ts`.
+
+**Not built:** pages (FN8, excluded from this batch), exports (FN9, open decision), project base charge, as-of outstanding, cost allocation to marketplaces and methods, a Finance activity view for salary events.
+
+**Known limits:** costs stay missing until someone synchronises them; a salary correction is linked through the audit entry only; reports cover at most 366 days (ten years by year); lock order not claimed deadlock-free; cost inference for a single developer (D26).
+
+**Verification (lint, typecheck, tests, HTTP tests, build): NOT RUN — Awaiting manual execution by the user.**

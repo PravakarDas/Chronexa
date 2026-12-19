@@ -14,9 +14,15 @@ import { setProjectPricing } from "@/server/modules/projects/pricing-service";
 import { createReferenceItem } from "@/server/modules/reference-data/service";
 import { employeeWith, makeMarketplace } from "../../clients/tests/helpers";
 import { makeProject } from "../../projects/tests/helpers";
-import { TIME_BOSS, onTeam } from "../../timesheets/tests/helpers";
+import {
+  type EntryOpts,
+  TIME_BOSS,
+  onTeam,
+  recordTime,
+} from "../../timesheets/tests/helpers";
 import { recordPayment, recordRefund } from "../ledger-service";
 import { setCurrencyActive } from "../pricing-service";
+import { addSalaryPeriod } from "../salary-service";
 
 export { employeeWith, makeMarketplace, makeProject, onTeam };
 
@@ -70,12 +76,73 @@ export const FIN_BOSS: Grants = [
   ...FIN_FIELDS_EDIT,
   ["settings.view", null],
   ["settings.manage", null],
+  ["employees.view", "all"],
 ];
 
 export interface FinanceWorld {
   boss: Awaited<ReturnType<typeof employeeWith>>;
   projectId: string;
   clientId: string;
+}
+
+/** Adds a salary period: 1,000 USD for 9,600 minutes unless given. */
+export async function addSalary(
+  actor: Actor,
+  employeeUserId: string,
+  o: Partial<{
+    effectiveFrom: string;
+    monthlySalary: string;
+    salaryCurrency: string;
+    monthlyMinutes: number;
+    salaryUsdRate: string;
+  }> = {},
+) {
+  return (
+    await addSalaryPeriod(actor, {
+      employeeUserId,
+      effectiveFrom: "2026-01-01",
+      monthlySalary: "1000",
+      salaryCurrency: "USD",
+      monthlyMinutes: 9600,
+      salaryUsdRate: "1",
+      ...o,
+    })
+  ).salaryPeriodId;
+}
+
+/** A team member of the project; their time is recorded by the boss. */
+export async function worker(
+  w: { boss: { actor: Actor }; projectId: string },
+  name = "Synthetic Worker",
+) {
+  const e = await employeeWith([], name);
+  await onTeam(w.projectId, e.user.id);
+  return e.user.id;
+}
+
+/** Records time of `employeeUserId` as the boss; returns the entry id. */
+export async function timeOf(
+  w: { boss: { actor: Actor }; projectId: string },
+  employeeUserId: string,
+  o: Omit<EntryOpts, "employeeUserId"> = {},
+): Promise<string> {
+  const r = await recordTime(w.boss.actor, w.projectId, {
+    workDate: "2026-03-02",
+    ...o,
+    employeeUserId,
+  });
+  return r.entryId!;
+}
+
+/** Snapshots of an entry, oldest first. */
+export async function costRows(entryId: string) {
+  const { rows } = await pool.query(
+    `select entry_version, cost_rate_id, cost_usd::float8 as cost, duration_minutes,
+            superseded_at is not null as superseded, recalculation_id
+       from time_entry_cost where time_entry_id = $1 order by created_at, entry_version`,
+    [entryId],
+  );
+  return rows;
 }
 
 /** Enables Finance; a boss; a project priced `model` in `currency`. */

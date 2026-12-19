@@ -1,11 +1,12 @@
 "use server";
 
-// Server Actions for Finance (Batch 1). Thin adapters: every rule lives in
+// Server Actions for Finance. Thin adapters: every rule lives in
 // the services, which authorise the actor, the record scope and the field
 // groups themselves. Direct calls with forged ids or fields get the same
 // checks. Disabled module → every action is refused by the registry.
 import { revalidatePath } from "next/cache";
 import { type ActionResult, runAction } from "@/server/core/action-result";
+import { recalculateCosts, syncCosts } from "./cost-service";
 import {
   createFeeRule,
   deactivateFeeRule,
@@ -31,6 +32,19 @@ import {
   setTaskPrice,
   voidRatePeriod,
 } from "./pricing-service";
+import {
+  cashReport,
+  contractReport,
+  employeeCostReport,
+  projectReport,
+  taskReport,
+} from "./report-service";
+import {
+  addSalaryPeriod,
+  correctSalaryPeriod,
+  listSalaryPeriods,
+  voidSalaryPeriod,
+} from "./salary-service";
 import { projectFinanceSummary } from "./valuation-service";
 
 function refresh() {
@@ -118,4 +132,43 @@ export async function listTransactionsAction(input: unknown) {
 }
 export async function getTransactionAction(input: unknown) {
   return runAction((a) => getTransaction(a, input));
+}
+
+// ---------------------------------------------------------------- salaries and costs
+
+export async function addSalaryPeriodAction(input: unknown) {
+  return run((a) => addSalaryPeriod(a, input));
+}
+export async function correctSalaryPeriodAction(input: unknown) {
+  return run((a) => correctSalaryPeriod(a, input));
+}
+export async function voidSalaryPeriodAction(input: unknown) {
+  return run((a) => voidSalaryPeriod(a, input));
+}
+export async function listSalaryPeriodsAction(input: unknown) {
+  return runAction((a) => listSalaryPeriods(a, input));
+}
+export async function syncCostsAction(input: unknown) {
+  return run((a) => syncCosts(a, input));
+}
+export async function recalculateCostsAction(input: unknown) {
+  return run((a) => recalculateCosts(a, input));
+}
+
+// ---------------------------------------------------------------- reports
+
+export async function cashReportAction(input: unknown) {
+  return runAction((a) => cashReport(a, input));
+}
+export async function projectReportAction(input: unknown) {
+  return runAction((a) => projectReport(a, input));
+}
+export async function taskReportAction(input: unknown) {
+  return runAction((a) => taskReport(a, input));
+}
+export async function employeeCostReportAction(input: unknown) {
+  return runAction((a) => employeeCostReport(a, input));
+}
+export async function contractReportAction(input: unknown) {
+  return runAction((a) => contractReport(a, input));
 }

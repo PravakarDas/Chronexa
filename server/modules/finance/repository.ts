@@ -18,7 +18,16 @@
 // Every write runs in READ COMMITTED (the guards refuse other levels) and
 // never inside a savepoint (the xmin checks would fail closed).
 import "server-only";
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import {
+  type SQL,
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  sql,
+} from "drizzle-orm";
 import type { DbExecutor } from "@/db";
 import { instantToCompanyLocal } from "@/lib/company-time";
 import type { Actor } from "@/server/core/authz/actor";
@@ -231,14 +240,59 @@ export async function readPricing(
   return rows[0];
 }
 
-/** Active (not voided) rate periods of a kind, oldest first. */
+/** A project with its pricing and finance settings (reports). */
+export interface ProjectTerms {
+  project: FinanceProject;
+  code: string;
+  name: string;
+  pricing: PricingRow | undefined;
+  settings: FinanceSettings | null;
+}
+
+/**
+ * Projects matching `where` (conditions on the unaliased `project` and
+ * `client`; the caller puts the record scope in it) with their terms, by
+ * project code.
+ */
+export async function readProjectTerms(
+  tx: DbExecutor,
+  where: SQL | undefined,
+  limit: number,
+): Promise<ProjectTerms[]> {
+  const rows = await tx
+    .select({
+      ...projectColumns,
+      code: project.code,
+      name: project.name,
+      pricing: projectPricing,
+      settings: projectFinance,
+    })
+    .from(project)
+    .innerJoin(client, eq(client.id, project.clientId))
+    .leftJoin(projectPricing, eq(projectPricing.projectId, project.id))
+    .leftJoin(projectFinance, eq(projectFinance.projectId, project.id))
+    .where(where)
+    .orderBy(asc(project.code))
+    .limit(limit);
+  return rows.map((r) => ({
+    project: toFinanceProject(r),
+    code: r.code,
+    name: r.name,
+    pricing: r.pricing ?? undefined,
+    settings: r.settings,
+  }));
+}
+
+/** Active (not voided) rate periods of a kind, oldest first per project. */
 export async function readRatePeriods(
   tx: DbExecutor,
-  projectId: string,
+  projectIds: readonly string[],
   kind: "hourly_rate" | "monthly_amount",
 ) {
+  if (projectIds.length === 0) return [];
   return tx
     .select({
+      projectId: projectRatePeriod.projectId,
       id: projectRatePeriod.id,
       effectiveFrom: projectRatePeriod.effectiveFrom,
       amount: projectRatePeriod.amount,
@@ -248,7 +302,7 @@ export async function readRatePeriods(
     .from(projectRatePeriod)
     .where(
       and(
-        eq(projectRatePeriod.projectId, projectId),
+        inArray(projectRatePeriod.projectId, [...projectIds]),
         eq(projectRatePeriod.rateKind, kind),
         isNull(projectRatePeriod.voidedAt),
       ),
@@ -256,21 +310,15 @@ export async function readRatePeriods(
     .orderBy(asc(projectRatePeriod.effectiveFrom));
 }
 
-/**
- * Closing history for monthly billing: the latest closing month before the
- * project was last reopened, and whether a reopening happened after the
- * billing months were last confirmed.
- */
-export async function reopenState(
+/** Status history of projects, newest first (for reopenState). */
+export async function readStatusChanges(
   tx: DbExecutor,
-  projectId: string,
-  confirmedAt: Date | null,
-): Promise<{
-  lastClosedMonth: string | null;
-  reopenedAfterConfirmation: boolean;
-}> {
-  const changes = await tx
+  projectIds: readonly string[],
+) {
+  if (projectIds.length === 0) return [];
+  return tx
     .select({
+      projectId: projectStatusChange.projectId,
       fromCategory: projectStatusChange.fromCategory,
       toCategory: projectStatusChange.toCategory,
       actualCompletionDate: projectStatusChange.actualCompletionDate,
@@ -278,8 +326,19 @@ export async function reopenState(
       changedAt: projectStatusChange.changedAt,
     })
     .from(projectStatusChange)
-    .where(eq(projectStatusChange.projectId, projectId))
+    .where(inArray(projectStatusChange.projectId, [...projectIds]))
     .orderBy(desc(projectStatusChange.changedAt));
+}
+
+/**
+ * Closing history for monthly billing: the latest closing month before the
+ * project was last reopened, and whether a reopening happened after the
+ * billing months were last confirmed. `changes`: one project, newest first.
+ */
+export function reopenState(
+  changes: Awaited<ReturnType<typeof readStatusChanges>>,
+  confirmedAt: Date | null,
+): { lastClosedMonth: string | null; reopenedAfterConfirmation: boolean } {
   const reopen = changes.find(
     (c) =>
       (c.fromCategory === "completed" || c.fromCategory === "cancelled") &&
@@ -417,14 +476,16 @@ export async function activeLedgerIds(
   return rows.map((r) => r.id);
 }
 
-/** Sums of a project's active ledger, per kind (stored values only). */
+/** Sums of projects' active ledgers, per project and kind (stored values). */
 export async function ledgerTotals(
   tx: DbExecutor,
-  projectId: string,
+  projectIds: readonly string[],
   excludeId?: string,
 ) {
-  const rows = await tx
+  if (projectIds.length === 0) return [];
+  return tx
     .select({
+      projectId: financeTransaction.projectId,
       kind: financeTransaction.kind,
       contractCurrency: financeTransaction.contractCurrency,
       settled: sql<string>`coalesce(sum(${financeTransaction.settledAmount}), 0)::text`,
@@ -436,11 +497,14 @@ export async function ledgerTotals(
     .from(financeTransaction)
     .where(
       and(
-        eq(financeTransaction.projectId, projectId),
+        inArray(financeTransaction.projectId, [...projectIds]),
         isNull(financeTransaction.voidedAt),
         excludeId ? sql`${financeTransaction.id} <> ${excludeId}` : undefined,
       ),
     )
-    .groupBy(financeTransaction.kind, financeTransaction.contractCurrency);
-  return rows;
+    .groupBy(
+      financeTransaction.projectId,
+      financeTransaction.kind,
+      financeTransaction.contractCurrency,
+    );
 }

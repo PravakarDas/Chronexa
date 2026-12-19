@@ -9,6 +9,19 @@ export const FINANCE_PAGE_SIZE = 50;
 /** Activity rows per page. */
 export const FINANCE_ACTIVITY_PAGE_SIZE = 25;
 
+/** Cost synchronisation: pages of time entries handled by one request. */
+export const COST_SYNC_PAGES = 20;
+/** Most time entries one recalculation may cover (one transaction). */
+export const COST_RECALCULATION_MAX_ENTRIES = 20_000;
+
+/** Projects per page of the project finance report. */
+export const PROJECT_REPORT_PAGE_SIZE = 25;
+/** Groups per page of grouped reports. */
+export const REPORT_PAGE_SIZE = 50;
+/** Longest report range in days; yearly summaries may cover ten years. */
+export const REPORT_MAX_DAYS = 366;
+export const YEARLY_REPORT_MAX_DAYS = 3_660;
+
 /** FX rates: numeric(18,12), so at most 6 integer digits and 12 decimals. */
 export const RATE_MAX_INTEGER_DIGITS = 6;
 export const RATE_MAX_DECIMALS = 12;
@@ -59,6 +72,18 @@ export const INCOMPLETE_REASONS = {
   pricingRestricted: "pricing_restricted",
   /** Non-USD contract without a contract USD rate. */
   contractRateMissing: "contract_rate_missing",
+  /** Time without a cost snapshot (synchronise costs). */
+  costMissing: "cost_missing",
+  /** Only an older version of an entry has a cost snapshot (synchronise). */
+  costStale: "cost_stale",
+  /** Time without a salary period on its work date (never zero). */
+  costUnknown: "cost_unknown",
+  /** Costs are never allocated to marketplaces or payment methods (D24). */
+  costNotAllocated: "cost_not_allocated",
+  /** The viewer cannot read revenue, fees or costs (profit needs all). */
+  revenueRestricted: "revenue_restricted",
+  feesRestricted: "fees_restricted",
+  costsRestricted: "costs_restricted",
 } as const;
 export type IncompleteReason =
   (typeof INCOMPLETE_REASONS)[keyof typeof INCOMPLETE_REASONS];

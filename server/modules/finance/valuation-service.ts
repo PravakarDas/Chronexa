@@ -18,18 +18,19 @@
 //                   never summed across periods); < 0 = overpayment credit.
 // Cancelled projects keep their balance (no automatic write-off).
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { type DbExecutor, db } from "@/db";
 import { companyToday } from "@/lib/company-time";
 import type { Actor } from "@/server/core/authz/actor";
 import { authorize, grantOf } from "@/server/core/authz/authorize";
-import { AppError, notFound } from "@/server/core/authz/errors";
+import { notFound } from "@/server/core/authz/errors";
 import { canField, maskFields } from "@/server/core/authz/fields";
 import { scopeSubject } from "@/server/core/authz/scope";
 import { appRegistry, type Registry } from "@/server/core/registry";
+import type { Scope } from "@/server/core/registry/types";
 import { parseInput } from "@/server/core/service-utils";
 import { task } from "../tasks/schema";
-import { timeQuantitiesForFinance } from "../timesheets/public-api";
+import { billableMinutesForFinance } from "../timesheets/public-api";
 import {
   type PricedTask,
   compare,
@@ -54,11 +55,13 @@ import {
   MODULE,
   PROJECT_NOT_FOUND,
   type PricingRow,
+  type ProjectTerms,
   findProjectInScope,
   ledgerTotals,
   readPricing,
   readRatePeriods,
   readSettings,
+  readStatusChanges,
   reopenState,
 } from "./repository";
 import { taskPrice } from "./schema";
@@ -84,42 +87,21 @@ export interface AmountDue {
 
 const currentMonth = () => `${companyToday().slice(0, 7)}-01`;
 
-/** Every page of a project's time, inside `exec` (one snapshot). */
-async function projectTime(
+/** The viewer's tree of the projects' tasks with their prices. */
+export async function pricedTasks(
   exec: DbExecutor,
   actor: Actor,
-  projectId: string,
+  projectIds: readonly string[],
   registry: Registry,
-) {
-  const rows: { workDate: string; billableMinutes: number | null }[] = [];
-  let after: string | null = null;
-  let complete = true;
-  for (;;) {
-    const page = await timeQuantitiesForFinance(
-      actor,
-      { projectId, after },
-      registry,
-      exec,
-    );
-    complete &&= page.complete;
-    rows.push(...page.rows);
-    if (!page.nextAfter) break;
-    after = page.nextAfter;
-  }
-  return { rows, complete };
-}
-
-/** The viewer's tree of the project's tasks with their prices. */
-async function pricedTasks(
-  exec: DbExecutor,
-  actor: Actor,
-  projectId: string,
-  registry: Registry,
-): Promise<PricedTask[]> {
+): Promise<(PricedTask & { projectId: string; code: string; name: string })[]> {
+  if (projectIds.length === 0) return [];
   const subject = scopeSubject(actor, registry);
   const rows = await exec
     .select({
       id: task.id,
+      projectId: task.projectId,
+      code: task.code,
+      name: task.name,
       parentId: task.parentTaskId,
       statusCategory: task.statusCategory,
       price: taskPrice.amount,
@@ -128,10 +110,17 @@ async function pricedTasks(
     .from(task)
     .leftJoin(taskPrice, eq(taskPrice.taskId, task.id))
     .where(
-      and(eq(task.projectId, projectId), financeTaskVisible(task.id, subject)),
-    );
+      and(
+        inArray(task.projectId, [...projectIds]),
+        financeTaskVisible(task.id, subject),
+      ),
+    )
+    .orderBy(task.code);
   return rows.map((r) => ({
     id: r.id,
+    projectId: r.projectId,
+    code: r.code,
+    name: r.name,
     parentId: r.parentId,
     cancelled: r.statusCategory === "cancelled",
     price: r.price,
@@ -139,12 +128,68 @@ async function pricedTasks(
   }));
 }
 
+type Terms = Pick<ProjectTerms, "project" | "pricing" | "settings">;
+
+/** What the amounts due of some projects are calculated from. */
+interface DueInputs {
+  pricingRead: boolean;
+  hourlyPeriods: Awaited<ReturnType<typeof readRatePeriods>>;
+  monthlyPeriods: Awaited<ReturnType<typeof readRatePeriods>>;
+  /** null = the viewer may not read billable minutes. */
+  time: Awaited<ReturnType<typeof billableMinutesForFinance>>;
+  statusChanges: Awaited<ReturnType<typeof readStatusChanges>>;
+  tasksScope: Scope | null;
+  tasks: Awaited<ReturnType<typeof pricedTasks>>;
+}
+
+/** One query per kind of input, whatever the number of projects. */
+async function loadDueInputs(
+  exec: DbExecutor,
+  actor: Actor,
+  items: readonly Terms[],
+  registry: Registry,
+): Promise<DueInputs> {
+  const pricingRead = canField(actor, "projects", "pricing", "read", registry);
+  const of = (model: PricingRow["pricingModel"]) =>
+    pricingRead
+      ? items
+          .filter((i) => i.pricing?.pricingModel === model)
+          .map((i) => i.project.id)
+      : [];
+  const hourly = of("hourly");
+  const monthly = of("monthly");
+  const tasksScope = scopeSubject(actor, registry).grantScope("tasks.view");
+  return {
+    pricingRead,
+    hourlyPeriods: await readRatePeriods(exec, hourly, "hourly_rate"),
+    monthlyPeriods: await readRatePeriods(exec, monthly, "monthly_amount"),
+    time: await billableMinutesForFinance(actor, hourly, registry, exec),
+    statusChanges: await readStatusChanges(exec, monthly),
+    tasksScope,
+    tasks:
+      tasksScope === null
+        ? []
+        : await pricedTasks(exec, actor, of("task_based"), registry),
+  };
+}
+
 /**
- * The amount due of one project as `actor` may know it. Reads inside
+ * The amounts due of projects as `actor` may know them. Reads inside
  * `exec` (a report transaction, or a write transaction under the finance
- * lock). Never throws for missing permissions: restricted inputs make the
+ * lock). Never throws for missing permissions: restricted inputs make a
  * result incomplete with a reason.
  */
+export async function amountsDue(
+  exec: DbExecutor,
+  actor: Actor,
+  items: readonly Terms[],
+  registry: Registry,
+): Promise<Map<string, AmountDue>> {
+  const inputs = await loadDueInputs(exec, actor, items, registry);
+  return new Map(items.map((i) => [i.project.id, dueFrom(inputs, i)]));
+}
+
+/** amountsDue for one project. */
 export async function amountDueOf(
   exec: DbExecutor,
   actor: Actor,
@@ -153,6 +198,16 @@ export async function amountDueOf(
   settings: FinanceSettings | null,
   registry: Registry,
 ): Promise<AmountDue> {
+  const item = { project, pricing, settings };
+  return (await amountsDue(exec, actor, [item], registry)).get(project.id)!;
+}
+
+function dueFrom(
+  inputs: DueInputs,
+  { project, pricing, settings }: Terms,
+): AmountDue {
+  const mine = <T extends { projectId: string }>(rows: readonly T[]) =>
+    rows.filter((r) => r.projectId === project.id);
   const out: AmountDue = {
     model: null,
     contractCurrency: null,
@@ -165,7 +220,7 @@ export async function amountDueOf(
     billedMonths: null,
     billableMinutes: null,
   };
-  if (!canField(actor, "projects", "pricing", "read", registry)) {
+  if (!inputs.pricingRead) {
     out.reasons.push(R.pricingRestricted);
     return out;
   }
@@ -192,29 +247,16 @@ export async function amountDueOf(
       return out;
     }
     case "hourly": {
-      const periods = await readRatePeriods(exec, project.id, "hourly_rate");
+      const periods = mine(inputs.hourlyPeriods);
       if (periods.some((p) => p.currencyCode !== cur)) {
         out.reasons.push(R.currencyMismatch);
         return out;
       }
-      let time: Awaited<ReturnType<typeof projectTime>>;
-      try {
-        time = await projectTime(exec, actor, project.id, registry);
-      } catch (e) {
-        if (e instanceof AppError && e.code !== "VALIDATION") {
-          out.reasons.push(R.timeRestricted);
-          return out;
-        }
-        throw e;
-      }
-      if (!time.complete || time.rows.some((r) => r.billableMinutes === null)) {
+      if (inputs.time === null) {
         out.reasons.push(R.timeRestricted);
         return out;
       }
-      const rows = time.rows.map((r) => ({
-        workDate: r.workDate,
-        billableMinutes: r.billableMinutes as number,
-      }));
+      const rows = mine(inputs.time);
       const due = hourlyCharge(rows, pricing.hourlyRate, periods, cur);
       out.billableMinutes = rows.reduce((a, r) => a + r.billableMinutes, 0);
       if (due === null) {
@@ -226,7 +268,7 @@ export async function amountDueOf(
       return out;
     }
     case "monthly": {
-      const periods = await readRatePeriods(exec, project.id, "monthly_amount");
+      const periods = mine(inputs.monthlyPeriods);
       if (periods.some((p) => p.currencyCode !== cur)) {
         out.reasons.push(R.currencyMismatch);
         return out;
@@ -239,7 +281,7 @@ export async function amountDueOf(
         project.statusCategory === "open" ||
         project.statusCategory === "on_hold";
       const reopen = open
-        ? await reopenState(exec, project.id, settings.billingConfirmedAt)
+        ? reopenState(mine(inputs.statusChanges), settings.billingConfirmedAt)
         : { lastClosedMonth: null, reopenedAfterConfirmation: false };
       const last = lastBilledMonth({
         explicitEnd: settings.billingEndMonth,
@@ -266,13 +308,8 @@ export async function amountDueOf(
       return out;
     }
     case "task_based": {
-      const tasksScope = scopeSubject(actor, registry).grantScope("tasks.view");
-      const roll = rollupTaskPrices(
-        tasksScope === null
-          ? []
-          : await pricedTasks(exec, actor, project.id, registry),
-        cur,
-      );
+      const { tasksScope } = inputs;
+      const roll = rollupTaskPrices(mine(inputs.tasks), cur);
       out.reasons.push(...(roll.reasons as IncompleteReason[]));
       if (tasksScope !== "all") out.reasons.push(R.tasksRestricted);
       out.contractValue = out.amountDue = roll.total;
@@ -307,7 +344,14 @@ export async function balanceOf(
   due: AmountDue,
   excludeId?: string,
 ): Promise<Balance> {
-  const rows = await ledgerTotals(exec, projectId, excludeId);
+  return balanceFrom(await ledgerTotals(exec, [projectId], excludeId), due);
+}
+
+/** The balance from one project's ledger totals. */
+function balanceFrom(
+  rows: Awaited<ReturnType<typeof ledgerTotals>>,
+  due: AmountDue,
+): Balance {
   const of = (kind: string, k: "settled" | "usd" | "mfeeUsd" | "pfeeUsd") =>
     total(rows.filter((r) => r.kind === kind).map((r) => r[k]));
   const settled = of("payment", "settled");
@@ -364,12 +408,104 @@ export async function balanceOf(
 }
 
 /**
+ * Unmasked finance figures of projects, calculated together (no query per
+ * project). Server-side only: mask every result.
+ */
+export async function projectFigures(
+  exec: DbExecutor,
+  actor: Actor,
+  items: readonly Terms[],
+  registry: Registry,
+) {
+  const dues = await amountsDue(exec, actor, items, registry);
+  const ledger = await ledgerTotals(
+    exec,
+    items.map((i) => i.project.id),
+  );
+  return items.map(({ project: p, settings }) => {
+    const due = dues.get(p.id)!;
+    const balance = balanceFrom(
+      ledger.filter((r) => r.projectId === p.id),
+      due,
+    );
+    const rate =
+      due.contractCurrency === "USD"
+        ? "1"
+        : (settings?.contractUsdRate ?? null);
+    const reasons = [...due.reasons];
+    if (due.billable && due.contractCurrency && rate === null) {
+      reasons.push(R.contractRateMissing);
+    }
+    const valued = due.contractValue ?? due.amountDue;
+    return {
+      projectId: p.id,
+      lifecycle: p.statusCategory,
+      archived: p.archivedAt !== null || p.clientArchivedAt !== null,
+      model: due.model,
+      contractCurrency: due.contractCurrency,
+      billable: due.billable,
+      complete: due.complete,
+      reasons,
+      billingReview: due.billingReview,
+      billedMonths: due.billedMonths,
+      billingStartMonth: settings?.billingStartMonth ?? null,
+      billingEndMonth: settings?.billingEndMonth ?? null,
+      financeVersion: settings?.version ?? null,
+      contractValue: due.complete ? due.contractValue : null,
+      amountDue: due.complete ? due.amountDue : null,
+      billableMinutes: due.billableMinutes,
+      contractUsdRate: settings?.contractUsdRate ?? null,
+      // Current valuation at the contract rate: never applied to cash.
+      contractValueUsd:
+        due.complete && valued !== null && rate !== null
+          ? toUsd(valued, rate)
+          : null,
+      // Cash at each transaction's own rate vs the settled amounts at the
+      // current contract rate: a comparison, not an accounting FX result.
+      fxComparisonUsd:
+        rate !== null && due.contractCurrency !== "USD"
+          ? minus(
+              balance.netUsd,
+              toUsd(minus(balance.settledTotal, balance.refundedTotal), rate),
+            )
+          : null,
+      settlementStatus: balance.status,
+      hasRefunds: balance.hasRefunds,
+      settledTotal: balance.settledTotal,
+      refundedTotal: balance.refundedTotal,
+      exemptedTotal: balance.exemptedTotal,
+      outstanding: balance.outstanding,
+      credit: balance.credit,
+      grossUsd: balance.grossUsd,
+      refundsUsd: balance.refundsUsd,
+      netUsd: balance.netUsd,
+      marketplaceFeesUsd: balance.marketplaceFeesUsd,
+      processingFeesUsd: balance.processingFeesUsd,
+      netAfterFeesUsd: balance.netAfterFeesUsd,
+    };
+  });
+}
+
+export type ProjectFigures = Awaited<ReturnType<typeof projectFigures>>[number];
+
+/**
+ * Replaces values that are not amounts themselves but derive from them, for
+ * a viewer without revenue Read: the status, and the net after fees (with
+ * the fees it would give the received amount).
+ */
+export const WITHOUT_REVENUE = {
+  settlementStatus: null,
+  hasRefunds: null,
+  netAfterFeesUsd: null,
+} as const;
+
+/**
  * Finance summary of one project for its Finance tab (FN4/FN5): pricing
  * terms as Finance applies them, amount due with completeness, ledger
  * totals, balance, settlement status and the current contract valuation.
- * One read-only REPEATABLE READ transaction: every figure (time pages
- * included) comes from the same snapshot. Values are masked by the
- * finance field groups; balances also need Projects pricing Read.
+ * One read-only REPEATABLE READ transaction: every figure comes from the
+ * same snapshot. Values are masked by the finance field groups; balances
+ * also need Projects pricing Read.
  */
 export async function projectFinanceSummary(
   actor: Actor,
@@ -382,73 +518,24 @@ export async function projectFinanceSummary(
     async (tx) => {
       const p = await findProjectInScope(tx, actor, grant, projectId, registry);
       if (!p) throw notFound(PROJECT_NOT_FOUND);
-      const pricing = await readPricing(tx, projectId);
-      const settings = await readSettings(tx, projectId);
-      const due = await amountDueOf(tx, actor, p, pricing, settings, registry);
-      const balance = await balanceOf(tx, projectId, due);
-      const rate =
-        due.contractCurrency === "USD"
-          ? "1"
-          : (settings?.contractUsdRate ?? null);
-      const reasons = [...due.reasons];
-      if (due.billable && due.contractCurrency && rate === null) {
-        reasons.push(R.contractRateMissing);
-      }
-      const valued = due.contractValue ?? due.amountDue;
-      const result = {
-        projectId,
-        lifecycle: p.statusCategory,
-        archived: p.archivedAt !== null || p.clientArchivedAt !== null,
-        model: due.model,
-        contractCurrency: due.contractCurrency,
-        billable: due.billable,
-        complete: due.complete,
-        reasons,
-        billingReview: due.billingReview,
-        billedMonths: due.billedMonths,
-        billingStartMonth: settings?.billingStartMonth ?? null,
-        billingEndMonth: settings?.billingEndMonth ?? null,
-        financeVersion: settings?.version ?? null,
-        contractValue: due.complete ? due.contractValue : null,
-        amountDue: due.complete ? due.amountDue : null,
-        billableMinutes: due.billableMinutes,
-        contractUsdRate: settings?.contractUsdRate ?? null,
-        // Current valuation at the contract rate: never applied to cash.
-        contractValueUsd:
-          due.complete && valued !== null && rate !== null
-            ? toUsd(valued, rate)
-            : null,
-        // Cash at each transaction's own rate vs the settled amounts at the
-        // current contract rate: a comparison, not an accounting FX result.
-        fxComparisonUsd:
-          rate !== null && due.contractCurrency !== "USD"
-            ? minus(
-                balance.netUsd,
-                toUsd(minus(balance.settledTotal, balance.refundedTotal), rate),
-              )
-            : null,
-        settlementStatus: balance.status,
-        hasRefunds: balance.hasRefunds,
-        settledTotal: balance.settledTotal,
-        refundedTotal: balance.refundedTotal,
-        exemptedTotal: balance.exemptedTotal,
-        outstanding: balance.outstanding,
-        credit: balance.credit,
-        grossUsd: balance.grossUsd,
-        refundsUsd: balance.refundsUsd,
-        netUsd: balance.netUsd,
-        marketplaceFeesUsd: balance.marketplaceFeesUsd,
-        processingFeesUsd: balance.processingFeesUsd,
-        netAfterFeesUsd: balance.netAfterFeesUsd,
-      };
-      // Without revenue Read the status (derived from amounts) is withheld too.
-      const revenue = canField(actor, MODULE, "revenue", "read", registry);
+      const [figures] = await projectFigures(
+        tx,
+        actor,
+        [
+          {
+            project: p,
+            pricing: await readPricing(tx, projectId),
+            settings: await readSettings(tx, projectId),
+          },
+        ],
+        registry,
+      );
       return maskFields(
         actor,
         MODULE,
-        revenue
-          ? result
-          : { ...result, settlementStatus: null, hasRefunds: null },
+        canField(actor, MODULE, "revenue", "read", registry)
+          ? figures
+          : { ...figures, ...WITHOUT_REVENUE },
         registry,
       );
     },

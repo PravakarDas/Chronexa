@@ -8,8 +8,10 @@ import { weekStartOf } from "@/lib/company-time";
 import { setPlannedHours } from "@/server/modules/timesheets/budget-service";
 import { voidEntry } from "@/server/modules/timesheets/entry-service";
 import {
+  billableMinutesForFinance,
   dashboardTimeSummary,
   employeeTimeSummary,
+  financeTimeAccess,
   myDailyTime,
   myWeeklyTime,
   projectTimeSummary,
@@ -424,5 +426,46 @@ describe("Finance interface", () => {
     });
     expect(r.rows).toEqual([]);
     expect(r.complete).toBe(false);
+  });
+
+  it("billable minutes per project and day: whole or null, never partial", async () => {
+    const { projectId: p2 } = await makeProject(w.boss.actor);
+    const day = daysAgo(1);
+    for (const [minutes, billable] of [
+      [60, 60],
+      [30, 10],
+    ]) {
+      await recordTime(w.boss.actor, p2, { minutes, billable, workDate: day });
+    }
+    const gone = await recordTime(w.boss.actor, p2, { minutes: 15 });
+    await voidEntry(w.boss.actor, {
+      entryId: gone.entryId!,
+      expectedVersion: 1,
+      reason: "Synthetic",
+    });
+    expect(await billableMinutesForFinance(w.boss.actor, [p2])).toEqual([
+      { projectId: p2, workDate: day, billableMinutes: 70 },
+    ]);
+    expect(await billableMinutesForFinance(w.boss.actor, [])).toEqual([]);
+
+    const noBilling = await employeeWith(
+      [["projects.view", "all"], ...timeAt("all")],
+      "No Billing",
+    );
+    expect(financeTimeAccess(noBilling.actor)).toBe(true);
+    expect(await billableMinutesForFinance(noBilling.actor, [p2])).toBeNull();
+
+    const hidden = await employeeWith(
+      [["projects.view", "own"], ...timeAt("all"), ...BILLING_READ],
+      "Hidden Project",
+    );
+    expect(await billableMinutesForFinance(hidden.actor, [p2])).toBeNull();
+
+    const own = await employeeWith(
+      [["projects.view", "all"], ...timeAt("own"), ...BILLING_READ],
+      "Own Time",
+    );
+    expect(financeTimeAccess(own.actor)).toBe(false);
+    expect(await billableMinutesForFinance(own.actor, [p2])).toBeNull();
   });
 });

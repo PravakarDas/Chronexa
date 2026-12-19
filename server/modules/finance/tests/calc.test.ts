@@ -20,6 +20,10 @@ import {
   toUsd,
   total,
   type PricedTask,
+  costFigure,
+  hourlyCostUsd,
+  marginPercent,
+  rollupTaskCosts,
 } from "../calc";
 
 describe("lib/money", () => {
@@ -381,5 +385,67 @@ describe("fees from rules", () => {
         "USD",
       ),
     ).toBeNull();
+  });
+});
+
+describe("costs and margins", () => {
+  const known = (v: string) => ({
+    known: v,
+    missing: false,
+    stale: false,
+    unknown: false,
+  });
+
+  it("hourly cost: salary × rate × 60 ÷ monthly minutes", () => {
+    expect(hourlyCostUsd("1000", "1", 9600)).toBe("6.25");
+    expect(hourlyCostUsd("50000", "0.0091", 9600)).toBe("2.8438");
+    expect(hourlyCostUsd("0", "1", 9600)).toBe("0");
+  });
+
+  it("a total is rounded once; no time costs 0", () => {
+    // 3 × 0.005 = 0.015 → 0.02 (rounding each first would give 0.03).
+    expect(
+      costFigure([known("0.005"), known("0.005"), known("0.005")]),
+    ).toEqual({ labourCostUsd: "0.02", complete: true, reasons: [] });
+    expect(costFigure([]).labourCostUsd).toBe("0");
+  });
+
+  it("anything missing, stale or unknown leaves no figure, only reasons", () => {
+    expect(
+      costFigure([
+        known("5"),
+        { ...known("0"), missing: true },
+        { ...known("0"), unknown: true },
+      ]),
+    ).toEqual({
+      labourCostUsd: null,
+      complete: false,
+      reasons: ["cost_missing", "cost_unknown"],
+    });
+  });
+
+  it("margins: 2 decimals, negative allowed, none without a positive base", () => {
+    expect(marginPercent("1", "3")).toBe("33.33");
+    expect(marginPercent("-5.5", "10")).toBe("-55");
+    expect(marginPercent("0.125", "0.5")).toBe("25");
+    expect(marginPercent("5", "0")).toBeNull();
+    expect(marginPercent("5", "-1")).toBeNull();
+  });
+
+  it("subtree costs count every task's own time once", () => {
+    const r = rollupTaskCosts(
+      [
+        { id: "a", parentId: null },
+        { id: "b", parentId: "a" },
+        { id: "c", parentId: "b" },
+      ],
+      new Map([
+        ["a", known("1")],
+        ["b", known("2")],
+        ["c", known("4")],
+      ]),
+    );
+    const cost = (id: string) => costFigure(r.get(id)!).labourCostUsd;
+    expect([cost("a"), cost("b"), cost("c")]).toEqual(["7", "6", "4"]);
   });
 });

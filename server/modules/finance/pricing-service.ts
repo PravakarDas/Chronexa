@@ -499,11 +499,11 @@ export async function listRatePeriods(
     throw notFound("Project not found.");
   }
   const rows = [
-    ...(await readRatePeriods(db, projectId, "hourly_rate")).map((r) => ({
+    ...(await readRatePeriods(db, [projectId], "hourly_rate")).map((r) => ({
       ...r,
       rateKind: "hourly_rate" as const,
     })),
-    ...(await readRatePeriods(db, projectId, "monthly_amount")).map((r) => ({
+    ...(await readRatePeriods(db, [projectId], "monthly_amount")).map((r) => ({
       ...r,
       rateKind: "monthly_amount" as const,
     })),

@@ -223,7 +223,7 @@ Pages (Batch 2, tests NOT RUN): `/timesheets`, `/timesheets/reports` and `/times
 
 ### Finance
 
-Approved on 2026-12-19 with corrections (plan: [plans/finance.md](plans/finance.md), decisions D1–D27). Batch 1 registered (`server/core/registry/modules/finance.ts`); services written; **tests NOT RUN**. **No existing role receives these permissions**; Super Admin holds them implicitly.
+Approved on 2026-12-19 with corrections (plan: [plans/finance.md](plans/finance.md), decisions D1–D27). Batch 1 registered (`server/core/registry/modules/finance.ts`); services written; Batch 1 verified manually by the user; **Batch 2 services (salaries, costs, reports) NOT RUN**. **No existing role receives these permissions**; Super Admin holds them implicitly.
 
 Module `finance` ("Finance"), optional, **disabled by default**, depends on `projects` (Tasks and Timesheets optional). Disabled: every Finance service and action refuses (`MODULE_DISABLED`); Projects pricing and time tracking are unaffected.
 
@@ -237,20 +237,27 @@ Module `finance` ("Finance"), optional, **disabled by default**, depends on `pro
 | `manage_pricing`       | own, assigned, all | Billing months, contract USD rate, rate periods, task prices; with `projects.update` and Projects pricing Edit, change pricing after financial records exist | `view`   |
 | `manage_fees`          | —                  | Add and deactivate fee rules (project/task rules only for projects in the `view` scope)                                                                      | `view`   |
 | `manage_currencies`    | —                  | Activate and deactivate currencies (USD always active)                                                                                                       | `view`   |
-| `manage_salaries`      | —                  | Salary periods (Batch 2)                                                                                                                                     | `view`   |
-| `recalculate_costs`    | —                  | Explicit cost recalculation (Batch 2)                                                                                                                        | `view`   |
-| `view_reports`         | —                  | Finance reports (Batch 2)                                                                                                                                    | `view`   |
+| `manage_salaries`      | —                  | Salary periods; also needs Salary Edit and `employees.view` All                                                                                              | `view`   |
+| `recalculate_costs`    | —                  | Cost synchronisation and recalculation; also needs Costs Edit and the Timesheets Finance interface                                                           | `view`   |
+| `view_reports`         | —                  | Finance reports, inside the `view` scope                                                                                                                     | `view`   |
 | `view_activity`        | own, assigned, all | History of Finance records of projects in scope                                                                                                              | —        |
 
 | Field group  | Sensitivity | Covers                                                                                                            |
 | ------------ | ----------- | ----------------------------------------------------------------------------------------------------------------- |
 | `revenue`    | financial   | Amounts, rates, credited amounts, contract value, amount due, balances, USD totals, task prices, billable minutes |
 | `fees`       | financial   | Actual, calculated and USD fees, rule ids, rule percentages and fixed amounts                                     |
-| `costs`      | financial   | Labour cost, cash profit and margin (Batch 2)                                                                     |
-| `salary`     | personal    | Salary periods and hourly cost (Batch 2)                                                                          |
+| `costs`      | financial   | Labour cost, cash profit and margin                                                                               |
+| `salary`     | personal    | Salary periods and hourly cost                                                                                    |
 | `references` | internal    | Transaction references, notes, exemption and void reasons                                                         |
 
 Scopes: **Own** = projects the employee owns; **Assigned** = Own plus projects they are currently on the team of; **All** = every project. Every scope is intersected with `projects.view`; missing and out-of-scope records are the same not-found. Writes need Edit of every group they touch (a payment: revenue and fees; references only when a reference or note is given; a mandatory exemption or void reason needs no references Edit but is hidden without references Read). Without revenue Read the settlement status is withheld too. Amount due needs Projects pricing Read; hourly amounts need the Timesheets Finance interface with billing Read; task-based totals are complete only with `tasks.view` All. Warnings (duplicate reference, overpayment) consider only records in the actor's scope and are given only when the actor can know the amount due. Accepted inference (D26): a project with a single developer reveals that developer's cost basis to cost readers.
+
+Batch 2 rules:
+
+- **Salaries:** reading needs `finance.view`, Salary Read and `employees.view` All; writing also `manage_salaries` and Salary Edit. There is no own-salary view (D22).
+- **Costs** need Costs Read plus `timesheets.view_reports` and `timesheets.view` All; never billing Read, never Salary Read. **Costs per employee**, and recalculating one employee, also need Salary Read and `employees.view` All.
+- **Profit and margins** need revenue, fees and costs all readable and complete; otherwise they are null with reasons. Without revenue Read, net after fees is withheld too.
+- **Reports:** client and country figures also need `clients.view` and cover only those clients; outstanding and overpaid filters need revenue and Projects pricing Read. Totals appear only when no record scope hides anything (`companyWide`).
 
 Projects pricing (D27): once a project has financial records, its pricing changes only through `changeFinancePricing` (`finance.manage_pricing` + `projects.update` + Projects pricing Edit + Finance revenue Edit), enforced by a database guard; Projects' own pricing edit is refused (`FORBIDDEN`, neutral wording, also while Finance is disabled).
 

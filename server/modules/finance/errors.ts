@@ -72,6 +72,10 @@ const CONSTRAINT_MESSAGES: Readonly<Record<string, string>> = {
   project_finance_rate_ck: "A USD rate must be greater than zero.",
   task_price_amount_ck: "A task price cannot be negative.",
   task_price_task_fk: "Choose a task of the project.",
+  employee_cost_rate_values_ck:
+    "Enter a salary of zero or more, the standard monthly minutes and a USD rate (exactly 1 for USD).",
+  finance_cost_recalculation_ck:
+    "A recalculation needs a reason and a valid date range.",
   finance_currency_usd_active_ck:
     "USD is the reporting currency and stays active.",
 };
@@ -116,6 +120,11 @@ export function financeGuardError(e: unknown): AppError | null {
         return conflict(
           "An active rule with the same scope already starts on that date. Deactivate it first.",
         );
+      case "employee_cost_rate_active_uq":
+        return conflict(
+          "A salary period already starts on that date. Correct it instead.",
+        );
+      case "time_entry_cost_current_uq":
       case "finance_currency_pkey":
       case "project_finance_pkey":
       case "task_price_pkey":
