@@ -1103,6 +1103,20 @@ Plan and decisions D1–D19: [plans/zoho-tags-commission.md](plans/zoho-tags-com
 - [ ] Restore of that backup: a restore database exists, but no result of the restore was supplied.
 - [ ] Runtime privileges checked with the actual non-owner role (`chronexa_app`). Required before production.
 
-Finance finding M1 stays open and must be resolved before live financial operations. Batch 2 (ZT9–ZT12) is not started.
+Finance finding M1 stays open and must be resolved before live financial operations. Batch 2 (ZT9–ZT12): see below.
+
+### Batch 2 — ZT9–ZT12, pages and integrations (written 2026-12-19)
+
+**All automated and browser verification: NOT RUN — Awaiting manual execution by the user.** No schema, migration or dependency change.
+
+- **ZT9** Server Actions (`server/modules/tags/actions.ts`) and the services behind the pages: sections, offered operations, form context, pickers, filter names, rate preview, pending summary.
+- **ZT10** Pages `/tags`, `/tags/[tagId]`, `/tags/commissions`, `/tags/reports`, `/tags/rules` with their dialogs.
+- **ZT11** Sidebar, project and task Tags tabs, dashboard cards. Roles and Modules administration lists Tags from the registry, without a change.
+- **ZT12** Tests (`actions.test.ts`, `ui-services.test.ts`, `features/tags/lib/labels.test.ts`, `test/http/tags.test.ts`, boundary test), source review, documentation.
+- Changed in Finance for reuse, no formula touched: `form-dialog.tsx` (generic confirmed submit; the lost-connection text is general), `filters.tsx` (text and developer filters, own loaders), `admin-forms.tsx` (one export).
+
+**Source review, corrected before any run:** the project picker validated its input before checking the permission; the rates page treated a retired or future global default as one in force; several header buttons were spread apart; "Edit" was offered on a closed tag with nothing left to edit.
+
+**Known limitations:** tagging again after an undo needs developers who are eligible now; a pending tag can still be tagged after its application was deactivated; with Tasks disabled, task-linked tags are hidden; a duplicate refusal tells that a record exists, not where; corrections change earlier months; equal shares allow inference; `change_status` can earn its user a commission; Finance profit excludes commissions; deadlocks are rolled back and can be retried, not excluded.
 
 **Earlier state, before 0014 and 0015 were applied (read by the user, 2026-12-19):** 14 records, 0000–0013. 0011, 0012 and 0013 are applied with matching SHA-256; the 0008 mismatch is unchanged. **0014 is not recorded as applied**, which contradicts the Finance Batch 1 entry above; that entry is kept as it was reported. The outdated notes about 0011 and 0012 are corrected. No record is inserted by hand and 0014 is not edited.

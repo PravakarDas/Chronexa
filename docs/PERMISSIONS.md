@@ -284,7 +284,7 @@ Projects pricing (D27): once a project has financial records, its pricing change
 
 ### Tags
 
-Approved on 2026-12-19 with corrections (plan: [plans/zoho-tags-commission.md](plans/zoho-tags-commission.md)). Registered in `server/core/registry/modules/tags.ts`. **Backend completed and tested (2026-12-19); no pages yet.** **No existing role receives these permissions**; Super Admin holds them implicitly.
+Approved on 2026-12-19 with corrections (plan: [plans/zoho-tags-commission.md](plans/zoho-tags-commission.md)). Registered in `server/core/registry/modules/tags.ts`. **Backend completed and tested (2026-12-19); pages written in Batch 2 (tests NOT RUN).** **No existing role receives these permissions**; Super Admin holds them implicitly.
 
 Module `tags` ("Zoho tags"), optional, **disabled by default**, depends on `projects`. Tasks and Finance are optional.
 
@@ -315,6 +315,17 @@ Rules:
 - **Own commissions** need `view_own_commissions`; `view` alone never opens them. The view keeps shares of projects the employee has left, marked as restricted: date, kind and own amount only.
 - A write needs Edit of every field group it sends, also when the value does not change. Changing the application needs Customer Edit too, because it repeats the duplicate check on the customer.
 - Filtering or grouping by developer needs Developers Read, by customer Customer Read, by client `clients.view`. Report totals appear only when nothing can be hidden (Tags, Projects and Tasks at All; Clients too for client reports).
+
+Pages (Batch 2, tests NOT RUN). Hiding a button is never the check: every service authorises again.
+
+| Page or part                                          | Needs                                                                      |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- |
+| `/tags`, `/tags/[tagId]`, project and task Tags tabs  | `view` (the tabs also need the project or task page)                       |
+| `/tags/commissions`, dashboard "My commissions"       | `view_own_commissions` only                                                |
+| `/tags/reports`                                       | `view_reports`; the commission report also Commissions Read                |
+| `/tags/rules`                                         | `view` and Commissions Read; its forms `manage_rules` and Commissions Edit |
+| Dashboard "Pending tags"                              | `view`; counts only tags in scope                                          |
+| Status history; commission records; activity on a tag | `view`; Commissions Read (shares also Developers Read); `view_activity`    |
 
 ## Seeded roles (migration 0001)
 

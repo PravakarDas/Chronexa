@@ -15,6 +15,7 @@ import {
 } from "@/features/clients/components/option-combobox";
 import { ALL, useUrlParams } from "@/features/projects/lib/use-url-params";
 import { AsyncCombobox } from "@/features/timesheets/components/async-combobox";
+import type { PickerLoad } from "@/features/timesheets/lib/pickers";
 import { clientLoad, projectLoad } from "../lib/pickers";
 import type { Ref } from "./ledger-forms";
 
@@ -36,19 +37,41 @@ export type Filter =
       value: string;
       options: ComboOption[];
     }
+  /** Text applied with Enter or on leaving the field. */
+  | { type: "search"; name: string; label: string; value: string }
   | {
-      type: "project" | "client";
+      type: "project" | "client" | "developer";
       name: string;
       label: string;
       value: Ref | null;
       required?: boolean;
     };
 
+type Loads = Partial<Record<"project" | "client" | "developer", PickerLoad>>;
+
+const FINANCE_LOADS: Loads = {
+  project: projectLoad("filter"),
+  client: clientLoad,
+};
+
+const noOptions: PickerLoad = async () => ({
+  ok: true,
+  rows: [],
+  hasMore: false,
+});
+
 /**
  * Filters kept in the URL. The server validates every value and applies only
  * what the viewer may see. Any change starts again at the first page.
  */
-export function Filters({ filters }: { filters: Filter[] }) {
+export function Filters({
+  filters,
+  loads = FINANCE_LOADS,
+}: {
+  filters: Filter[];
+  /** Options of the record pickers, limited by the server to the viewer. */
+  loads?: Loads;
+}) {
   const { go } = useUrlParams();
   const set = (name: string, value: string) => go({ after: "", [name]: value });
   return (
@@ -70,6 +93,22 @@ export function Filters({ filters }: { filters: Filter[] }) {
                 type="date"
                 value={f.value}
                 onChange={(e) => set(f.name, e.target.value)}
+              />
+            ) : f.type === "search" ? (
+              <Input
+                key={f.value}
+                id={id}
+                type="search"
+                autoComplete="off"
+                maxLength={254}
+                defaultValue={f.value}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                }}
+                onBlur={(e) => {
+                  const v = e.target.value.trim();
+                  if (v !== f.value) set(f.name, v);
+                }}
               />
             ) : f.type === "choice" ? (
               <Select
@@ -103,9 +142,7 @@ export function Filters({ filters }: { filters: Filter[] }) {
                 value={f.value?.id ?? ""}
                 selectedLabel={f.value?.label ?? null}
                 onChange={(v) => set(f.name, v)}
-                load={
-                  f.type === "project" ? projectLoad("filter") : clientLoad
-                }
+                load={loads[f.type] ?? noOptions}
                 placeholder={f.required ? "Choose one" : "Any"}
                 allowClear={!f.required}
                 clearLabel="Any"

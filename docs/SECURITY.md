@@ -364,3 +364,7 @@ Batch 1 (backend) completed on 2026-12-19; automated verification passed, run by
 - **Audit privacy.** Notes and reasons are never written to the audit log (markers only). Customer, developers and amounts are masked by field group; project, client and task ids only for readers who can see them. Shares are not written at all. Rate events have no record scope: a holder of `audit.view` sees that a rate changed, with the amount masked.
 - **Database last line of defence** (after 0015 is applied): see [DATABASE.md](DATABASE.md), "Tags and commissions".
 - **Self-dealing.** Status changes can earn the user a commission. This is not blocked; grant `change_status` only to trusted managers. Every change is audited.
+- **Pages (Batch 2; tests NOT RUN).** Access is decided before anything is rendered or streamed: signed out → sign-in, refused or disabled → `/forbidden`, missing or out of scope → 404. The browser receives only masked values. There is deliberately no Server Action for lists, details, reports or own commissions. Ids in the address are applied only when the viewer can see the record, otherwise ignored.
+- **Own commissions in the browser.** Rows have no record id. The recorded time is not sent. The dashboard card gets totals only.
+- **Partial reports** say that they are not company figures and show no total.
+- **Accepted: customer search in the address.** The customer filter is kept in the URL, like every other filter, so the typed text is in the browser history and can be in server access logs. It needs Customer Read.

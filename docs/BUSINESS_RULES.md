@@ -102,7 +102,7 @@
   - **Cost snapshots:** added only by an explicit synchronisation, never by Timesheets, and never for archived projects or clients (synchronise before archiving, or restore first). A later version or a move keeps its salary period while the work date is the same; another work date takes the period in force then. No salary period = unknown, never 0; a zero salary costs 0. Any missing, outdated or unknown cost leaves the total empty with a reason.
   - **Salaries:** one active period per employee and start date, valid until the next one; corrections void and add. New salaries never change recorded costs.
   - **Profit:** cash profit = gross payments − refunds − net marketplace fees − net processing fees − developer costs; margin on net received cash. Tag commissions are not included (see "Tags"). "Contract minus costs (not final)" is separate, with its margin on the contract value. A period's profit is an estimate (cash by transaction date, costs by work date).
-- Tags (approved 2026-12-19 with corrections; plan [plans/zoho-tags-commission.md](plans/zoho-tags-commission.md), D1–D19; Batch 1 backend completed and tested):
+- Tags (approved 2026-12-19 with corrections; plan [plans/zoho-tags-commission.md](plans/zoho-tags-commission.md), D1–D19; Batch 1 backend completed and tested; Batch 2 pages written, NOT RUN):
   - **Module:** optional, disabled by default, depends on Projects; no automatic grants. Disabling it refuses everything and keeps the data.
   - **Identity:** one Tagged record per customer email and Zoho application in the company; one Pending record per project, email and application. Other applications of the same customer are separate. After a disassociation a new record is allowed.
   - **Commission:** a fixed USD amount, only for Tagged, split equally to the cent between developers chosen by hand; remaining cents in employee id order. At least one developer, also for a zero commission.
@@ -112,6 +112,8 @@
   - **Statuses:** Disassociated is final. Undoing a Tagged status also needs the correction permission.
   - **Archived** projects and clients are read-only; completed and cancelled projects are not.
   - **Finance boundary:** Finance formulas are unchanged and its cash profit **excludes** tag commissions. No payouts, payroll or settlement.
+  - **Tasks disabled:** tags linked to a task are hidden from everyone, Super Admin included, until Tasks is enabled again; the pages say so. Tags without a task keep working.
+  - **Corrections** never take an amount: the reversal and its replacement use a recorded rate. A missing rate, a zero rate and a value the viewer may not read are shown as three different things.
 - Company timezone (confirmed 2026-12-16): business dates ("today", overdue deadlines, default completion date) use `COMPANY_TIMEZONE`, default Asia/Dhaka (`lib/company-time.ts`). Timestamps stay in UTC.
 
 ## Decisions to confirm before implementing relevant module

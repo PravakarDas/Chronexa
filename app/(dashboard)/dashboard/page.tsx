@@ -6,6 +6,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { FinanceWidget } from "@/features/finance/components/finance-widget";
+import { OwnCommissionsWidget, PendingTagsWidget } from "@/features/tags/components/tag-widgets";
 import { MyTasksWidget } from "@/features/tasks/components/my-tasks-widget";
 import { MyTimeWidget } from "@/features/timesheets/components/my-time-widget";
 import { companyToday } from "@/lib/company-time";
@@ -13,6 +14,7 @@ import { can, grantOf } from "@/server/core/authz/authorize";
 import { requireStaffPage } from "@/server/core/authz/current-actor";
 import { canField } from "@/server/core/authz/fields";
 import { cashReport } from "@/server/modules/finance/report-service";
+import { myCommissions, pendingTags } from "@/server/modules/tags/report-service";
 import { myTaskSummary, taskWorkload } from "@/server/modules/tasks/report-service";
 import { dashboardTimeSummary } from "@/server/modules/timesheets/report-service";
 import Link from "next/link";
@@ -22,13 +24,17 @@ import Link from "next/link";
 // time) and the workload of the tasks they can see; with timesheets.view,
 // their time today and this week (and the team's, with view_reports at a
 // scope wider than Own); with finance.view_reports and a readable amount
-// group, this month's cash and costs. Every count and amount is scoped.
+// group, this month's cash and costs; with tags.view, the pending tags they
+// can see; with tags.view_own_commissions, their own commissions this month.
+// Every count and amount is scoped.
 const AREAS = [
   { href: "/clients", title: "Clients", description: "Client companies, individuals and their contacts.", permission: "clients.view" },
   { href: "/projects", title: "Projects", description: "Client projects, their teams and progress.", permission: "projects.view" },
   { href: "/tasks", title: "Tasks", description: "Tasks, subtasks, dependencies and milestones.", permission: "tasks.view" },
   { href: "/timesheets", title: "Timesheets", description: "Time entries, planned hours and time reports.", permission: "timesheets.view" },
   { href: "/finance", title: "Finance", description: "Payments, pricing, fees, costs and finance reports.", permission: "finance.view" },
+  { href: "/tags", title: "Tags", description: "Zoho customer tags and their commissions.", permission: "tags.view" },
+  { href: "/tags/commissions", title: "My commissions", description: "Your own share of tag commissions.", permission: "tags.view_own_commissions" },
   { href: "/admin/roles", title: "Roles", description: "Roles and their permissions.", permission: "roles.view" },
   { href: "/admin/employees", title: "Employees", description: "Employee role assignments.", permission: "employees.view" },
   { href: "/admin/modules", title: "Modules", description: "Company-wide module switches.", permission: "modules.view" },
@@ -55,6 +61,10 @@ export default async function DashboardPage() {
     can(actor, "finance.view_reports") && figuresRead
       ? await cashReport(actor, { groupBy: "month", from: `${month}-01`, to: today })
       : null;
+  const [pending, own] = await Promise.all([
+    can(actor, "tags.view") ? pendingTags(actor) : null,
+    can(actor, "tags.view_own_commissions") ? myCommissions(actor, { from: `${month}-01`, to: today }) : null,
+  ]);
 
   return (
     <div className="space-y-6 px-4 py-4 lg:px-6">
@@ -69,6 +79,8 @@ export default async function DashboardPage() {
       {finance && (
         <FinanceWidget month={month} figures={finance.rows[0] ?? null} companyWide={finance.companyWide} />
       )}
+      {pending && <PendingTagsWidget data={pending} />}
+      {own && <OwnCommissionsWidget month={month} totals={own.totals} />}
       {areas.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {areas.map((a) => (

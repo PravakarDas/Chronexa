@@ -36,6 +36,7 @@ import {
   addRateSchema,
   correctRateSchema,
   listRatesSchema,
+  rateOnSchema,
 } from "./validation";
 
 function assertManage(actor: Actor, registry: Registry) {
@@ -184,6 +185,28 @@ export async function correctRate(
   } catch (e) {
     rethrowTagError(e);
   }
+}
+
+/**
+ * The rate a tag of this application would use on a date (tags.view and
+ * Commissions Read). null: there is none, so tagging is refused; "0.0000"
+ * is an explicit zero rate. Only informative: tagging selects it again.
+ */
+export async function rateOnDate(
+  actor: Actor,
+  input: unknown,
+  registry: Registry = appRegistry,
+): Promise<{ rateAmount: string | null }> {
+  authorize(actor, "tags.view", registry);
+  assertQueryableFields(actor, MODULE, ["rateAmount"], registry);
+  const d = parseInput(rateOnSchema, input);
+  const [row] = await db
+    .select({ rateAmount: tagCommissionRule.amount })
+    .from(tagCommissionRule)
+    .where(
+      sql`${tagCommissionRule.id} = (select "chronexa_tag_rule_on"(${d.zohoApplicationId}::uuid, ${d.date}::date))`,
+    );
+  return { rateAmount: row?.rateAmount ?? null };
 }
 
 /** Rates (tags.view and Commissions Read), global default first. */

@@ -194,6 +194,11 @@ export const correctRateSchema = z.object({
     .nullable(),
 });
 
+export const rateOnSchema = z.object({
+  zohoApplicationId: uuid,
+  date: isoDate,
+});
+
 export const listRatesSchema = z.object({
   includeVoided: z.boolean().default(false),
   page,
@@ -202,6 +207,10 @@ export const listRatesSchema = z.object({
 export const pickerSchema = z.object({
   q: z.string().trim().max(100).default(""),
   page,
+});
+/** entry: projects a tag can be created in; filter: every visible project. */
+export const projectPickerSchema = pickerSchema.extend({
+  purpose: z.enum(["entry", "filter"]).default("entry"),
 });
 export const taskPickerSchema = pickerSchema.extend({ projectId: uuid });
 export const projectIdSchema = z.object({ projectId: uuid });

@@ -44,7 +44,7 @@ import type { Ref } from "./ledger-forms";
 const codes = (list: readonly string[]): ComboOption[] =>
   list.map((c) => ({ value: c, label: c, active: true }));
 
-function Choice<T extends string>({
+export function Choice<T extends string>({
   id,
   label,
   value,

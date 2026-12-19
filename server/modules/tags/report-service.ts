@@ -20,6 +20,7 @@ import "server-only";
 import { type SQL, and, count, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { user } from "@/db/schema";
+import { companyToday, daysBetween } from "@/lib/company-time";
 import type { Actor } from "@/server/core/authz/actor";
 import { authorize, grantOf } from "@/server/core/authz/authorize";
 import { assertQueryableFields } from "@/server/core/authz/fields";
@@ -111,6 +112,25 @@ const page = <T>(rows: T[], number: number) => ({
   page: number,
   hasMore: rows.length > TAG_PAGE_SIZE,
 });
+
+/** Dashboard: pending tags the actor can see, and the longest wait. */
+export async function pendingTags(
+  actor: Actor,
+  registry: Registry = appRegistry,
+): Promise<{ count: number; oldestDays: number | null }> {
+  const grant = authorize(actor, "tags.view", registry);
+  const [row] = await db
+    .select({
+      count: sql<number>`count(*)::int`,
+      oldest: sql<string | null>`min(${tag.requestedOn})::text`,
+    })
+    .from(tag)
+    .where(and(scopeWhere(actor, grant, registry), eq(tag.status, "pending")));
+  return {
+    count: row.count,
+    oldestDays: row.oldest ? daysBetween(row.oldest, companyToday()) : null,
+  };
+}
 
 /** Tag counts by current status, over the request date. */
 export async function tagReport(
