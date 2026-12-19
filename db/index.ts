@@ -7,6 +7,7 @@ import * as employeesSchema from "../server/modules/employees/schema";
 import * as financeSchema from "../server/modules/finance/schema";
 import * as projectsSchema from "../server/modules/projects/schema";
 import * as referenceDataSchema from "../server/modules/reference-data/schema";
+import * as tagsSchema from "../server/modules/tags/schema";
 import * as tasksSchema from "../server/modules/tasks/schema";
 import * as timesheetsSchema from "../server/modules/timesheets/schema";
 import * as authSchema from "./schema";
@@ -21,6 +22,7 @@ const schema = {
   ...tasksSchema,
   ...timesheetsSchema,
   ...financeSchema,
+  ...tagsSchema,
   ...auditSchema,
 };
 

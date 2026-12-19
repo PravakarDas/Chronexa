@@ -13,6 +13,7 @@ export default defineConfig({
     "./server/modules/tasks/schema.ts",
     "./server/modules/timesheets/schema.ts",
     "./server/modules/finance/schema.ts",
+    "./server/modules/tags/schema.ts",
     "./server/core/audit/schema.ts",
   ],
   dialect: "postgresql",

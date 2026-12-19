@@ -6,16 +6,16 @@ Working rule: Claude writes code, tests and migration SQL but never runs builds,
 
 ## Batches and tasks
 
-| Task | Content                                                                                          | Batch | Status (2026-12-18)                                          |
-| ---- | ------------------------------------------------------------------------------------------------ | ----- | ------------------------------------------------------------ |
-| TS1  | Decisions, plan, documentation                                                                   | 1     | Written                                                      |
-| TS2  | Schema, migration 0013, database guards, runtime privileges, test reset                          | 1     | Written; 0013 generated, guard SQL appended; **not applied** |
-| TS3  | Registry module, scope SQL, repository and lock helpers, errors, audit redaction, time utilities | 1     | Written                                                      |
-| TS4  | Time entry services (create, update, void, move, read, list, warnings, form options), actions    | 1     | Written                                                      |
-| TS5  | Planned hours, billing default, roll-ups, reports, activity, Finance read interface, public API  | 1     | Written                                                      |
-| TS6  | Timesheets pages and dialogs (searchable, paginated project, task and employee pickers)          | 2     | Written; **not verified** (tests not run)                    |
-| TS7  | Project, task and dashboard UI integration, HTTP tests                                           | 2     | Written; **not verified** (tests not run)                    |
-| TS8  | Final review and documentation                                                                   | 2     | Source review done; **not verified** (tests not run)         |
+| Task | Content                                                                                          | Batch | Status (2026-12-18)                                               |
+| ---- | ------------------------------------------------------------------------------------------------ | ----- | ----------------------------------------------------------------- |
+| TS1  | Decisions, plan, documentation                                                                   | 1     | Written                                                           |
+| TS2  | Schema, migration 0013, database guards, runtime privileges, test reset                          | 1     | Written; 0013 generated, guard SQL appended, applied (2026-12-19) |
+| TS3  | Registry module, scope SQL, repository and lock helpers, errors, audit redaction, time utilities | 1     | Written                                                           |
+| TS4  | Time entry services (create, update, void, move, read, list, warnings, form options), actions    | 1     | Written                                                           |
+| TS5  | Planned hours, billing default, roll-ups, reports, activity, Finance read interface, public API  | 1     | Written                                                           |
+| TS6  | Timesheets pages and dialogs (searchable, paginated project, task and employee pickers)          | 2     | Written; **not verified** (tests not run)                         |
+| TS7  | Project, task and dashboard UI integration, HTTP tests                                           | 2     | Written; **not verified** (tests not run)                         |
+| TS8  | Final review and documentation                                                                   | 2     | Source review done; **not verified** (tests not run)              |
 
 ## Approved decisions
 
@@ -86,7 +86,7 @@ Also approved: manual entry only (no timer, attendance, approval workflow or QA 
 
 1. The user generates it: `pnpm db:generate --name timesheets` (expected `db/migrations/0013_timesheets.sql`, journal idx 13, `meta/0013_snapshot.json`). The generated diff must contain only the enum `time_entry_mode` and the four tables with their keys, indexes and checks.
 2. Claude appends `db/drafts/0013_timesheets_custom.sql` below the generated statements (then deletes the draft).
-3. Before applying on the development database: back up, check the restore, inspect and apply 0011 and 0012 (not applied as of 2026-12-18), then apply 0013, then re-run `runtime-privileges.sql` where `chronexa_app` is used.
+3. Before applying on the development database: back up, check the restore, inspect and apply 0011 and 0012, then apply 0013 (all three applied as of 2026-12-19), then re-run `runtime-privileges.sql` where `chronexa_app` is used.
 
 Until step 2, every database-backed timesheet test fails (the test database is migrated from scratch).
 
