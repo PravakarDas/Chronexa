@@ -1107,7 +1107,9 @@ Finance finding M1 stays open and must be resolved before live financial operati
 
 ### Batch 2 — ZT9–ZT12, pages and integrations (written 2026-12-19)
 
-**All automated and browser verification: NOT RUN — Awaiting manual execution by the user.** No schema, migration or dependency change.
+No schema, migration or dependency change. Committed as `aa50434`.
+
+**First manual run (user, 2026-12-19):** type check, lint and production build passed; focused Tags tests 124/124 in 9 files; full suite 1452/1452 in 107 files; HTTP tests 214/217. The three failures had one cause in the fixtures of `test/http/tags.test.ts`: tags of the same client and application need the duplicate warning confirmed, the helper did not confirm it, and it returned a null id. The helper now confirms that one warning and throws when no tag was created. No production code or assertion changed. **HTTP tests after the correction and browser checks: NOT RUN — Awaiting manual execution by the user.**
 
 - **ZT9** Server Actions (`server/modules/tags/actions.ts`) and the services behind the pages: sections, offered operations, form context, pickers, filter names, rate preview, pending summary.
 - **ZT10** Pages `/tags`, `/tags/[tagId]`, `/tags/commissions`, `/tags/reports`, `/tags/rules` with their dialogs.
