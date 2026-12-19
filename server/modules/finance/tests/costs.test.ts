@@ -91,6 +91,7 @@ describe("synchronisation", () => {
       added: 2,
       unknown: 0,
       complete: true,
+      skippedArchived: false,
       nextAfter: null,
     });
     expect(await costRows(a)).toMatchObject([
@@ -140,6 +141,44 @@ describe("synchronisation", () => {
         },
       },
     ]);
+  });
+
+  it("leaves projects that are archived, or whose client is, as they are and reports them", async () => {
+    const w = await costWorld();
+    const open = await makeProject(w.boss.actor);
+    await onTeam(open.projectId, w.dev);
+    const openEntry = await timeOf({ ...w, projectId: open.projectId }, w.dev);
+    const entry = await timeOf(w, w.dev);
+    const range = { from: "2026-03-01", to: "2026-03-31" };
+    const skipped = { added: 0, unknown: 0, skippedArchived: true };
+
+    await completeProject(pool, w.projectId);
+    await archiveProject(pool, w.projectId);
+    expect(await sync(w)).toMatchObject(skipped);
+    // A range still costs the other projects.
+    expect(await syncCosts(w.boss.actor, range)).toMatchObject({
+      added: 1,
+      skippedArchived: true,
+    });
+    expect(await costRows(openEntry)).toHaveLength(1);
+
+    // Archived client, the project itself not archived.
+    await timeOf({ ...w, projectId: open.projectId }, w.dev, {
+      workDate: "2026-03-03",
+    });
+    await completeProject(pool, open.projectId);
+    await pool.query(
+      "update client set status = 'inactive', deactivated_at = now(), archived_at = now() where id = $1",
+      [open.clientId],
+    );
+    expect(
+      await syncCosts(w.boss.actor, { projectId: open.projectId }),
+    ).toMatchObject(skipped);
+    expect(await costRows(entry)).toHaveLength(0);
+    const { rows } = await pool.query(
+      "select count(*)::int n from audit_log where action = 'finance.costs_synchronised'",
+    );
+    expect(rows[0].n).toBe(1);
   });
 
   it("is repeatable: a second run adds nothing", async () => {

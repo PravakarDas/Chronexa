@@ -25,7 +25,7 @@ export default async function CostsPage() {
       <Section
         id="sync"
         title="Synchronise"
-        description="Adds the cost of time that has none yet, or that changed since. Nothing runs by itself: until you do this, reports show the cost as missing or out of date. Costs already recorded do not change."
+        description="Adds the cost of time that has none yet, or that changed since. Nothing runs by itself: until you do this, reports show the cost as missing or out of date. Costs already recorded do not change, and archived projects are left as they are."
       >
         <SyncRangeForm from={`${today.slice(0, 7)}-01`} to={today} />
       </Section>

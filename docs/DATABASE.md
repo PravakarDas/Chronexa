@@ -431,10 +431,12 @@ Runtime privileges: `SELECT, INSERT, UPDATE` on eight tables and `SELECT, INSERT
 
 Writes: actor (`lockActor`) → client `FOR SHARE` → project `FOR SHARE` (re-read in scope) → `project_finance` `FOR UPDATE` (serialises the project's finance writes, so overpayment checks and confirmation tokens see every committed record) → the original record `FOR UPDATE` (a refund correction: the payment, then the refund) → task, reference items and currencies `FOR SHARE` → insert/update → guards re-take client → project `FOR SHARE`, then `project_pricing` `FOR SHARE` or the refunded payment `FOR UPDATE`. Pricing through Finance additionally locks `project_pricing` `FOR UPDATE` after `project_finance`. Projects' archive and status changes lock the project `FOR UPDATE` after the client, so they wait for (or are waited on by) a finance write. Deadlocks and serialisation failures roll one side back whole and are reported as retryable conflicts; **the order is not claimed deadlock-free**. Reads (project summary) use one REPEATABLE READ read-only transaction, including the time pages.
 
+A Projects pricing change that changes the currency writes `project_finance` (clearing the contract USD rate) after `project_pricing`, the reverse of Finance. The two cannot cross: Projects holds the project `FOR UPDATE`, Finance `FOR SHARE`. The order also matters for the pricing guard, which accepts a change once `project_finance` was written in the transaction: clearing first would bypass it.
+
 Salaries and costs (Batch 2) use no `project_finance` lock:
 
 - Salary writes: actor → the employee's row `FOR NO KEY UPDATE` → the period `FOR UPDATE`.
-- Cost synchronisation: actor → time entries `FOR SHARE` (id order) → their employees `FOR SHARE` (id order) → insert (`ON CONFLICT DO NOTHING`, so parallel runs leave one snapshot).
+- Cost synchronisation: actor → clients, then projects `FOR SHARE` (archived ones skipped) → time entries `FOR SHARE` (id order) → their employees `FOR SHARE` (id order) → insert (`ON CONFLICT DO NOTHING`, so parallel runs leave one snapshot).
 - Cost recalculation: actor → clients, then projects `FOR SHARE` → time entries `FOR NO KEY UPDATE` (recalculations of the same time run one by one) → employees `FOR SHARE` → supersede, insert.
 
 Each synchronised page that added snapshots also writes one `audit_log` row (`finance_cost_sync`; its entity id is made per request and names no table row) in the same transaction.

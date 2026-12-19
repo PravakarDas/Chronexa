@@ -144,7 +144,7 @@ export async function projectFinanceAccess(
       pricing &&
       canField(actor, "projects", "pricing", "edit", registry) &&
       can(actor, "projects.update", registry),
-    syncCosts: financeSections(actor, registry).costs,
+    syncCosts: !readOnlyReason && financeSections(actor, registry).costs,
   };
 }
 export type ProjectFinanceAccess = Awaited<

@@ -670,6 +670,7 @@ export function SyncCostsButton({
     added: number;
     unknown: number;
     complete: boolean;
+    skippedArchived: boolean;
     nextAfter: string | null;
   } | null>(null);
   const r = result?.key === key ? result : null;
@@ -692,6 +693,8 @@ export function SyncCostsButton({
             added: (before?.added ?? 0) + res.data.added,
             unknown: (before?.unknown ?? 0) + res.data.unknown,
             complete: (before?.complete ?? true) && res.data.complete,
+            skippedArchived:
+              (before?.skippedArchived ?? false) || res.data.skippedArchived,
             nextAfter: res.data.nextAfter,
           });
         }}
@@ -707,6 +710,8 @@ export function SyncCostsButton({
             {r.unknown > 0 &&
               ` ${r.unknown} of them have no salary period, so their cost is unknown: add the period, then recalculate.`}
             {r.nextAfter && " There is more time to check: choose Continue."}
+            {r.skippedArchived &&
+              " Archived projects are read-only and were left as they are."}
             {!r.complete &&
               " Some time is outside your access and was not included."}
           </p>

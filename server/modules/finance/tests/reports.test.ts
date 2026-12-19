@@ -414,7 +414,7 @@ describe("contract report", () => {
 
 describe("report privacy", () => {
   it("each missing field group removes its values and any profit", async () => {
-    const w = await profitWorld();
+    await profitWorld();
     for (const [group, reason, hidden] of [
       ["revenue", "revenue_restricted", "grossUsd"],
       ["fees", "fees_restricted", "processingFeesUsd"],
@@ -447,7 +447,7 @@ describe("report privacy", () => {
   });
 
   it("costs need Timesheets reports at All, never billing Read", async () => {
-    const w = await profitWorld();
+    await profitWorld();
     const row = async (...keys: string[]) => {
       const { actor } = await employeeWith(without(...keys), "Time Reader");
       return (await projectReport(actor, {})).rows[0];

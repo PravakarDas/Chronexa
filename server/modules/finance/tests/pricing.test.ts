@@ -11,6 +11,7 @@ import { setProjectPricing } from "../../projects/pricing-service";
 import { cancelTask, insertTask, joinTeam } from "../../tasks/tests/helpers";
 import { tasksAt } from "../../tasks/tests/service-helpers";
 import { daysAgo, recordTime } from "../../timesheets/tests/helpers";
+import { voidTransaction } from "../ledger-service";
 import {
   addRatePeriod,
   changeFinancePricing,
@@ -26,9 +27,11 @@ import {
   activate,
   employeeWith,
   enableFinance,
+  financeAudit,
   financeWorld,
   makeProject,
   pay,
+  txRow,
 } from "./helpers";
 import { FULL } from "../../projects/tests/helpers";
 
@@ -417,6 +420,7 @@ describe("contract valuation", () => {
       billingStartMonth: null,
       billingEndMonth: null,
       contractUsdRate: "1.1",
+      contractCurrency: "EUR",
     });
     await pay(w.boss.actor, w.projectId, {
       currencyCode: "EUR",
@@ -430,32 +434,134 @@ describe("contract valuation", () => {
     expect(Number(s.fxComparisonUsd)).toBe(10);
   });
 
-  it("a contract rate needs pricing, and a new currency clears it", async () => {
-    const w = await financeWorld({ currencyCode: "EUR" });
-    const settings = (projectId: string) =>
-      setProjectFinanceSettings(w.boss.actor, {
-        projectId,
-        expectedVersion: null,
-        billingStartMonth: null,
-        billingEndMonth: null,
-        contractUsdRate: "1.1",
-      });
-    const bare = await makeProject(w.boss.actor);
-    expect(await errorCode(settings(bare.projectId))).toBe("VALIDATION");
-    await settings(w.projectId);
-    await changeFinancePricing(w.boss.actor, {
+  const saveRate = (
+    w: FinanceWorld,
+    contractUsdRate: string,
+    contractCurrency: string | null,
+    o: { projectId?: string; expectedVersion?: number | null } = {},
+  ) =>
+    setProjectFinanceSettings(w.boss.actor, {
       projectId: w.projectId,
-      expectedPricingVersion: await pricingVersion(w.projectId),
-      pricingModel: "fixed",
-      currencyCode: "USD",
-      agreedAmount: "10",
-      hourlyRate: null,
+      expectedVersion: null,
+      billingStartMonth: null,
+      billingEndMonth: null,
+      contractUsdRate,
+      contractCurrency,
+      ...o,
     });
-    const { rows } = await pool.query(
-      "select contract_usd_rate from project_finance where project_id = $1",
-      [w.projectId],
-    );
-    expect(rows[0].contract_usd_rate).toBeNull();
+  const fixed = async (
+    w: FinanceWorld,
+    currencyCode: string,
+    agreedAmount = "1000",
+  ) => ({
+    projectId: w.projectId,
+    expectedPricingVersion: await pricingVersion(w.projectId),
+    pricingModel: "fixed",
+    currencyCode,
+    agreedAmount,
+    hourlyRate: null,
+  });
+  const savedRate = async (w: FinanceWorld) =>
+    (
+      await pool.query<{ rate: string | null; version: number }>(
+        "select contract_usd_rate as rate, version from project_finance where project_id = $1",
+        [w.projectId],
+      )
+    ).rows[0];
+
+  it("a contract rate needs pricing and the currency it was entered for", async () => {
+    const w = await financeWorld({ currencyCode: "EUR" });
+    const bare = await makeProject(w.boss.actor);
+    expect(
+      await errorCode(saveRate(w, "1.1", "EUR", { projectId: bare.projectId })),
+    ).toBe("VALIDATION");
+    // A form opened before the currency changed, or that does not say.
+    for (const other of ["GBP", null])
+      expect(await errorCode(saveRate(w, "1.1", other))).toBe("CONFLICT");
+    expect(await errorCode(saveRate(w, "1.1", "EUR"))).toBe("OK");
+  });
+
+  it.each(["Finance", "Projects"])(
+    "a new contract currency set in %s clears the rate; the valuation waits for a new one",
+    async (where) => {
+      const w = await financeWorld({ currencyCode: "EUR" });
+      await activate(w.boss.actor, "GBP");
+      await saveRate(w, "1.1", "EUR");
+      const change =
+        where === "Finance" ? changeFinancePricing : setProjectPricing;
+
+      // Another amount in the same currency keeps the rate.
+      await change(w.boss.actor, await fixed(w, "EUR", "2000"));
+      expect(Number((await savedRate(w)).rate)).toBe(1.1);
+
+      const before = (await savedRate(w)).version;
+      await change(w.boss.actor, await fixed(w, "GBP"));
+      const saved = await savedRate(w);
+      expect(saved.rate).toBeNull();
+      const s = await summary(w);
+      expect(s.contractValueUsd).toBeNull();
+      expect(s.reasons).toContain("contract_rate_missing");
+      const log = await financeAudit("project_finance", w.projectId);
+      expect(log.at(-1)).toMatchObject({
+        action: "finance.settings_updated",
+        after: { contractUsdRate: null },
+      });
+      expect(Number(log.at(-1)!.before!.contractUsdRate)).toBe(1.1);
+      // The project's own event says nothing about a Finance rate.
+      expect(
+        JSON.stringify(await financeAudit("project", w.projectId)),
+      ).not.toMatch(/rateCleared|contractUsdRate/i);
+
+      // A settings form opened before the change is refused.
+      expect(
+        await errorCode(saveRate(w, "1.1", "EUR", { expectedVersion: before })),
+      ).toBe("CONFLICT");
+      await saveRate(w, "1.3", "GBP", { expectedVersion: saved.version });
+      expect(Number((await summary(w)).contractValueUsd)).toBe(1300);
+    },
+  );
+
+  it("a currency changed while Finance is disabled leaves no old rate when it is enabled again", async () => {
+    const w = await financeWorld({ currencyCode: "EUR" });
+    await saveRate(w, "1.1", "EUR");
+    await enableFinance(false);
+    const off = await actorOf(w.boss.user.id);
+    await setProjectPricing(off, await fixed(w, "GBP"));
+    // Back to the first currency: still nothing to reuse.
+    await setProjectPricing(off, await fixed(w, "EUR"));
+    await enableFinance(true);
+    const s = await summary(w, await actorOf(w.boss.user.id));
+    expect(s.contractUsdRate).toBeNull();
+    expect(s.contractValueUsd).toBeNull();
+    expect(s.reasons).toContain("contract_rate_missing");
+  });
+
+  it("clearing the rate opens no way around the Finance guard, also with only voided records", async () => {
+    const w = await financeWorld({ currencyCode: "EUR" });
+    await activate(w.boss.actor, "GBP");
+    await saveRate(w, "1.1", "EUR");
+    const p = await pay(w.boss.actor, w.projectId, {
+      currencyCode: "EUR",
+      amount: "100",
+      usdRate: "1.2",
+    });
+    await voidTransaction(w.boss.actor, {
+      transactionId: p.transactionId!,
+      expectedVersion: 1,
+      reason: "Synthetic mistake",
+    });
+    expect(
+      await errorCode(setProjectPricing(w.boss.actor, await fixed(w, "GBP"))),
+    ).toBe("FORBIDDEN");
+    expect(Number((await savedRate(w)).rate)).toBe(1.1);
+    // Through Finance it is allowed; the voided record keeps its values.
+    await changeFinancePricing(w.boss.actor, await fixed(w, "GBP"));
+    expect((await savedRate(w)).rate).toBeNull();
+    expect(await txRow(p.transactionId!)).toMatchObject({
+      contract_currency: "EUR",
+      currency_code: "EUR",
+    });
+    expect(Number((await txRow(p.transactionId!)).usd_rate)).toBe(1.2);
   });
 
   it("free, internal and non-billable projects are not billable", async () => {

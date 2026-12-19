@@ -30,6 +30,7 @@ import { validatePricing } from "../projects/pricing-service";
 import { project, projectPricing } from "../projects/schema";
 import { task } from "../tasks/schema";
 import { checkMoney, checkUsdRate } from "./calc";
+import { clearContractRate } from "./contract-rate";
 import { rethrowFinanceError } from "./errors";
 import {
   MODULE,
@@ -214,6 +215,13 @@ export async function setProjectFinanceSettings(
         if (!pricing) {
           fieldError("contractUsdRate", "Set the project's pricing first.");
         }
+        // A rate typed for another currency (a form opened before the
+        // contract currency changed) must not be saved for this one.
+        if (data.contractCurrency !== pricing.currencyCode) {
+          throw conflict(
+            "The contract currency was changed. Reload and enter the rate for the new currency.",
+          );
+        }
         const c = checkUsdRate(data.contractUsdRate, pricing.currencyCode);
         if (!c.ok) fieldError("contractUsdRate", c.message);
         rate = c.value;
@@ -313,7 +321,6 @@ export async function changeFinancePricing(
         .update(projectFinance)
         .set({
           version: settings.version + 1,
-          ...(newCurrency ? { contractUsdRate: null } : {}),
           updatedBy: me.userId,
           updatedAt: new Date(),
         })
@@ -344,6 +351,7 @@ export async function changeFinancePricing(
           })
           .where(eq(projectPricing.projectId, data.projectId));
       }
+      if (newCurrency) await clearContractRate(tx, me, data.projectId);
       // Same event as a Projects pricing change (masked by projects.pricing).
       await writeAudit(tx, {
         actorUserId: me.userId,
@@ -359,11 +367,7 @@ export async function changeFinancePricing(
               hourlyRate: current.hourlyRate,
             }
           : null,
-        after: {
-          ...next,
-          throughFinance: true,
-          contractRateCleared: newCurrency && settings.contractUsdRate !== null,
-        },
+        after: { ...next, throughFinance: true },
         context: auditContext(me),
       });
       return { version };

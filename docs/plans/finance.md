@@ -97,7 +97,7 @@ Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) compl
 - **Integrations:** Finance tab on projects and tasks, dashboard widget for the current month, sidebar item. Pricing is edited with the Projects form through `changeFinancePricing`: `project_pricing` stays the only contract.
 - **Display:** a removed property is "Restricted", null is "Not available" with its reasons; neither is ever shown as 0. Contract figures and cash are separate sections. Amounts are formatted from decimal strings, never through a float. Tables only, no charts.
 - **New reads:** `balanceReport` (balances now per contract currency; projects with an unknown balance are left out and announced; at most 2,000 projects), `getTaskPrice`, `listFinanceActivity`, pickers and names (`options-service.ts`).
-- **Corrections to Batches 1–2:** a new contract currency clears the contract USD rate, and a rate cannot be saved before the pricing; `currencyCode` belongs to the revenue field group; the fee preview uses an entered marketplace fee.
+- **Corrections to Batches 1–2:** a new contract currency, set in Finance or in Projects (Finance enabled or not), clears the contract USD rate; a rate cannot be saved before the pricing and names its currency; synchronisation leaves archived projects and clients as they are (D17, `skippedArchived`); `currencyCode` belongs to the revenue field group; the fee preview uses an entered marketplace fee.
 
 ## Lock order and transactions
 

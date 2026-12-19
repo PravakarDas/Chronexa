@@ -105,7 +105,7 @@ export default async function TransactionPage({
   const fee = (
     actual: string | undefined,
     calculated: string | null | undefined,
-    inUsd: string | undefined,
+    inUsd: string | null | undefined,
   ) =>
     actual === undefined || t.currencyCode === undefined ? (
       <Amount value={inUsd} />

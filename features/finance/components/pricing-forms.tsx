@@ -78,6 +78,7 @@ function SettingsForm({
               billingStartMonth: start,
               billingEndMonth: end,
               contractUsdRate: rate,
+              contractCurrency: data.currency,
             }),
           "Billing settings saved.",
         );

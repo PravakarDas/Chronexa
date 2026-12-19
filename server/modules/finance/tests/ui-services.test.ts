@@ -124,6 +124,7 @@ describe("project operations", () => {
         correct: { payment: false, refund: false, exemption: false },
         managePricing: false,
         changeContract: false,
+        syncCosts: false,
       },
     );
   });
@@ -199,8 +200,11 @@ describe("pickers and names", () => {
   it("employees need Salary Read and the directory at All", async () => {
     const w = await financeWorld();
     expect(
-      (await searchFinanceEmployees(w.boss.actor, { q: "Finance Boss" })).rows,
-    ).toEqual([{ userId: w.boss.user.id, name: "Finance Boss", active: true }]);
+      (await searchFinanceEmployees(w.boss.actor, { q: w.boss.user.name }))
+        .rows,
+    ).toEqual([
+      { userId: w.boss.user.id, name: w.boss.user.name, active: true },
+    ]);
     for (const [key, name] of [
       ["finance.fields.salary.edit", "No Salary"],
       ["employees.view", "No Directory"],

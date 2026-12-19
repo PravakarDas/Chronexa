@@ -118,7 +118,8 @@ export interface ResolvedFees {
  * Rule-calculated fees for a payment. The processing fee's basis uses the
  * ACTUAL marketplace fee (`actualMarketplaceFee` when the user corrected
  * it, else the calculated one). A fee the rules cannot give (no rule, or a
- * fixed part in another currency) is null: it must be entered manually.
+ * fixed part in another currency) is null: it must be entered manually. So
+ * is a processing fee whose basis needs such a marketplace fee.
  */
 export async function calculateFees(
   exec: DbExecutor,
@@ -129,10 +130,13 @@ export async function calculateFees(
 ): Promise<ResolvedFees> {
   const m = await resolveFeeRule(exec, "marketplace", c);
   const mCalc = m ? feeFromRule(m, gross, "0", currency) : null;
+  // null: a marketplace rule applies but cannot give the amount.
+  const mFee = actualMarketplaceFee ?? (m ? mCalc : "0");
   const p = await resolveFeeRule(exec, "processing", c);
-  const pCalc = p
-    ? feeFromRule(p, gross, actualMarketplaceFee ?? mCalc ?? "0", currency)
-    : null;
+  const pCalc =
+    p && (p.basis === "gross" || mFee !== null)
+      ? feeFromRule(p, gross, mFee ?? "0", currency)
+      : null;
   return {
     marketplaceFeeRuleId: m?.id ?? null,
     marketplaceFeeCalculated: mCalc,

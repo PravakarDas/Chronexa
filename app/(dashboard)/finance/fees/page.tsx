@@ -66,7 +66,11 @@ export default async function FeeRulesPage({
       r.paymentMethodId && labels.items[r.paymentMethodId],
     ]
       .filter(Boolean)
-      .join(" · ") || "Every payment";
+      .join(" · ") ||
+    // Without a marketplace or method on the payment, no rule of that kind applies.
+    (r.kind === "marketplace"
+      ? "Every payment with a marketplace"
+      : "Every payment with a payment method");
 
   return (
     <div className="space-y-4">

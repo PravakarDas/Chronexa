@@ -200,8 +200,9 @@ async function insertSnapshots(
  * entries that have their snapshot are left alone. One transaction per page
  * of entries, so a failure keeps the finished pages and the same request
  * continues from there; `nextAfter` is set when more pages remain.
- * Archived projects are included (a snapshot completes a figure and changes
- * no record). `complete`: no project concerned is outside the actor's scope.
+ * Archived projects and projects of archived clients are read-only (D17):
+ * left as they are and reported by `skippedArchived`, as in a recalculation.
+ * `complete`: no project concerned is outside the actor's scope.
  * Audit: one summary event per page that added something, in the page's own
  * transaction (so a later failure leaves no unrecorded change); the pages of
  * one request share the entity id. Counts only, never a value.
@@ -214,6 +215,7 @@ export async function syncCosts(
   added: number;
   unknown: number;
   complete: boolean;
+  skippedArchived: boolean;
   nextAfter: string | null;
 }> {
   assertCanCost(actor, registry);
@@ -222,6 +224,7 @@ export async function syncCosts(
     added: 0,
     unknown: 0,
     complete: true,
+    skippedArchived: false,
     nextAfter: f.after as string | null,
   };
   const syncId = randomUUID();
@@ -237,7 +240,11 @@ export async function syncCosts(
           tx,
         );
         const rows = await inFinanceScope(tx, me, p.rows, registry);
-        const ids = rows.map((r) => r.entryId);
+        const projectIds = [...new Set(rows.map((r) => r.projectId))];
+        const writable = await lockWritableProjects(tx, projectIds);
+        const ids = rows
+          .filter((r) => writable.has(r.projectId))
+          .map((r) => r.entryId);
         await lockEntries(tx, ids, "share");
         const done = await insertSnapshots(tx, me, ids, null);
         if (done.added > 0) {
@@ -260,12 +267,14 @@ export async function syncCosts(
         return {
           ...done,
           complete: p.complete && rows.length === p.rows.length,
+          skippedArchived: writable.size < projectIds.length,
           nextAfter: p.nextAfter,
         };
       });
       out.added += page.added;
       out.unknown += page.unknown;
       out.complete &&= page.complete;
+      out.skippedArchived ||= page.skippedArchived;
       out.nextAfter = page.nextAfter;
       if (!page.nextAfter) break;
     }
@@ -440,6 +449,7 @@ async function needsRecalculation(tx: DbExecutor, ids: readonly string[]) {
 
 /** Locks clients, then projects (id order); returns the writable projects. */
 async function lockWritableProjects(tx: DbExecutor, ids: readonly string[]) {
+  if (ids.length === 0) return new Set<string>();
   const clients = await tx
     .select({ id: client.id, archivedAt: client.archivedAt })
     .from(client)

@@ -415,7 +415,11 @@ describe("integrations", () => {
     ]) {
       const body = await html(p, cookies.superAdmin);
       expect(body, p).toContain("financial records are read-only");
-      for (const action of ["Record payment", "Record refund"])
+      for (const action of [
+        "Record payment",
+        "Record refund",
+        "Synchronise costs",
+      ])
         expect(body, `${p} ${action}`).not.toContain(action);
     }
   });

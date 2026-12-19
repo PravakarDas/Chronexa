@@ -1016,8 +1016,18 @@ Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/fin
 
 **Tests written:** `ui-services.test.ts`, additions to `pricing`, `fees`, `costs` and `permissions` tests; `features/finance/lib/*.test.ts`; `test/http/finance.test.ts`; `test/server-client-boundary.test.ts`.
 
-**Known limits:** a currency changed in Projects before any financial record keeps an already saved contract USD rate (Projects never uses Finance); overview balances and contract values cover at most 2,000 projects; at most 500 fee rules are listed; a task page calculates the whole project's task report; task payments are shown for the task itself, not its subtree; only payments, refunds and exemptions have request ids (other writes rely on versions and unique constraints).
+**Known limits:** time of an archived project that was never synchronised keeps its cost missing until the project is restored; overview balances and contract values cover at most 2,000 projects; at most 500 fee rules are listed; a task page calculates the whole project's task report; task payments are shown for the task itself, not its subtree; only payments, refunds and exemptions have request ids (other writes rely on versions and unique constraints).
 
 **Deferred:** exports (FN9), project base charge (D7), as-of outstanding, cost allocation to marketplaces and methods, charts.
 
-**Verification (lint, typecheck, tests, HTTP tests, build, browser): NOT RUN — Awaiting manual execution by the user.** The module is not yet fully verified.
+**First manual verification (by the user):** failed: 2 TypeScript errors, 3 failing tests, 2 lint warnings.
+
+**Corrections (2026-12-19):**
+
+- **Contract USD rate:** every currency change, in Projects too and with Finance disabled, now clears the rate in the same transaction (`finance/contract-rate.ts`), after the pricing write so that the 0014 guard is not bypassed. Saving a rate names the currency it was entered for.
+- **Cost synchronisation** skipped no archived projects, against D17 and unlike recalculation. It now leaves them as they are and reports it.
+- **Confirmation tokens:** other Base64URL texts of the same signature bytes, and a time with leading zeros, were accepted. Only the issued text is valid now. No binding or expiry check could be avoided.
+- **Fee preview:** a processing fee after an unknown marketplace fee is unknown, no longer calculated on the gross. The failing preview test had rules but no marketplace or method on the payment, so no rule applied.
+- **Others:** nullable USD fee on the payment page; generated name in the employee picker test; unused test variables.
+
+**Verification of the corrections (lint, typecheck, tests, HTTP tests, build, browser): NOT RUN — Awaiting manual execution by the user.** The module is not yet fully verified.

@@ -20,6 +20,7 @@ import { authorize } from "@/server/core/authz/authorize";
 import { conflict, forbidden, validation } from "@/server/core/authz/errors";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
+import { clearContractRate } from "../finance/contract-rate";
 import { PRICING_MODEL_RULES } from "./constants";
 import { assertWritable } from "./project-service";
 import { lockProjectForChange, rethrowProjectError } from "./repository";
@@ -165,6 +166,10 @@ export async function setProjectPricing(
           .update(projectPricing)
           .set({ ...next, version, updatedBy: me.userId, updatedAt: now })
           .where(eq(projectPricing.projectId, target.id));
+      }
+      // After the pricing write, so the Finance guard still sees it first.
+      if (current?.currencyCode !== next.currencyCode) {
+        await clearContractRate(tx, me, target.id);
       }
       // Pricing values are top-level properties of the pricing field group,
       // so audit readers without pricing Read never see them.

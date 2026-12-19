@@ -86,6 +86,8 @@ export const projectFinanceSettingsSchema = z.object({
   billingStartMonth: optional(month),
   billingEndMonth: optional(month),
   contractUsdRate: optional(decimal),
+  /** The currency the rate was entered for; needed with a rate. */
+  contractCurrency: optional(currency),
 });
 
 export const financePricingSchema = z.object({

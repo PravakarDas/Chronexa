@@ -501,7 +501,7 @@ function FeeFields({
     calculated
       ? formatAmount(calculated, input.currencyCode)
       : ruleId
-        ? "enter it (the rule uses another currency)"
+        ? "enter it (a rule uses another currency)"
         : "no rule (0)";
   return (
     <>
