@@ -63,6 +63,8 @@ type Props =
       fields: ClientFieldAccess;
       /** clients.manage_contacts: the primary-contact section is offered. */
       canAddContact: boolean;
+      /** portal.manage_access (portal module on): the portal can be enabled. */
+      canEnablePortal: boolean;
       currentUserId: string;
     }
   | {
@@ -122,6 +124,7 @@ export function ClientForm(props: Props) {
   );
   const [withContact, setWithContact] = useState(false);
   const [contact, setContact] = useState<ContactValues>(EMPTY_CONTACT);
+  const [enablePortal, setEnablePortal] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [duplicates, setDuplicates] = useState<Duplicate[] | null>(null);
@@ -173,6 +176,7 @@ export function ClientForm(props: Props) {
           ? await createClientAction({
               ...payload(),
               primaryContact: contactAllowed && withContact ? contact : null,
+              enablePortal: contactAllowed && withContact && enablePortal,
               confirmDuplicate,
             })
           : await updateClientAction({
@@ -192,8 +196,10 @@ export function ClientForm(props: Props) {
       }
       setDuplicates(null);
       if (props.mode === "create") {
-        const data = res.data as { clientId: string; code: string };
+        const data = res.data as { clientId: string; code: string; portalEmailSent?: boolean };
         toast.success(`Client ${data.code} created.`);
+        if (data.portalEmailSent === false)
+          toast.warning("The portal activation email could not be sent. Resend it from the client's Portal tab.");
         router.push(`/clients/${data.clientId}`);
         return;
       }
@@ -384,7 +390,10 @@ export function ClientForm(props: Props) {
             <Checkbox
               id="client-with-contact"
               checked={withContact}
-              onCheckedChange={(v) => setWithContact(v === true)}
+              onCheckedChange={(v) => {
+                setWithContact(v === true);
+                if (v !== true) setEnablePortal(false);
+              }}
               disabled={pending}
             />
             <Label htmlFor="client-with-contact" className="font-normal">
@@ -419,6 +428,30 @@ export function ClientForm(props: Props) {
               )}
             </div>
           )}
+        </fieldset>
+      )}
+
+      {props.mode === "create" && contactAllowed && props.canEnablePortal && (
+        <fieldset className="space-y-2">
+          <legend className="mb-2 text-sm font-medium">Client portal</legend>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="client-enable-portal"
+              checked={enablePortal}
+              onCheckedChange={(v) => {
+                setEnablePortal(v === true);
+                if (v === true) setWithContact(true);
+              }}
+              disabled={pending}
+              aria-describedby="client-enable-portal-hint"
+            />
+            <Label htmlFor="client-enable-portal" className="font-normal">
+              Enable Client Portal
+            </Label>
+          </div>
+          <p id="client-enable-portal-hint" className="text-xs text-muted-foreground">
+            The primary contact needs an email address. It gets portal access and an email with the portal address.
+          </p>
         </fieldset>
       )}
 

@@ -55,6 +55,10 @@ import {
   updateTask,
 } from "./task-service";
 import { taskIdSchema } from "./validation";
+import {
+  setMilestoneVisibility,
+  setTaskVisibility,
+} from "./visibility-service";
 
 function refresh() {
   revalidatePath("/projects", "layout");
@@ -101,6 +105,9 @@ export async function createMilestoneAction(input: unknown) {
 export async function updateMilestoneAction(input: unknown) {
   return run((a) => updateMilestone(a, input));
 }
+export async function setMilestoneVisibilityAction(input: unknown) {
+  return run((a) => setMilestoneVisibility(a, input));
+}
 export async function changeMilestoneStatusAction(input: unknown) {
   return run((a) => changeMilestoneStatus(a, input));
 }
@@ -115,6 +122,9 @@ export async function createTaskAction(input: unknown) {
 }
 export async function updateTaskAction(input: unknown) {
   return run((a) => updateTask(a, input));
+}
+export async function setTaskVisibilityAction(input: unknown) {
+  return run((a) => setTaskVisibility(a, input));
 }
 /** Reads (no revalidation). */
 export async function getTaskAction(taskId: unknown) {

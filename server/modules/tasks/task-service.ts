@@ -18,6 +18,8 @@
 // - a task links to at most one open milestone of its project;
 // - due after the milestone's due date or the project deadline is a warning,
 //   never a refusal; due must not be before start;
+// - making a task client-visible or hiding it needs tasks.manage_visibility
+//   besides create or update (visibility-service.ts changes only that);
 // - descriptions (Markdown, up to 20,000 characters) are never written to
 //   the audit log, only that they changed;
 // - a task's client is named only to viewers whose clients.view covers it.
@@ -300,6 +302,8 @@ export async function createTask(
         data.projectId,
         registry,
       );
+      if (data.visibility !== "internal")
+        authorize(me, "tasks.manage_visibility", registry);
       const ownerUserId = data.ownerUserId ?? me.userId;
       if (ownerUserId !== me.userId && viewGrant.scope !== "all") {
         throw forbidden(OWNER_NEEDS_ALL_MESSAGE, { field: "ownerUserId" });
@@ -441,6 +445,9 @@ export async function updateTask(
       if (Object.keys(set).length === 0) {
         return { changed: false, version: target.version, warnings: [] };
       }
+      // Forms may send the current value; only a change needs the permission.
+      if (Object.hasOwn(set, "visibility"))
+        authorize(me, "tasks.manage_visibility", registry);
 
       const start = (
         Object.hasOwn(set, "startDate") ? set.startDate : target.startDate
@@ -513,7 +520,9 @@ export async function updateTask(
           ? "task.owner_changed"
           : only("parentTaskId")
             ? "task.moved"
-            : "task.updated",
+            : only("visibility")
+              ? "task.visibility_changed"
+              : "task.updated",
         entityType: "task",
         entityId: target.id,
         before,
@@ -630,6 +639,8 @@ export interface TaskDetail {
     manageDependencies: boolean;
     createSubtask: boolean;
     viewActivity: boolean;
+    /** Also in a completed or cancelled project (not an archived one). */
+    manageVisibility: boolean;
   };
 }
 
@@ -896,6 +907,10 @@ export async function getTask(
         !ownerInactive &&
         level < MAX_TASK_DEPTH,
       viewActivity: can(actor, "tasks.view_activity", registry),
+      manageVisibility:
+        !projectArchived &&
+        !clientArchived &&
+        can(actor, "tasks.manage_visibility", registry),
     },
   };
 }

@@ -5,7 +5,7 @@
 // actor's field permissions (contact details); internal-note text is never
 // stored in the audit log in the first place.
 import "server-only";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, like } from "drizzle-orm";
 import { db } from "@/db";
 import { user } from "@/db/schema";
 import { auditLog } from "@/server/core/audit/schema";
@@ -43,7 +43,7 @@ export async function listClientActivity(
 }> {
   const activityGrant = authorize(actor, "clients.view_activity", registry);
   const viewGrant = authorize(actor, "clients.view", registry);
-  const { clientId, page } = parseInput(activityListSchema, input);
+  const { clientId, page, portalOnly } = parseInput(activityListSchema, input);
   const inView = await findClientInScope(
     db,
     actor,
@@ -59,6 +59,7 @@ export async function listClientActivity(
   const where = and(
     eq(auditLog.entityType, "client"),
     eq(auditLog.entityId, clientId),
+    portalOnly ? like(auditLog.action, "client.portal%") : undefined,
   );
   const [{ total }] = await db
     .select({ total: count() })

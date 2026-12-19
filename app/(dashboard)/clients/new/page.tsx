@@ -19,7 +19,7 @@ export default async function NewClientPage() {
         title="New client"
         description={
           <>
-            Only the type and name are required. No email is sent and no login account is created.{" "}
+            Only the type and name are required. No email is sent unless you enable the client portal.{" "}
             <Link href="/clients" className="underline underline-offset-4">
               Back to clients
             </Link>
@@ -31,6 +31,7 @@ export default async function NewClientPage() {
         options={options}
         fields={{ notesEdit: fields.notesEdit, contactEdit: fields.contactEdit }}
         canAddContact={can(actor, "clients.manage_contacts")}
+        canEnablePortal={can(actor, "portal.manage_access")}
         currentUserId={actor.userId}
       />
     </div>

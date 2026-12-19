@@ -208,7 +208,7 @@ function TaskFormBody({
       <DialogHeader>
         <DialogTitle>{task ? "Edit task" : "New task"}</DialogTitle>
         <DialogDescription>
-          Tasks are internal. Dates are calendar dates in company time; a due date after the milestone or project
+          Tasks are internal unless marked client-visible. Dates are calendar dates in company time; a due date after the milestone or project
           deadline is allowed but flagged.
         </DialogDescription>
       </DialogHeader>
@@ -320,7 +320,7 @@ function TaskFormBody({
         </div>
         <div className="space-y-2">
           <Label htmlFor="task-visibility">Visibility</Label>
-          <Select value={draft.visibility} onValueChange={(v) => set("visibility", v as RecordVisibility)}>
+          <Select value={draft.visibility} onValueChange={(v) => set("visibility", v as RecordVisibility)} disabled={!options?.canManageVisibility}>
             <SelectTrigger id="task-visibility">
               <SelectValue />
             </SelectTrigger>
@@ -332,6 +332,9 @@ function TaskFormBody({
               ))}
             </SelectContent>
           </Select>
+          {options && !options.canManageVisibility && (
+            <p className="text-xs text-muted-foreground">You do not have permission to change client visibility.</p>
+          )}
         </div>
       </div>
       {error && (

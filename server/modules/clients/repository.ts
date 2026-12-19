@@ -31,6 +31,7 @@ export const clientColumns = {
   status: client.status,
   deactivatedAt: client.deactivatedAt,
   archivedAt: client.archivedAt,
+  portalEnabled: client.portalEnabled,
   version: client.version,
   createdBy: client.createdBy,
   createdAt: client.createdAt,

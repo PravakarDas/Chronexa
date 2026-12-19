@@ -332,6 +332,8 @@ export async function createProject(
       authorize(me, "projects.create", registry);
       const viewGrant = authorize(me, "projects.view", registry);
       assertWritable(me, written, registry);
+      if (data.visibility !== "internal")
+        authorize(me, "projects.manage_visibility", registry);
 
       await assertClientForNewProject(tx, me, data.clientId, registry);
 
@@ -374,6 +376,7 @@ export async function createProject(
         marketplaceId: data.marketplaceId,
         plannedStartDate: data.plannedStartDate,
         deadline: data.deadline,
+        visibility: data.visibility,
       };
       const [row] = await tx
         .insert(project)
@@ -441,7 +444,11 @@ export async function updateProject(
       for (const k of keys) {
         if (k === "zohoApplicationIds") continue;
         const next = values[k] ?? null;
-        if ((k === "name" || k === "priority") && next === null) continue;
+        if (
+          (k === "name" || k === "priority" || k === "visibility") &&
+          next === null
+        )
+          continue;
         if (k === "ownerUserId" && next === null) {
           throw conflict("A project must have an owner.", {
             field: "ownerUserId",
@@ -457,6 +464,10 @@ export async function updateProject(
           after[k] = next;
         }
       }
+
+      // Forms may send the current value; only a change needs the permission.
+      if (Object.hasOwn(set, "visibility"))
+        authorize(me, "projects.manage_visibility", registry);
 
       // Zoho applications: replace the selection.
       let added: string[] = [];
@@ -595,7 +606,9 @@ export async function updateProject(
           ? "project.owner_changed"
           : only("priority")
             ? "project.priority_changed"
-            : "project.updated",
+            : only("visibility")
+              ? "project.visibility_changed"
+              : "project.updated",
         entityType: "project",
         entityId: target.id,
         before,
@@ -697,6 +710,7 @@ export interface ProjectDetail {
   archivedAt: Date | null;
   clientArchived: boolean;
   clientActive: boolean;
+  visibility: RecordVisibility;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -725,6 +739,8 @@ export interface ProjectDetail {
     duplicate: boolean;
     editPricing: boolean;
     viewActivity: boolean;
+    /** Publish or hide; an archived project can only be hidden. */
+    manageVisibility: boolean;
   };
 }
 
@@ -758,6 +774,7 @@ const projectColumnsForDetail = {
   completedAt: project.completedAt,
   cancelledAt: project.cancelledAt,
   archivedAt: project.archivedAt,
+  visibility: project.visibility,
   version: project.version,
   createdAt: project.createdAt,
   updatedAt: project.updatedAt,
@@ -914,6 +931,7 @@ export async function getProject(
     archivedAt: p.archivedAt,
     clientArchived,
     clientActive: row.clientStatus === "active" && !clientArchived,
+    visibility: p.visibility,
     version: p.version,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
@@ -941,6 +959,10 @@ export async function getProject(
       duplicate: can(actor, "projects.duplicate", registry),
       editPricing: may("projects.update") && fields.pricingEdit,
       viewActivity: can(actor, "projects.view_activity", registry),
+      manageVisibility:
+        !clientArchived &&
+        (!archived || p.visibility === "client_visible") &&
+        can(actor, "projects.manage_visibility", registry),
     },
   };
 }

@@ -7,8 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MarkdownView } from "@/features/projects/components/markdown";
 import { formatDate } from "@/features/projects/lib/format";
 import { HiddenClient } from "@/features/projects/components/project-badges";
+import { VisibilityToggle } from "@/features/projects/components/visibility-toggle";
 import { VISIBILITY_LABELS } from "@/server/modules/projects/constants";
 import type { ProjectPriority, RecordVisibility } from "@/server/modules/projects/schema";
+import { setTaskVisibilityAction } from "@/server/modules/tasks/actions";
 import type { TaskStatusCategory } from "@/server/modules/tasks/schema";
 import { DueSoonBadge, OverdueBadge, PriorityBadge, TaskStatusBadge } from "./task-badges";
 import { TaskFormDialog } from "./task-form";
@@ -57,6 +59,7 @@ export interface TaskDetailData {
     manageDependencies: boolean;
     createSubtask: boolean;
     viewActivity: boolean;
+    manageVisibility: boolean;
   };
 }
 
@@ -193,7 +196,20 @@ export function TaskOverview({ t, canViewClients }: { t: TaskDetailData; canView
                 </ul>
               </Field>
             )}
-            <Field label="Visibility">{VISIBILITY_LABELS[t.visibility]}</Field>
+            <Field label="Client visibility">
+              <span className="flex flex-wrap items-center gap-2">
+                {VISIBILITY_LABELS[t.visibility]}
+                {t.allowed.manageVisibility && (
+                  <VisibilityToggle
+                    name={t.name}
+                    visibility={t.visibility}
+                    onChange={(visibility) =>
+                      setTaskVisibilityAction({ taskId: t.id, expectedVersion: t.version, visibility })
+                    }
+                  />
+                )}
+              </span>
+            </Field>
           </dl>
         </CardContent>
       </Card>

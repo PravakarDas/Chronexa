@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/features/access/components/page-header";
 import { ProjectForm } from "@/features/projects/components/project-form";
+import { can } from "@/server/core/authz/authorize";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
 import { appRegistry } from "@/server/core/registry";
 import { fieldAccess, projectFormOptions } from "@/server/modules/projects/project-service";
@@ -41,6 +42,7 @@ export default async function NewProjectPage({
         options={options}
         initialClientId={initialClientId}
         notesEdit={fields.notesEdit}
+        canManageVisibility={can(actor, "projects.manage_visibility")}
         currentUserId={actor.userId}
       />
     </div>

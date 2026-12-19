@@ -235,7 +235,8 @@ Applied:
 - **Protected fields** (`internal_notes`, `contact_details`) are removed on the server before anything is sent to the browser, are not searched or counted for users who cannot read them, and are refused on write without Edit, even when unchanged. Internal-note text never reaches the audit log.
 - **Global audit log** shows client entries only for clients the viewer can see with `clients.view`, and masks protected fields there and in the CSV export.
 - **Database:** no deletes or truncation of clients, contacts, countries or reference items; immutable client codes; archived clients read-only; one primary contact enforced by an index and a deferred trigger; category-pinned foreign keys for reference data. The runtime role gets no `DELETE`, no `TRUNCATE` and no `setval` on the code sequence.
-- **No email** is sent when a client is created (welcome email deferred to the portal phase).
+- **Email on creation:** none, unless the employee enables the client portal.
+- **Client portal, staff side (Phase 13.2):** there is no client login yet, so no token or session exists and nothing is revoked when access ends; Phase 13.3 must add that ([plans/client-portal.md](plans/client-portal.md)). The activation email holds the configured portal address and no token or password, and is never built from request headers. Managing access needs Read access to contact details, so hidden emails cannot be tested there; the Portal tab and its activity mask emails like the contacts.
 
 ## Project data (migrations 0006 and 0007)
 

@@ -7,7 +7,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress as ProgressBar } from "@/components/ui/progress";
 import { formatUtc } from "@/features/access/lib/labels";
 import type { ComboOption } from "@/features/clients/components/option-combobox";
-import { STATUS_CATEGORY_LABELS } from "@/server/modules/projects/constants";
+import { setProjectVisibilityAction } from "@/server/modules/projects/actions";
+import { STATUS_CATEGORY_LABELS, VISIBILITY_LABELS } from "@/server/modules/projects/constants";
 import type {
   ProjectPricingModel,
   ProjectPriority,
@@ -25,6 +26,7 @@ import {
   ProjectStatusBadge,
 } from "./project-badges";
 import { ProjectForm, type ProjectFormOptions } from "./project-form";
+import { VisibilityToggle } from "./visibility-toggle";
 
 /** Plain data from the server page. Protected values are absent when hidden. */
 export interface ProjectDetailData {
@@ -51,6 +53,7 @@ export interface ProjectDetailData {
   archivedAt: string | null;
   clientArchived: boolean;
   clientActive: boolean;
+  visibility: RecordVisibility;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -69,6 +72,7 @@ export interface ProjectDetailData {
     duplicate: boolean;
     editPricing: boolean;
     viewActivity: boolean;
+    manageVisibility: boolean;
   };
 }
 
@@ -194,6 +198,7 @@ export function ProjectOverview({
             projectId={p.id}
             version={p.version}
             options={formOptions}
+            canManageVisibility={p.allowed.manageVisibility}
             initial={{
               name: p.name,
               priority: p.priority,
@@ -203,6 +208,7 @@ export function ProjectOverview({
               deadline: p.deadline ?? "",
               zohoApplicationIds: p.zohoApplications.map((z) => z.id),
               description: p.description ?? "",
+              visibility: p.visibility,
             }}
             onDone={() => setEditing(false)}
           />
@@ -244,6 +250,23 @@ export function ProjectOverview({
                 <span>
                   {p.status.label}{" "}
                   <span className="text-muted-foreground">({STATUS_CATEGORY_LABELS[p.status.category]})</span>
+                </span>
+              }
+            />
+            <Row
+              label="Client visibility"
+              value={
+                <span className="flex flex-wrap items-center gap-2">
+                  {VISIBILITY_LABELS[p.visibility]}
+                  {p.allowed.manageVisibility && (
+                    <VisibilityToggle
+                      name={p.name}
+                      visibility={p.visibility}
+                      onChange={(visibility) =>
+                        setProjectVisibilityAction({ projectId: p.id, expectedVersion: p.version, visibility })
+                      }
+                    />
+                  )}
                 </span>
               }
             />

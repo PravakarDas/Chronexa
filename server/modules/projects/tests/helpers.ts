@@ -30,6 +30,7 @@ export const PROJECT_ACTIONS: Grants = [
   ["projects.reopen", null],
   ["projects.archive", null],
   ["projects.restore", null],
+  ["projects.manage_visibility", null],
   ["projects.manage_links", null],
   ["projects.duplicate", null],
 ];

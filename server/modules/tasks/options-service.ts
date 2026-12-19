@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { user } from "@/db/schema";
 import type { Actor } from "@/server/core/authz/actor";
-import { authorize } from "@/server/core/authz/authorize";
+import { authorize, can } from "@/server/core/authz/authorize";
 import { notFound } from "@/server/core/authz/errors";
 import { scopeWhere } from "@/server/core/authz/scope";
 import { appRegistry, type Registry } from "@/server/core/registry";
@@ -36,6 +36,8 @@ export interface TaskFormOptions {
    */
   owners: Choice[];
   canChooseOwner: boolean;
+  /** tasks.manage_visibility: without it the visibility is read-only. */
+  canManageVisibility: boolean;
 }
 
 /** Ids of the task and every descendant (a task cannot move under them). */
@@ -135,6 +137,7 @@ export async function taskFormOptions(
     })),
     owners: owners.map((o) => ({ value: o.id, label: o.name, active: true })),
     canChooseOwner,
+    canManageVisibility: can(actor, "tasks.manage_visibility", registry),
   };
 }
 

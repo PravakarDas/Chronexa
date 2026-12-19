@@ -106,6 +106,18 @@ export const reorderMilestonesSchema = z.object({
   orderedIds: z.array(uuid).min(1).max(500),
 });
 
+/** Client visibility of one milestone or task (nothing else changes). */
+export const setMilestoneVisibilitySchema = z.object({
+  milestoneId: uuid,
+  expectedVersion: version,
+  visibility: visibilitySchema,
+});
+export const setTaskVisibilitySchema = z.object({
+  taskId: uuid,
+  expectedVersion: version,
+  visibility: visibilitySchema,
+});
+
 export const milestoneIdSchema = uuid;
 export const projectIdSchema = uuid;
 

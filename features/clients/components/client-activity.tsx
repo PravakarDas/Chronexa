@@ -18,10 +18,15 @@ const FIELD_LABELS: Record<string, string> = {
   primaryContactName: "Primary contact",
   internalNotesChanged: "Internal notes changed",
   ownerName: "Owner",
+  portalEnabled: "Client portal enabled",
+  accessStatus: "Portal access",
+  emailStatus: "Activation email",
+  reason: "Reason",
 };
 // Identifiers are noise for readers. Internal-note text is never in the log.
 const HIDDEN = new Set([
   "contactId",
+  "accessId",
   "primaryContactId",
   "ownerUserId",
   "marketplaceId",
@@ -34,12 +39,17 @@ export function ClientActivity({
   total,
   pageSize,
   basePath,
+  tab,
+  pageKey,
 }: {
   rows: ActivityRow[];
   page: number;
   total: number;
   pageSize: number;
   basePath: string;
+  /** Where the pager links lead (defaults: the Activity tab). */
+  tab?: string;
+  pageKey?: string;
 }) {
   return (
     <ActivityTable
@@ -48,6 +58,8 @@ export function ClientActivity({
       total={total}
       pageSize={pageSize}
       basePath={basePath}
+      tab={tab}
+      pageKey={pageKey}
       description="Changes to this client and its contacts. Times are UTC. Values you are not allowed to see are not shown."
       fieldLabels={FIELD_LABELS}
       hiddenKeys={HIDDEN}

@@ -1153,5 +1153,18 @@ No schema, migration or dependency change. Committed as `aa50434`.
 - Audit actor type `portal` (type only; the column is text). Runtime grants for the new tables.
 - Owner decision: task and milestone visibility may change in completed and cancelled projects (not archived ones); restoring a client never restores its portal.
 - Tests: `server/modules/portal/tests/{database,permissions}.test.ts`, `server/core/registry/tests/registry.test.ts`.
-- Not started: Phase 13.2 and later (services, pages, emails, login).
+- Committed as `d37eb2b`.
 - Verification (run by Claude at the user's request, 2026-12-19): type check and lint passed; full suite 1492/1492 in 109 files; production build passed; HTTP suite 219/219 in 9 files. Migration 0016 applied to the local development database with a matching SHA-256 (`63ab9da0…`), so the file must not be edited; backup `chronexa-before-client-portal-20261219-231020.dump` (restore not tested). Not deployed.
+
+### Phase 13.2 — staff-side portal management
+
+**Implemented; NOT RUN — awaiting manual execution by the user.** No test, type check, lint or build was run for this phase.
+
+- Client creation: "Enable Client Portal" (off by default) creates the client, the portal identity and the access in one transaction, then sends the activation email.
+- Client page, Portal tab: status, address, authorised emails, activation email, last login, portal activity; enable, disable, add, deactivate, reactivate, remove, resend.
+- Visibility: "Visible to Client" in the project form and quick controls for projects, tasks and milestones; enforced with `projects.manage_visibility`, `tasks.manage_visibility` and `tasks.manage_milestone_visibility`.
+- Audit: nine `client.portal_*` actions, `project.visibility_changed`, `task.visibility_changed`, `milestone.visibility_changed`; archiving records that the portal was switched off.
+- No migration and no dependency change.
+- Tests written: `server/modules/portal/tests/{access-service,visibility}.test.ts`. The shared test grants "every project action" and "every task action" now include the visibility permissions.
+- Behaviour change: employees who published tasks or milestones need the new permissions.
+- Not started: Phase 13.3 (login, sessions, revocation). Keep the module off in production until then; see [plans/client-portal.md](plans/client-portal.md).

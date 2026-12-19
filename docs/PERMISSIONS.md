@@ -327,9 +327,9 @@ Pages (Batch 2, tests NOT RUN). Hiding a button is never the check: every servic
 | Dashboard "Pending tags"                              | `view`; counts only tags in scope                                          |
 | Status history; commission records; activity on a tag | `view`; Commissions Read (shares also Developers Read); `view_activity`    |
 
-### Portal and client visibility (Phase 13.1)
+### Portal and client visibility (Phases 13.1 and 13.2)
 
-Module `portal` ("Portal"), optional, **disabled by default**, depends on `projects`. Tasks and Timesheets are optional. Registered only: no page or service uses these permissions yet, and switching the module on has no effect before Phase 13.2.
+Module `portal` ("Portal"), optional, **disabled by default**, depends on `projects`. Tasks and Timesheets are optional. While it is off, the Portal tab, the client-creation option and every portal service are unavailable. It does not control the three visibility permissions, which belong to Projects and Tasks.
 
 | Permission                          | Allows                                                                         | Requires                  |
 | ----------------------------------- | ------------------------------------------------------------------------------ | ------------------------- |
@@ -340,7 +340,9 @@ Module `portal` ("Portal"), optional, **disabled by default**, depends on `proje
 | `tasks.manage_visibility`           | Show or hide tasks                                                             | `tasks.view`              |
 | `tasks.manage_milestone_visibility` | Show or hide milestones                                                        | `tasks.manage_milestones` |
 
-No existing role receives them; Super Admin holds them implicitly. Until Phase 13.2 enforces them, `tasks.create`, `tasks.update` and `tasks.manage_milestones` still change task and milestone visibility as before. Portal clients are not employees and hold no role or permission.
+No existing role receives them; Super Admin holds them implicitly. Since Phase 13.2 the three visibility permissions are enforced wherever a visibility is written: `projects.update`, `tasks.create`, `tasks.update` and `tasks.manage_milestones` no longer publish or hide anything. **Employees who published tasks or milestones before need the new permissions granted in Administration → Roles.**
+
+Every portal change also needs a client the employee may manage (its owner, or `clients.view` at All) and Read access to contact details. Enabling the portal while creating a client needs `clients.create`, `clients.manage_contacts`, Edit access to contact details and `portal.manage_access`. `portal.revoke_sessions` has no action before Phase 13.3: there are no sessions. Portal clients are not employees and hold no role or permission.
 
 ## Seeded roles (migration 0001)
 

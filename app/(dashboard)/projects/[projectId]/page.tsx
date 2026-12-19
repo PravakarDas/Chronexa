@@ -301,6 +301,7 @@ export default async function ProjectPage({
                 ...(m.openTasks !== undefined ? { openTasks: m.openTasks } : {}),
               }))}
               canManage={milestones.allowed.manage}
+              canManageVisibility={milestones.allowed.manageVisibility}
               readOnlyReason={milestones.readOnlyReason}
               canViewActivity={can(actor, "tasks.view_activity")}
             />
