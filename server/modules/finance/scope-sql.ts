@@ -4,7 +4,8 @@
 // Plain SQL builders: no authorization calls and no other module's scope
 // builders (Projects and Tasks conditions come from their own scope SQL,
 // with the actor's grants passed in through ScopeSubject.grantScope), so
-// nothing recurses; Projects, Tasks and Timesheets never reference Finance.
+// nothing recurses. Tasks and Timesheets never reference Finance; Projects
+// only calls clearContractRate() (contract-rate.ts), which uses no scope SQL.
 import { type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Scope, ScopeSubject } from "@/server/core/registry/types";

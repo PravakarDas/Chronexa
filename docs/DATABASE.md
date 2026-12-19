@@ -51,6 +51,8 @@ The migrations need no superuser rights. They create no extensions; `gen_random_
    The file is idempotent. It revokes everything from `chronexa_app`, then grants only what the application uses.
 3. Start the application with `DATABASE_URL` pointing at `chronexa_app`.
 
+The deployment that includes migration 0014 has further mandatory steps: see "Deploying migration 0014" below.
+
 A new module's tables get no runtime access until they are added to `runtime-privileges.sql`, so a missing grant fails closed. When adding a table, grant only the operations its services perform. Append-only tables get `SELECT, INSERT` only.
 
 ## Checking a server
@@ -398,7 +400,7 @@ Interaction with other modules (source review; races tested in `timesheets/tests
 
 ## Finance (migration 0014)
 
-Status (2026-12-19, Finance Batch 1): **applied and verified manually by the user. Finance Batches 2 and 3 need no further migration** (salary, recalculation and snapshot tables, guards and privileges are all in 0014). The Drizzle schema is `server/modules/finance/schema.ts` (registered in `db/index.ts` and `drizzle.config.ts`). `db/migrations/0014_finance.sql` holds the drizzle-kit statements and, below the `-- guards` marker, the custom guard SQL. Journal and snapshot come only from drizzle-kit. Migrations 0000–0013 and their metadata are unchanged. A database that already ran 0014 without the guards never gets them and must be restored or recreated. The local database may lack the `chronexa_app` role.
+Status (2026-12-19): **applied to the user's development database and covered by the automated tests the user ran; not deployed to production. Finance Batches 2 and 3 needed no further migration** (salary, recalculation and snapshot tables, guards and privileges are all in 0014). The Drizzle schema is `server/modules/finance/schema.ts` (registered in `db/index.ts` and `drizzle.config.ts`). `db/migrations/0014_finance.sql` holds the drizzle-kit statements and, below the `-- guards` marker, the custom guard SQL. Journal and snapshot come only from drizzle-kit. Migrations 0000–0013 and their metadata are unchanged. A database that already ran 0014 without the guards never gets them and must be restored or recreated. The local database may lack the `chronexa_app` role.
 
 Types: money `numeric(19,4)` (validated to the currency's minor units in the services); USD rates `numeric(18,12)` (> 0, at most 6 integer digits); percentages `numeric(7,4)` (0–100); cost snapshots `numeric(28,10)`. Generated USD columns are `round(value × usd_rate, 2)`; `amount × usd_rate < 1e15` is checked so they never overflow. Rounding is half away from zero in both PostgreSQL and `lib/money.ts`.
 
@@ -423,9 +425,57 @@ Guards (custom SQL; messages mirrored in `FINANCE_DB_MESSAGES` and `PRICING_FINA
 - `finance_transaction`: READ COMMITTED only (0A000); inserted not voided and not in the future (company timezone); archived client or project read-only; a refund locks its payment `FOR UPDATE` and must match an active payment's project, currency, contract currency and task, not dated before it; the only update is one final void; a payment with active refunds cannot be voided; a replacement must be of the same kind, project and payment, inserted by the same transaction, version 1, not voided.
 - Deferred constraint trigger `finance_transaction_refund_limits`: at commit, active refunds of a payment never exceed its amount, settled amount and each fee (fresh read after the payment lock, so concurrent refunds are checked one after the other).
 - `project_pricing_finance_guard` (on the 0007 table): once a project has any ledger record, rate period or task price amount (voided included), a pricing write needs the project's `project_finance` row written in the same transaction (only Finance does that) (42501); the contract currency never changes while active records use another currency (23514). Projects without financial records are unaffected. Pricing writes are READ COMMITTED only (0A000). The guard is in the database, so it also holds while Finance is disabled.
-- `finance_cost_recalculation`: no update or delete. `time_entry_cost`: superseded once only; must match its entry's user and project, a version that exists (for the current version also the duration, work date and task) and a non-voided salary period of the same employee effective on the work date; `cost_usd = round(duration × salary × usd_rate ÷ monthly_minutes, 10)`.
+- `finance_cost_recalculation`: no update or delete. `time_entry_cost`: superseded once only; must match its entry's user and project, a version that exists (for the current version also the duration, work date and task) and a non-voided salary period of the same employee effective on the work date; `cost_usd = round(duration × salary × usd_rate ÷ monthly_minutes, 10)`. **It does not check archiving:** only the cost service keeps snapshots of archived projects and clients unchanged (client and project locked `FOR SHARE`, archived ones skipped). Enough while that service is the only writer; add a guard in a new migration before anything else writes costs ([SECURITY.md](SECURITY.md)).
 
-Runtime privileges: `SELECT, INSERT, UPDATE` on eight tables and `SELECT, INSERT` on `finance_cost_recalculation` (no DELETE). Re-run `runtime-privileges.sql` after migrating. Test resets truncate the nine tables (replica mode) and re-insert USD.
+Runtime privileges: `SELECT, INSERT, UPDATE` on eight tables and `SELECT, INSERT` on `finance_cost_recalculation` (no DELETE). Re-run `runtime-privileges.sql` directly after migrating, see "Deploying migration 0014". Test resets truncate the nine tables (replica mode) and re-insert USD.
+
+### Deploying migration 0014
+
+**Mandatory for production and staging, also when Finance stays disabled.** The new guard on `project_pricing` reads the Finance tables with the rights of the role that writes. Between the migration and the privileges, `chronexa_app` has no rights on them, so every pricing change in Projects fails.
+
+1. Back up the database and check that the backup can be restored.
+2. Stop the application, or keep all traffic away from it. Leave it so until step 6.
+3. As `chronexa_owner`: `pnpm db:migrate`.
+4. Directly afterwards, as `chronexa_owner`:
+   `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f db/provisioning/runtime-privileges.sql`.
+   If it fails, do not continue.
+5. Verify with the **actual runtime role**: connect with the production `DATABASE_URL` (`chronexa_app`), not as the owner or an administrator. The automated tests do not replace this: the Finance tests check only the text of the grants. All three checks must pass:
+
+   a. The role is not privileged. Must return `chronexa_app`, `f`, `0`:
+
+   ```sql
+   SELECT current_user,
+          (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS superuser,
+          (SELECT count(*) FROM pg_tables
+            WHERE schemaname = 'public' AND tableowner = current_user) AS owned_tables;
+   ```
+
+   b. The Finance privileges are exact. Must return no rows:
+
+   ```sql
+   SELECT t FROM unnest(ARRAY['finance_currency', 'project_finance', 'project_rate_period',
+     'task_price', 'finance_fee_rule', 'finance_transaction', 'employee_cost_rate',
+     'time_entry_cost', 'finance_cost_recalculation']) AS t
+    WHERE NOT has_table_privilege(t, 'SELECT')
+       OR NOT has_table_privilege(t, 'INSERT')
+       OR has_table_privilege(t, 'UPDATE') = (t = 'finance_cost_recalculation')
+       OR has_table_privilege(t, 'DELETE')
+       OR has_table_privilege(t, 'TRUNCATE');
+   ```
+
+   c. A pricing change works, and nothing is kept. Use a project that has pricing, has no financial records, and is not archived (nor its client). Must report `UPDATE 1`; `UPDATE 0` means the guard did not run and proves nothing:
+
+   ```sql
+   BEGIN;
+   UPDATE project_pricing SET version = version + 1 WHERE project_id = '<project id>';
+   ROLLBACK;
+   ```
+
+   If production has no such project yet, do this check on staging with the same two roles, and save the pricing of the first production project before opening traffic.
+
+6. Only when every check passes: start the application as `chronexa_app` and allow traffic. Otherwise keep it closed, correct the privileges and repeat step 5.
+
+Verification with the production runtime role: **not confirmed yet**. Record the date and result here when it is done. Deploying does not release Finance for use: finding M1 ([plans/finance.md](plans/finance.md)) must be resolved before live financial operations.
 
 ### Finance lock order
 

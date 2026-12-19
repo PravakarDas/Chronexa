@@ -223,7 +223,7 @@ Pages (Batch 2, tests NOT RUN): `/timesheets`, `/timesheets/reports` and `/times
 
 ### Finance
 
-Approved on 2026-12-19 with corrections (plan: [plans/finance.md](plans/finance.md), decisions D1–D27). Batch 1 registered (`server/core/registry/modules/finance.ts`); services written; Batch 1 verified manually by the user; Batch 2 (salaries, costs, reports) reported by the user as verified; **Batch 3 (pages) NOT RUN**. **No existing role receives these permissions**; Super Admin holds them implicitly.
+Approved on 2026-12-19 with corrections (plan: [plans/finance.md](plans/finance.md), decisions D1–D27). Registered in `server/core/registry/modules/finance.ts`. Implementation and automated verification complete ([PROGRESS.md](PROGRESS.md)). **No existing role receives these permissions**; Super Admin holds them implicitly.
 
 Module `finance` ("Finance"), optional, **disabled by default**, depends on `projects` (Tasks and Timesheets optional). Disabled: every Finance service and action refuses (`MODULE_DISABLED`); Projects pricing and time tracking are unaffected.
 
@@ -258,6 +258,12 @@ Batch 2 rules:
 - **Costs** need Costs Read plus `timesheets.view_reports` and `timesheets.view` All; never billing Read, never Salary Read. **Costs per employee**, and recalculating one employee, also need Salary Read and `employees.view` All.
 - **Profit and margins** need revenue, fees and costs all readable and complete; otherwise they are null with reasons. Without revenue Read, net after fees is withheld too.
 - **Reports:** client and country figures also need `clients.view` and cover only those clients; outstanding and overpaid filters need revenue and Projects pricing Read. Totals appear only when no record scope hides anything (`companyWide`).
+
+**Fees Read can reveal revenue.** The field groups are separate, but a fee and the percentage of its rule give the payment amount: a fee of 100 under a 10 % rule on the gross means a payment of 1,000. Fees Read shows both, so Revenue None does not keep amounts secret from that person. Recommended configuration:
+
+- grant Fees Read or Edit only together with Revenue Read (recording payments and refunds needs Edit of both anyway);
+- someone who must not know revenue gets neither group, and so no access to the fee rules page;
+- this is not enforced: check both groups whenever a role with Finance access is created or changed.
 
 Pages (Batch 3). Every page needs `finance.view`; opening one by its address without the rest is refused (`/forbidden`):
 

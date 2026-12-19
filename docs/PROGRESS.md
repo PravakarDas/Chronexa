@@ -946,7 +946,7 @@ Backend review (source only) of `budget-service`, `activity-service`, `options-s
 
 ## Finance & Payment Management (branch `feat/finance-payment-management`, 2026-12-19)
 
-Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/finance.md)). Batches 1 and 2 reported by the user as verified and committed; Batch 3 written, NOT RUN, see below.
+Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/finance.md)). **Implementation (FN1–FN8, FN10) and automated verification complete**; FN9 deferred. Limitations and release requirements: "Final review and verification" below.
 
 ### Batch 1 — FN1–FN5 (completed; verified manually by the user)
 
@@ -1002,7 +1002,7 @@ Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/fin
 
 **Verification:** reported by the user as verified and committed (`d9a740c`). No figures were given to Claude.
 
-### Batch 3 — FN8 pages, integrations and final source review (2026-12-19, written, NOT RUN)
+### Batch 3 — FN8 pages, integrations and final source review (2026-12-19, completed)
 
 **Implemented:**
 
@@ -1030,4 +1030,33 @@ Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/fin
 - **Fee preview:** a processing fee after an unknown marketplace fee is unknown, no longer calculated on the gross. The failing preview test had rules but no marketplace or method on the payment, so no rule applied.
 - **Others:** nullable USD fee on the payment page; generated name in the employee picker test; unused test variables.
 
-**Verification of the corrections (lint, typecheck, tests, HTTP tests, build, browser): NOT RUN — Awaiting manual execution by the user.** The module is not yet fully verified.
+### Final review and verification (2026-12-19)
+
+**Automated verification of `1c4468b`, run manually by the user (not by Claude):**
+
+| Check                 | Result                                                     |
+| --------------------- | ---------------------------------------------------------- |
+| TypeScript            | Passed                                                     |
+| ESLint                | Passed without warnings                                    |
+| Focused tests         | 370/370 passed (also part of the full suite)               |
+| Full test suite       | 1323/1323 passed                                           |
+| HTTP tests            | 205/205 passed                                             |
+| Total automated tests | 1528 passed (full suite and HTTP; focused tests not added) |
+| Production build      | Passed                                                     |
+| Dependency audit      | Only the previously known moderate esbuild advisory        |
+
+After these runs only documentation and one code comment (`finance/scope-sql.ts`) changed.
+
+**Not confirmed:** manual browser testing; verification with the actual non-owner runtime database role.
+
+**Final source review of the branch against `main`:** no Critical or High finding; ready to merge with documented limitations. M1 and L1–L3 are tracked in [plans/finance.md](plans/finance.md), "Final review findings"; L4 (a comment) is corrected.
+
+**Required before live financial operations:**
+
+- [ ] M1: decide and implement what a balance below zero means when the project has exemptions. The approved formula is unchanged.
+- [ ] Deploy in the order of [DATABASE.md](DATABASE.md), "Deploying migration 0014", including the check with the actual runtime role before any production traffic.
+- [ ] Manual browser testing of the Finance pages.
+
+**Future improvements:** L1 (corrections with deactivated items), L2 ("Paid" with nothing due), L3 (2,000-project limit).
+
+**Deferred:** exports (FN9), task-based base charge (D7), historical as-of outstanding, cost allocation to marketplaces and payment methods, charts.

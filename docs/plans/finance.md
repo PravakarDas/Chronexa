@@ -1,6 +1,6 @@
 # Finance & Payment Management — plan and final decisions
 
-Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 applied.** **Batch 2 backend (FN6, FN7, FN10 source review) reported by the user as verified and committed.** **Batch 3 (FN8 pages, integrations, final source review) written: NOT RUN — Awaiting manual execution by the user.** FN9 (exports) is deferred, see "Remaining decisions". The module is not fully verified until Batch 3 is.
+Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 applied.** **Batch 2 backend (FN6, FN7, FN10 source review) and Batch 3 (FN8 pages, integrations, final source review) completed.** **Implementation and automated verification are complete** (run by the user, results in [PROGRESS.md](../PROGRESS.md)). Final review: ready to merge with the limitations listed under "Final review findings". Not confirmed: manual browser testing and verification with the production runtime role. FN9 (exports) is deferred, see "Remaining decisions".
 
 ## Batches
 
@@ -110,6 +110,23 @@ Writes: actor (`lockActor`) → client `FOR SHARE` → project `FOR SHARE` (re-r
 - FX: 100 EUR at 1.1 USD/EUR, credited 108 USD on a USD contract → amount_usd 110.00; outstanding reduced by 108.
 - Outstanding: due 1,000; paid 600; refunded 100; exempted 100 → 1,000 + 100 − 600 − 100 = 400.
 
+## Final review findings (2026-12-19)
+
+Source review of the whole branch: no Critical or High finding, nothing that blocks merging. These stay open:
+
+| Id  | Severity | Finding                                                                                                                                                                                                                                                                                                       | Until it is resolved                                                                                                                                                                              | Planned change                                                                                                                                                                                                                  |
+| --- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| M1  | Medium   | When the amount due falls after an exemption (lower price, cancelled priced task, less billable time), the balance can go below zero. The project is then "overpaid" with a credit the client never paid, and the overview's overpayments include it. No money moves: refunds are limited to actual payments. | After lowering an amount due, check the project's exemptions, and correct or void one that is larger than needed. Do not treat a credit on a project with exemptions as money owed to the client. | **Financial correctness improvement, required before live financial operations.** Needs a decision on the D15 and D16 rules first (a notice, or a credit limited to money received). The approved formula is unchanged for now. |
+| L1  | Low      | A payment cannot be corrected while its currency, marketplace or payment method is deactivated.                                                                                                                                                                                                               | Reactivate it for the correction, then deactivate it again. Never choose another marketplace or method to get past the refusal.                                                                   | Accept the original record's own values in a correction.                                                                                                                                                                        |
+| L2  | Low      | An hourly or monthly project with nothing charged and nothing paid is shown as "Paid".                                                                                                                                                                                                                        | Read the status together with the calculated charges.                                                                                                                                             | A separate "nothing due" display.                                                                                                                                                                                               |
+| L3  | Low      | The balances on the Finance overview, and the contract value report, refuse to run from 2,000 projects in scope. For the balances, completed and archived projects count. No partial total is shown.                                                                                                          | Use the project report, which is paged and has no such limit.                                                                                                                                     | Raise the limit.                                                                                                                                                                                                                |
+
+L4 (an outdated comment in `scope-sql.ts`) is corrected.
+
+Also accepted: costs of archived projects are protected by the service only ([DATABASE.md](../DATABASE.md), "Finance"); Fees Read can reveal revenue ([PERMISSIONS.md](../PERMISSIONS.md), "Finance").
+
+Before production: the deployment sequence in [DATABASE.md](../DATABASE.md), "Deploying migration 0014".
+
 ## Remaining decisions
 
 1. Project base charge for task-based projects (D7).
@@ -118,3 +135,6 @@ Writes: actor (`lockActor`) → client `FOR SHARE` → project `FOR SHARE` (re-r
 4. Whether a reason is required for Finance pricing changes (currently audited without text).
 5. FN9 exports: which reports, which format, and whether a separate export permission is needed. Not built: the plan only names them.
 6. Whether costs may be shown to holders without Salary Read for a single task or a narrow date range: with one developer they give the hourly cost (accepted in D26 for projects; the same inference applies here).
+7. M1: what a balance below zero means when the project has exemptions (D15, D16). Required before live financial operations.
+
+Deferred, not built: exports (FN9), the base charge for task-based projects (D7), historical as-of outstanding, cost allocation to marketplaces and payment methods, charts.
