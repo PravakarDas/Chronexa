@@ -126,6 +126,7 @@ export const taskPriceSchema = z.object({
 });
 
 export const projectIdSchema = z.object({ projectId: uuid });
+export const taskIdSchema = z.object({ taskId: uuid });
 
 // ---------------------------------------------------------------- fee rules
 
@@ -155,6 +156,8 @@ export const feePreviewSchema = z.object({
   amount: decimal,
   marketplaceId: optional(uuid),
   paymentMethodId: optional(uuid),
+  /** The actual marketplace fee, when entered (a processing fee basis). */
+  marketplaceFee: optional(decimal),
 });
 
 // ---------------------------------------------------------------- ledger
@@ -353,3 +356,24 @@ export const employeeCostReportSchema = z
 export const contractReportSchema = z
   .object({ from: isoDate, to: isoDate })
   .refine(ordered, orderedError);
+
+// ---------------------------------------------------------------- pickers and activity
+
+const picker = {
+  q: z.string().trim().max(100).default(""),
+  page: z.number().int().min(1).max(10_000).default(1),
+};
+export const pickerSchema = z.object(picker);
+export const projectPickerSchema = z.object({
+  ...picker,
+  /** entry: leaves out read-only (archived) projects. */
+  purpose: z.enum(["entry", "filter"]).default("filter"),
+});
+export const taskPickerSchema = z.object({ ...picker, projectId: uuid });
+
+/** One record, or (without it) every financial record of the project. */
+export const financeActivitySchema = z.object({
+  projectId: uuid,
+  transactionId: optional(uuid),
+  page: z.number().int().min(1).max(10_000).default(1),
+});

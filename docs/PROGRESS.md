@@ -946,7 +946,7 @@ Backend review (source only) of `budget-service`, `activity-service`, `options-s
 
 ## Finance & Payment Management (branch `feat/finance-payment-management`, 2026-12-19)
 
-Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/finance.md)). Batch 2 backend written, see below.
+Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/finance.md)). Batches 1 and 2 reported by the user as verified and committed; Batch 3 written, NOT RUN, see below.
 
 ### Batch 1 — FN1–FN5 (completed; verified manually by the user)
 
@@ -983,7 +983,7 @@ Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/fin
 
 **Verification of the corrections:** completed manually by the user, who reports Batch 1 as verified and 0014 as applied (committed as `ec4a64c`). No figures were given to Claude.
 
-### Batch 2 — FN6, FN7 (backend) and FN10 source review (2026-12-19, written, NOT RUN)
+### Batch 2 — FN6, FN7 (backend) and FN10 source review (2026-12-19, completed)
 
 **Implemented:**
 
@@ -1000,4 +1000,24 @@ Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/fin
 
 **Known limits:** costs stay missing until someone synchronises them; a salary correction is linked through the audit entry only; reports cover at most 366 days (ten years by year); lock order not claimed deadlock-free; cost inference for a single developer (D26).
 
-**Verification (lint, typecheck, tests, HTTP tests, build): NOT RUN — Awaiting manual execution by the user.**
+**Verification:** reported by the user as verified and committed (`d9a740c`). No figures were given to Claude.
+
+### Batch 3 — FN8 pages, integrations and final source review (2026-12-19, written, NOT RUN)
+
+**Implemented:**
+
+- **Pages:** `/finance` (overview), `/finance/payments` and `/finance/payments/[transactionId]`, `/finance/reports`, `/finance/fees`, `/finance/salaries`, `/finance/costs`, `/finance/currencies`; sidebar item.
+- **Forms:** payments, refunds, exemptions, voids and linked corrections (request id per form, confirmation of warnings, version checks), billing settings, rate periods, task prices, fee rules, currencies, salaries, synchronisation and recalculation.
+- **Integrations:** Finance tab on projects and tasks; dashboard widget and card.
+- **Services:** `options-service.ts`, `activity-service.ts`, `balanceReport`, `getTaskPrice`; audit summary for cost synchronisation.
+- **Migration:** none; 0014 and earlier are untouched. No permission granted to any role.
+
+**Source review corrections (Batches 1–2):** a contract USD rate survived a change of the contract currency and could be saved without pricing; a transaction's currency was sent without revenue Read while the contract currency was not; a synchronisation left no audit event; the fee preview ignored an entered marketplace fee; task pages were not refreshed after Finance changes.
+
+**Tests written:** `ui-services.test.ts`, additions to `pricing`, `fees`, `costs` and `permissions` tests; `features/finance/lib/*.test.ts`; `test/http/finance.test.ts`; `test/server-client-boundary.test.ts`.
+
+**Known limits:** a currency changed in Projects before any financial record keeps an already saved contract USD rate (Projects never uses Finance); overview balances and contract values cover at most 2,000 projects; at most 500 fee rules are listed; a task page calculates the whole project's task report; task payments are shown for the task itself, not its subtree; only payments, refunds and exemptions have request ids (other writes rely on versions and unique constraints).
+
+**Deferred:** exports (FN9), project base charge (D7), as-of outstanding, cost allocation to marketplaces and methods, charts.
+
+**Verification (lint, typecheck, tests, HTTP tests, build, browser): NOT RUN — Awaiting manual execution by the user.** The module is not yet fully verified.

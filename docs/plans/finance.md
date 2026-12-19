@@ -1,13 +1,13 @@
 # Finance & Payment Management — plan and final decisions
 
-Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 applied.** **Batch 2 backend written (FN6, FN7, and the FN10 source review): NOT RUN — Awaiting manual execution by the user.** FN8 (pages) was excluded from Batch 2 by the user; FN9 (exports) is deferred, see "Remaining decisions".
+Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 applied.** **Batch 2 backend (FN6, FN7, FN10 source review) reported by the user as verified and committed.** **Batch 3 (FN8 pages, integrations, final source review) written: NOT RUN — Awaiting manual execution by the user.** FN9 (exports) is deferred, see "Remaining decisions". The module is not fully verified until Batch 3 is.
 
 ## Batches
 
 | Batch | Tasks    | Content                                                                                                                                                                                                     |
 | ----- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | FN1–FN5  | Decisions and docs; schema, guard SQL draft, privileges; registry, scopes, masking, exact maths; pricing extensions and valuation; fees, ledger, refunds, exemptions, corrections, services, actions, tests |
-| 2     | FN6–FN10 | Salary periods and cost snapshot services; profitability and reports; pages; exports; review                                                                                                                |
+| 2–3   | FN6–FN10 | Salary periods and cost snapshot services; profitability and reports; pages; exports; review                                                                                                                |
 
 ## Final decisions
 
@@ -86,10 +86,18 @@ Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) compl
 ### As built (Batch 2)
 
 - **Salary periods** (`salary-service.ts`): add, correct, void, list. A correction voids the period and then adds the corrected one in the same transaction. `replaced_by_id` stays empty: 0014 accepts it only for a row that already exists, while the unique index allows one active period per start date, so a same-date replacement cannot be linked that way. The link is `replacesId` in the audit entry.
-- **Sync** (`syncCosts`): one project or a date range; one transaction per page of 500 entries, at most 20 pages a call (`nextAfter` continues). It needs `finance.recalculate_costs` and Costs Edit, as no separate permission was approved. Timesheets never calls Finance, so a time change never fails or waits because of costs. The rows carry `created_by` and `created_at`; there is no audit event per sync.
+- **Sync** (`syncCosts`): one project or a date range; one transaction per page of 500 entries, at most 20 pages a call (`nextAfter` continues). It needs `finance.recalculate_costs` and Costs Edit, as no separate permission was approved. Timesheets never calls Finance, so a time change never fails or waits because of costs. The rows carry `created_by` and `created_at`. Since Batch 3 each page that added something writes one audit event in its own transaction (`finance.costs_synchronised`: project or range and counts, no values; the pages of one request share the entity id).
 - **Basis of a new snapshot:** the period of the latest snapshot (or of the entry it was moved from) while the work date is the same and the period is active; else the period in force on the work date; else unknown. An unknown snapshot is resolved by a recalculation, or by the next edit of the entry.
 - **Recalculation** (`recalculateCosts`): one transaction, at most 366 days and 20,000 entries; supersedes only what differs, adds what is missing and writes nothing when nothing differs. Archived projects and clients are skipped and reported (`skippedArchived`). Choosing one employee needs Salary Read.
 - **Reports** (`report-service.ts`): `cashReport` (month, year, project, client, country, marketplace, payment method), `projectReport` (whole-life figures; outstanding or overpaid filter), `taskReport` (own and subtree), `employeeCostReport` (Salary Read), `contractReport` (completed by month, open now). Totals only when no record scope hides anything.
+
+### As built (Batch 3)
+
+- **Pages** (`app/(dashboard)/finance`): overview, payments and payment details, reports, fee rules, salaries, costs, currencies. The layout requires `finance.view`; each page also checks its own section (`financeSections`). No `loading.tsx`: refusals are decided before anything is streamed.
+- **Integrations:** Finance tab on projects and tasks, dashboard widget for the current month, sidebar item. Pricing is edited with the Projects form through `changeFinancePricing`: `project_pricing` stays the only contract.
+- **Display:** a removed property is "Restricted", null is "Not available" with its reasons; neither is ever shown as 0. Contract figures and cash are separate sections. Amounts are formatted from decimal strings, never through a float. Tables only, no charts.
+- **New reads:** `balanceReport` (balances now per contract currency; projects with an unknown balance are left out and announced; at most 2,000 projects), `getTaskPrice`, `listFinanceActivity`, pickers and names (`options-service.ts`).
+- **Corrections to Batches 1–2:** a new contract currency clears the contract USD rate, and a rate cannot be saved before the pricing; `currencyCode` belongs to the revenue field group; the fee preview uses an entered marketplace fee.
 
 ## Lock order and transactions
 

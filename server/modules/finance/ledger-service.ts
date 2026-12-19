@@ -1181,7 +1181,7 @@ export async function listTransactions(
   };
 }
 
-/** One record with its refunds (scope as listTransactions). */
+/** One record with its refunds and correction (scope as listTransactions). */
 export async function getTransaction(
   actor: Actor,
   input: unknown,
@@ -1203,7 +1203,7 @@ export async function getTransaction(
     .where(
       and(
         scopeWhere(actor, grant, registry),
-        sql`(${financeTransaction.id} = ${id} or ${financeTransaction.refundOfId} = ${id})`,
+        sql`(${financeTransaction.id} = ${id} or ${financeTransaction.refundOfId} = ${id} or ${financeTransaction.replacedById} = ${id})`,
       ),
     )
     .orderBy(financeTransaction.occurredOn, financeTransaction.createdAt);
@@ -1216,6 +1216,8 @@ export async function getTransaction(
       rowView(main.t, main.taskVisible),
       registry,
     ),
+    /** The voided record this one corrects. */
+    replacesId: rows.find((r) => r.t.replacedById === id)?.t.id ?? null,
     refunds: rows
       .filter((r) => r.t.refundOfId === id)
       .map((r) =>

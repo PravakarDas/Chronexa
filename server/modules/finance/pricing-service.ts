@@ -9,25 +9,32 @@
 // here (migration 0014, project_pricing_finance_guard), and the contract
 // currency can never change while active records use another currency.
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { CURRENCY_CODES } from "@/lib/currency";
 import { lockActor, type Actor } from "@/server/core/authz/actor";
 import { authorize } from "@/server/core/authz/authorize";
 import { conflict, notFound, validation } from "@/server/core/authz/errors";
-import { assertWritableFields, maskFields } from "@/server/core/authz/fields";
+import {
+  assertQueryableFields,
+  assertWritableFields,
+  canField,
+  maskFields,
+} from "@/server/core/authz/fields";
+import { scopeSubject, scopeWhere } from "@/server/core/authz/scope";
 import { writeAudit } from "@/server/core/audit/write";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
 import { assertWritable as assertProjectWritable } from "../projects/project-service";
 import { validatePricing } from "../projects/pricing-service";
-import { projectPricing } from "../projects/schema";
+import { project, projectPricing } from "../projects/schema";
 import { task } from "../tasks/schema";
 import { checkMoney, checkUsdRate } from "./calc";
 import { rethrowFinanceError } from "./errors";
 import {
   MODULE,
   STALE_MESSAGE,
+  TASK_NOT_FOUND,
   assertActiveCurrency,
   findProjectInScope,
   lockProjectForFinance,
@@ -41,12 +48,14 @@ import {
   projectRatePeriod,
   taskPrice,
 } from "./schema";
+import { financeTaskVisible } from "./scope-sql";
 import {
   currencyActiveSchema,
   financePricingSchema,
   projectFinanceSettingsSchema,
   projectIdSchema,
   ratePeriodSchema,
+  taskIdSchema,
   taskPriceSchema,
   voidRatePeriodSchema,
 } from "./validation";
@@ -202,8 +211,10 @@ export async function setProjectFinanceSettings(
       const pricing = await readPricing(tx, data.projectId, "share");
       let rate: string | null = null;
       if (data.contractUsdRate !== null) {
-        const currency = pricing?.currencyCode ?? "USD";
-        const c = checkUsdRate(data.contractUsdRate, currency);
+        if (!pricing) {
+          fieldError("contractUsdRate", "Set the project's pricing first.");
+        }
+        const c = checkUsdRate(data.contractUsdRate, pricing.currencyCode);
         if (!c.ok) fieldError("contractUsdRate", c.message);
         rate = c.value;
       }
@@ -254,7 +265,8 @@ export async function setProjectFinanceSettings(
  * has financial records). Needs finance.manage_pricing, projects.update,
  * Projects pricing Edit and Finance revenue Edit. Same model rules as
  * Projects (validatePricing). A new currency must be active; the database
- * refuses a currency change while active records use another currency.
+ * refuses a currency change while active records use another currency. A
+ * new currency clears the contract USD rate: it was the old currency's.
  * Rate changes from a date are rate periods, not edits of the base rate:
  * changing the base rate re-prices every date before the first period, so
  * it is audited as a pricing change of the project.
@@ -291,7 +303,8 @@ export async function changeFinancePricing(
           "The pricing was changed by someone else. Reload and try again.",
         );
       }
-      if (current?.currencyCode !== data.currencyCode) {
+      const newCurrency = current?.currencyCode !== data.currencyCode;
+      if (newCurrency) {
         await assertActiveCurrency(tx, data.currencyCode, "currencyCode");
       }
       // Marks this transaction as a Finance pricing change (the 0014 guard
@@ -300,6 +313,7 @@ export async function changeFinancePricing(
         .update(projectFinance)
         .set({
           version: settings.version + 1,
+          ...(newCurrency ? { contractUsdRate: null } : {}),
           updatedBy: me.userId,
           updatedAt: new Date(),
         })
@@ -345,7 +359,11 @@ export async function changeFinancePricing(
               hourlyRate: current.hourlyRate,
             }
           : null,
-        after: { ...next, throughFinance: true },
+        after: {
+          ...next,
+          throughFinance: true,
+          contractRateCleared: newCurrency && settings.contractUsdRate !== null,
+        },
         context: auditContext(me),
       });
       return { version };
@@ -526,6 +544,50 @@ export async function listRatePeriods(
 }
 
 // ---------------------------------------------------------------- task prices
+
+/** A visible task's own price, for the task page (revenue Read). */
+export async function getTaskPrice(
+  actor: Actor,
+  input: unknown,
+  registry: Registry = appRegistry,
+): Promise<{
+  price: string | null;
+  currencyCode: string | null;
+  /** null = never saved. */
+  version: number | null;
+  /** null = not set, or no Projects pricing Read (with `taskBased`). */
+  contractCurrency: string | null;
+  taskBased: boolean | null;
+}> {
+  const grant = authorize(actor, "finance.view", registry);
+  authorize(actor, "tasks.view", registry);
+  assertQueryableFields(actor, MODULE, ["price"], registry);
+  const { taskId } = parseInput(taskIdSchema, input);
+  const [r] = await db
+    .select({
+      price: taskPrice.amount,
+      currencyCode: taskPrice.currencyCode,
+      version: taskPrice.version,
+      contractCurrency: projectPricing.currencyCode,
+      model: projectPricing.pricingModel,
+    })
+    .from(task)
+    .innerJoin(project, eq(project.id, task.projectId))
+    .leftJoin(projectPricing, eq(projectPricing.projectId, project.id))
+    .leftJoin(taskPrice, eq(taskPrice.taskId, task.id))
+    .where(
+      and(
+        eq(task.id, taskId),
+        scopeWhere(actor, grant, registry),
+        financeTaskVisible(task.id, scopeSubject(actor, registry)),
+      ),
+    );
+  if (!r) throw notFound(TASK_NOT_FOUND);
+  const { contractCurrency, model, ...own } = r;
+  return canField(actor, "projects", "pricing", "read", registry)
+    ? { ...own, contractCurrency, taskBased: model === "task_based" }
+    : { ...own, contractCurrency: null, taskBased: null };
+}
 
 /**
  * Sets (or clears, with null) a task's price in a task-based project.

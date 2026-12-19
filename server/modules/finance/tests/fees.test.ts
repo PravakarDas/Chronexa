@@ -301,6 +301,27 @@ describe("rule management", () => {
     ).toBe(0);
   });
 
+  it("the preview takes the processing fee after the marketplace fee that was entered", async () => {
+    const w = await financeWorld();
+    await rule(w, { kind: "marketplace", percent: "10" });
+    await rule(w, { percent: "10", basis: "after_marketplace_fee" });
+    const preview = async (marketplaceFee: string | null) => {
+      const p = await previewFees(w.boss.actor, {
+        projectId: w.projectId,
+        taskId: null,
+        occurredOn: "2026-02-01",
+        currencyCode: "USD",
+        amount: "500",
+        marketplaceId: null,
+        paymentMethodId: null,
+        marketplaceFee,
+      });
+      return num(p.processingFeeCalculated as string);
+    };
+    expect(await preview(null)).toBe(45);
+    expect(await preview("100")).toBe(40);
+  });
+
   it("the preview refuses a task the actor cannot see", async () => {
     const w = await financeWorld();
     const task = await insertTask(pool, w.projectId, w.boss.user.id);

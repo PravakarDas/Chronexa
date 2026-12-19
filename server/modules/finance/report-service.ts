@@ -657,6 +657,8 @@ export async function taskReport(
     return {
       projectId,
       allTasksVisible: allTasks,
+      /** Currency of the prices; null when they are not shown. */
+      contractCurrency: prices && reads.revenue ? pricing!.currencyCode : null,
       tasks: tasks.map((t) => {
         const tree = costOf(
           reads.costsBlocked ?? (allTasks ? null : R.tasksRestricted),
@@ -760,6 +762,88 @@ export async function employeeCostReport(
 
 // ---------------------------------------------------------------- contracts
 
+/** Every billable project matching `where` with its figures (capped). */
+async function billableProjects(
+  tx: DbExecutor,
+  actor: Actor,
+  where: SQL | undefined,
+  registry: Registry,
+) {
+  const out: { closedOn: string | null; figures: ProjectFigures }[] = [];
+  let after: string | null = null;
+  for (let seen = 0; ; seen += SCAN_SIZE) {
+    if (seen >= MAX_CONTRACTS) {
+      throw validation("Too many projects for this report.");
+    }
+    const terms: Awaited<ReturnType<typeof readProjectTerms>> =
+      await readProjectTerms(
+        tx,
+        and(where, after ? gt(project.code, after) : undefined),
+        SCAN_SIZE,
+      );
+    const figures = await projectFigures(tx, actor, terms, registry);
+    for (const [i, p] of terms.entries()) {
+      after = p.code;
+      if (figures[i].billable) {
+        out.push({ closedOn: p.project.closedOn, figures: figures[i] });
+      }
+    }
+    if (terms.length < SCAN_SIZE) return out;
+  }
+}
+
+/**
+ * Balances now, per contract currency (never converted or added across
+ * currencies): contract values, charges, outstanding and overpayments of
+ * the projects in scope, cancelled ones included (they keep their balance).
+ * Projects whose balance is not known are left out and make the report
+ * incomplete, with the reasons. Needs revenue and Projects pricing Read.
+ */
+export async function balanceReport(
+  actor: Actor,
+  registry: Registry = appRegistry,
+) {
+  const scope = reportScope(actor, registry, false);
+  assertQueryableFields(actor, MODULE, ["outstanding"], registry);
+  assertQueryableFields(actor, "projects", ["agreedAmount"], registry);
+  return db.transaction(async (tx) => {
+    const all = (await billableProjects(tx, actor, scope.where, registry)).map(
+      (p) => p.figures,
+    );
+    const known = all.filter((i) => i.outstanding !== null);
+    const currencies = [
+      ...new Set(known.flatMap((i) => i.contractCurrency ?? [])),
+    ].sort();
+    return {
+      companyWide: scope.companyWide,
+      complete: known.length === all.length,
+      reasons: [
+        ...new Set(
+          all.filter((i) => i.outstanding === null).flatMap((i) => i.reasons),
+        ),
+      ],
+      rows: currencies.map((currency) => {
+        const mine = known.filter((i) => i.contractCurrency === currency);
+        const values = mine.flatMap((i) => i.contractValue ?? []);
+        return {
+          contractCurrency: currency,
+          /** Fixed and task-based projects only; null when there are none. */
+          contractValue: values.length > 0 ? total(values) : null,
+          amountDue: total(mine.flatMap((i) => i.amountDue ?? [])),
+          outstanding: total(
+            mine.flatMap((i) =>
+              i.outstanding !== null && compare(i.outstanding, "0") > 0
+                ? i.outstanding
+                : [],
+            ),
+          ),
+          credit: total(mine.flatMap((i) => i.credit ?? [])),
+        };
+      }),
+    };
+  }, SNAPSHOT);
+}
+
 /**
  * Contract values (or charges) in USD at the contract rates: projects
  * completed in the range by completion month, and open and on-hold projects
@@ -779,32 +863,19 @@ export async function contractReport(
   assertPeriod(f.from, f.to, REPORT_MAX_DAYS);
   return db.transaction(async (tx) => {
     const groups = new Map<string, ProjectFigures[]>();
-    let after: string | null = null;
-    for (let seen = 0; ; seen += SCAN_SIZE) {
-      if (seen >= MAX_CONTRACTS) {
-        throw validation("Too many projects for this report.", {
-          issues: [{ path: "to", message: "Choose a shorter date range." }],
-        });
-      }
-      const terms: Awaited<ReturnType<typeof readProjectTerms>> =
-        await readProjectTerms(
-          tx,
-          and(
-            scope.where,
-            sql`(${project.statusCategory} in ('open', 'on_hold') or (${project.statusCategory} = 'completed'
-              and ${project.actualCompletionDate} between ${f.from} and ${f.to}))`,
-            after ? gt(project.code, after) : undefined,
-          ),
-          SCAN_SIZE,
-        );
-      const figures = await projectFigures(tx, actor, terms, registry);
-      for (const [i, p] of terms.entries()) {
-        after = p.code;
-        if (!figures[i].billable) continue;
-        const key = p.project.closedOn?.slice(0, 7) ?? "open";
-        groups.set(key, [...(groups.get(key) ?? []), figures[i]]);
-      }
-      if (terms.length < SCAN_SIZE) break;
+    const all = await billableProjects(
+      tx,
+      actor,
+      and(
+        scope.where,
+        sql`(${project.statusCategory} in ('open', 'on_hold') or (${project.statusCategory} = 'completed'
+          and ${project.actualCompletionDate} between ${f.from} and ${f.to}))`,
+      ),
+      registry,
+    );
+    for (const { closedOn, figures } of all) {
+      const key = closedOn?.slice(0, 7) ?? "open";
+      groups.set(key, [...(groups.get(key) ?? []), figures]);
     }
     const group = (items: readonly ProjectFigures[]) => {
       const values = items.flatMap((i) => i.contractValueUsd ?? []);

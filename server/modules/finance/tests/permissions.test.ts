@@ -147,6 +147,7 @@ describe("field groups", () => {
     expect(s.settlementStatus).toBeNull();
     const row = (await listTransactions(viewer.actor, {})).rows[0];
     expect(row).not.toHaveProperty("amount");
+    expect(row).not.toHaveProperty("currencyCode");
     expect(row).not.toHaveProperty("contractCurrency");
     expect(row).not.toHaveProperty("marketplaceFee");
     expect(row).not.toHaveProperty("transactionReference");

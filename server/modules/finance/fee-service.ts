@@ -160,6 +160,12 @@ export async function previewFees(
     await lockVisibleTask(db, actor, d.projectId, d.taskId, registry);
   const gross = checkMoney(d.amount, d.currencyCode);
   if (!gross.ok) fieldError("amount", gross.message);
+  let entered: string | null = null;
+  if (d.marketplaceFee !== null) {
+    const c = checkMoney(d.marketplaceFee, d.currencyCode, true);
+    if (!c.ok) fieldError("marketplaceFee", c.message);
+    entered = c.value;
+  }
   const r = await calculateFees(
     db,
     {
@@ -171,7 +177,7 @@ export async function previewFees(
     },
     gross.value,
     d.currencyCode,
-    null,
+    entered,
   );
   return maskFields(
     actor,

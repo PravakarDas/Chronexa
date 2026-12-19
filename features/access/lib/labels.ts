@@ -117,6 +117,22 @@ const ACTION_LABELS: Record<string, string> = {
   "time_budget.created": "Planned hours set",
   "time_budget.updated": "Planned hours changed",
   "project_time_setting.updated": "Billing default changed",
+  "finance.payment_recorded": "Payment recorded",
+  "finance.refund_recorded": "Refund recorded",
+  "finance.exemption_recorded": "Exemption recorded",
+  "finance.transaction_voided": "Financial record voided",
+  "finance.settings_updated": "Billing settings changed",
+  "finance.rate_added": "Rate added",
+  "finance.rate_voided": "Rate voided",
+  "finance.task_price_set": "Task price changed",
+  "finance.fee_rule_created": "Fee rule added",
+  "finance.fee_rule_deactivated": "Fee rule deactivated",
+  "finance.currency_activated": "Currency activated",
+  "finance.currency_deactivated": "Currency deactivated",
+  "finance.salary_added": "Salary period added",
+  "finance.salary_voided": "Salary period voided",
+  "finance.costs_synchronised": "Developer costs synchronised",
+  "finance.costs_recalculated": "Developer costs recalculated",
 };
 
 export const AUDIT_ACTIONS = Object.keys(ACTION_LABELS);

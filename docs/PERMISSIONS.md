@@ -223,7 +223,7 @@ Pages (Batch 2, tests NOT RUN): `/timesheets`, `/timesheets/reports` and `/times
 
 ### Finance
 
-Approved on 2026-12-19 with corrections (plan: [plans/finance.md](plans/finance.md), decisions D1–D27). Batch 1 registered (`server/core/registry/modules/finance.ts`); services written; Batch 1 verified manually by the user; **Batch 2 services (salaries, costs, reports) NOT RUN**. **No existing role receives these permissions**; Super Admin holds them implicitly.
+Approved on 2026-12-19 with corrections (plan: [plans/finance.md](plans/finance.md), decisions D1–D27). Batch 1 registered (`server/core/registry/modules/finance.ts`); services written; Batch 1 verified manually by the user; Batch 2 (salaries, costs, reports) reported by the user as verified; **Batch 3 (pages) NOT RUN**. **No existing role receives these permissions**; Super Admin holds them implicitly.
 
 Module `finance` ("Finance"), optional, **disabled by default**, depends on `projects` (Tasks and Timesheets optional). Disabled: every Finance service and action refuses (`MODULE_DISABLED`); Projects pricing and time tracking are unaffected.
 
@@ -250,7 +250,7 @@ Module `finance` ("Finance"), optional, **disabled by default**, depends on `pro
 | `salary`     | personal    | Salary periods and hourly cost                                                                                    |
 | `references` | internal    | Transaction references, notes, exemption and void reasons                                                         |
 
-Scopes: **Own** = projects the employee owns; **Assigned** = Own plus projects they are currently on the team of; **All** = every project. Every scope is intersected with `projects.view`; missing and out-of-scope records are the same not-found. Writes need Edit of every group they touch (a payment: revenue and fees; references only when a reference or note is given; a mandatory exemption or void reason needs no references Edit but is hidden without references Read). Without revenue Read the settlement status is withheld too. Amount due needs Projects pricing Read; hourly amounts need the Timesheets Finance interface with billing Read; task-based totals are complete only with `tasks.view` All. Warnings (duplicate reference, overpayment) consider only records in the actor's scope and are given only when the actor can know the amount due. Accepted inference (D26): a project with a single developer reveals that developer's cost basis to cost readers.
+Scopes: **Own** = projects the employee owns; **Assigned** = Own plus projects they are currently on the team of; **All** = every project. Every scope is intersected with `projects.view`; missing and out-of-scope records are the same not-found. Writes need Edit of every group they touch (a payment: revenue and fees; references only when a reference or note is given; a mandatory exemption or void reason needs no references Edit but is hidden without references Read). Without revenue Read the settlement status is withheld too. Amount due needs Projects pricing Read; hourly amounts need the Timesheets Finance interface with billing Read; task-based totals are complete only with `tasks.view` All. Warnings (duplicate reference, overpayment) consider only records in the actor's scope and are given only when the actor can know the amount due. Accepted inference (D26): a project with a single developer reveals that developer's cost basis to cost readers. The same holds for a single task and for a report over a narrow date range, so grant Costs Read (and `view_reports`) only to people who may know this.
 
 Batch 2 rules:
 
@@ -258,6 +258,21 @@ Batch 2 rules:
 - **Costs** need Costs Read plus `timesheets.view_reports` and `timesheets.view` All; never billing Read, never Salary Read. **Costs per employee**, and recalculating one employee, also need Salary Read and `employees.view` All.
 - **Profit and margins** need revenue, fees and costs all readable and complete; otherwise they are null with reasons. Without revenue Read, net after fees is withheld too.
 - **Reports:** client and country figures also need `clients.view` and cover only those clients; outstanding and overpaid filters need revenue and Projects pricing Read. Totals appear only when no record scope hides anything (`companyWide`).
+
+Pages (Batch 3). Every page needs `finance.view`; opening one by its address without the rest is refused (`/forbidden`):
+
+| Page                             | Also needs                                                                        |
+| -------------------------------- | --------------------------------------------------------------------------------- |
+| `/finance`, `/finance/payments`  | — (figures on the overview: `view_reports`; balances: revenue and pricing Read)   |
+| `/finance/reports`               | `view_reports`; each report its own rules above                                   |
+| `/finance/fees`                  | Fees Read (changes: `manage_fees` and Fees Edit)                                  |
+| `/finance/salaries`              | Salary Read and `employees.view` All (changes: `manage_salaries` and Salary Edit) |
+| `/finance/costs`                 | `recalculate_costs`, Costs Edit, Timesheets reports and time at All               |
+| `/finance/currencies`            | `manage_currencies`                                                               |
+| Finance tab of a project or task | `finance.view` covering the project (task costs and payments: `view_reports`)     |
+| Dashboard widget                 | `view_reports` and Read of revenue, fees or costs                                 |
+
+The history of a project's or payment's financial records needs `view_activity` covering the project. A transaction's currency (`currencyCode`) is in the `revenue` group; without it, fees are given in USD only.
 
 Projects pricing (D27): once a project has financial records, its pricing changes only through `changeFinancePricing` (`finance.manage_pricing` + `projects.update` + Projects pricing Edit + Finance revenue Edit), enforced by a database guard; Projects' own pricing edit is refused (`FORBIDDEN`, neutral wording, also while Finance is disabled).
 

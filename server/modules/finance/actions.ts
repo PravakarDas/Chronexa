@@ -23,6 +23,13 @@ import {
   voidTransaction,
 } from "./ledger-service";
 import {
+  paymentFormContext,
+  searchFinanceClients,
+  searchFinanceEmployees,
+  searchFinanceProjects,
+  searchFinanceTasks,
+} from "./options-service";
+import {
   addRatePeriod,
   changeFinancePricing,
   listCurrencies,
@@ -50,6 +57,7 @@ import { projectFinanceSummary } from "./valuation-service";
 function refresh() {
   revalidatePath("/finance", "layout");
   revalidatePath("/projects", "layout");
+  revalidatePath("/tasks", "layout");
   revalidatePath("/dashboard");
 }
 
@@ -171,4 +179,22 @@ export async function employeeCostReportAction(input: unknown) {
 }
 export async function contractReportAction(input: unknown) {
   return runAction((a) => contractReport(a, input));
+}
+
+// ---------------------------------------------------------------- forms and pickers
+
+export async function paymentFormContextAction(input: unknown) {
+  return runAction((a) => paymentFormContext(a, input));
+}
+export async function searchFinanceProjectsAction(input: unknown) {
+  return runAction((a) => searchFinanceProjects(a, input));
+}
+export async function searchFinanceTasksAction(input: unknown) {
+  return runAction((a) => searchFinanceTasks(a, input));
+}
+export async function searchFinanceClientsAction(input: unknown) {
+  return runAction((a) => searchFinanceClients(a, input));
+}
+export async function searchFinanceEmployeesAction(input: unknown) {
+  return runAction((a) => searchFinanceEmployees(a, input));
 }

@@ -139,6 +139,7 @@ export const financeModule = defineModule({
       sensitivity: "financial",
       properties: [
         "amount",
+        "currencyCode",
         "usdRate",
         "amountUsd",
         "settledAmount",
@@ -193,6 +194,8 @@ export const financeModule = defineModule({
         "contractMinusCostsUsd",
         "contractMarginPercent",
         "subtreeLabourCostUsd",
+        "snapshotsAdded",
+        "snapshotsUnknown",
       ],
     },
     salary: {
@@ -232,13 +235,14 @@ export const financeModule = defineModule({
     "task_price",
     "employee_cost_rate",
     "finance_cost_recalculation",
+    "finance_cost_sync",
   ],
   // Global audit log and CSV: records of projects inside the viewer's
   // finance.view scope (the scope conditions are on the unaliased
   // `project` table); task prices also need the task visible; global fee
-  // rules for every finance.view holder. Salary, currency and
-  // recalculation events have no record scope (audit.view decides); their
-  // values are field-group properties, masked for readers without Read.
+  // rules for every finance.view holder. Salary, currency, synchronisation
+  // and recalculation events have no record scope (audit.view decides);
+  // their values are field-group properties, masked for readers without Read.
   auditRecordScope: {
     finance_transaction: {
       action: "view",
@@ -300,5 +304,6 @@ export const financeModule = defineModule({
     },
     employee_cost_rate: { omit: ["voidReason"] },
     finance_cost_recalculation: { omit: ["reason"] },
+    finance_cost_sync: { references: { projectId: "project" } },
   },
 });

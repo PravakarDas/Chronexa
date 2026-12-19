@@ -27,6 +27,7 @@ import {
   employeeWith,
   enableFinance,
   financeWorld,
+  makeProject,
   pay,
 } from "./helpers";
 import { FULL } from "../../projects/tests/helpers";
@@ -427,6 +428,34 @@ describe("contract valuation", () => {
     expect(Number(s.grossUsd)).toBe(120);
     // 120 cash vs 100 EUR at the contract rate (110): a comparison only.
     expect(Number(s.fxComparisonUsd)).toBe(10);
+  });
+
+  it("a contract rate needs pricing, and a new currency clears it", async () => {
+    const w = await financeWorld({ currencyCode: "EUR" });
+    const settings = (projectId: string) =>
+      setProjectFinanceSettings(w.boss.actor, {
+        projectId,
+        expectedVersion: null,
+        billingStartMonth: null,
+        billingEndMonth: null,
+        contractUsdRate: "1.1",
+      });
+    const bare = await makeProject(w.boss.actor);
+    expect(await errorCode(settings(bare.projectId))).toBe("VALIDATION");
+    await settings(w.projectId);
+    await changeFinancePricing(w.boss.actor, {
+      projectId: w.projectId,
+      expectedPricingVersion: await pricingVersion(w.projectId),
+      pricingModel: "fixed",
+      currencyCode: "USD",
+      agreedAmount: "10",
+      hourlyRate: null,
+    });
+    const { rows } = await pool.query(
+      "select contract_usd_rate from project_finance where project_id = $1",
+      [w.projectId],
+    );
+    expect(rows[0].contract_usd_rate).toBeNull();
   });
 
   it("free, internal and non-billable projects are not billable", async () => {

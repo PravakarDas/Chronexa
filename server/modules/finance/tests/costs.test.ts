@@ -119,6 +119,29 @@ describe("synchronisation", () => {
     expect(rows[0].cost_usd).toBe("0.0432291667");
   });
 
+  it("writes one audit summary per run that added something: counts, no values", async () => {
+    const w = await costWorld();
+    await timeOf(w, w.dev, { minutes: 60 });
+    await timeOf(w, w.dev, { minutes: 90, workDate: "2026-03-03" });
+    await sync(w);
+    await sync(w); // adds nothing: no event
+    const { rows } = await pool.query(
+      "select before, after from audit_log where action = 'finance.costs_synchronised'",
+    );
+    expect(rows).toEqual([
+      {
+        before: null,
+        after: {
+          projectId: w.projectId,
+          fromDate: null,
+          toDate: null,
+          snapshotsAdded: 2,
+          snapshotsUnknown: 0,
+        },
+      },
+    ]);
+  });
+
   it("is repeatable: a second run adds nothing", async () => {
     const w = await costWorld();
     const id = await timeOf(w, w.dev);

@@ -398,7 +398,7 @@ Interaction with other modules (source review; races tested in `timesheets/tests
 
 ## Finance (migration 0014)
 
-Status (2026-12-19, Finance Batch 1): **applied and verified manually by the user. Finance Batch 2 needs no further migration** (salary, recalculation and snapshot tables, guards and privileges are all in 0014). The Drizzle schema is `server/modules/finance/schema.ts` (registered in `db/index.ts` and `drizzle.config.ts`). `db/migrations/0014_finance.sql` holds the drizzle-kit statements and, below the `-- guards` marker, the custom guard SQL. Journal and snapshot come only from drizzle-kit. Migrations 0000–0013 and their metadata are unchanged. A database that already ran 0014 without the guards never gets them and must be restored or recreated. The local database may lack the `chronexa_app` role.
+Status (2026-12-19, Finance Batch 1): **applied and verified manually by the user. Finance Batches 2 and 3 need no further migration** (salary, recalculation and snapshot tables, guards and privileges are all in 0014). The Drizzle schema is `server/modules/finance/schema.ts` (registered in `db/index.ts` and `drizzle.config.ts`). `db/migrations/0014_finance.sql` holds the drizzle-kit statements and, below the `-- guards` marker, the custom guard SQL. Journal and snapshot come only from drizzle-kit. Migrations 0000–0013 and their metadata are unchanged. A database that already ran 0014 without the guards never gets them and must be restored or recreated. The local database may lack the `chronexa_app` role.
 
 Types: money `numeric(19,4)` (validated to the currency's minor units in the services); USD rates `numeric(18,12)` (> 0, at most 6 integer digits); percentages `numeric(7,4)` (0–100); cost snapshots `numeric(28,10)`. Generated USD columns are `round(value × usd_rate, 2)`; `amount × usd_rate < 1e15` is checked so they never overflow. Rounding is half away from zero in both PostgreSQL and `lib/money.ts`.
 
@@ -436,6 +436,8 @@ Salaries and costs (Batch 2) use no `project_finance` lock:
 - Salary writes: actor → the employee's row `FOR NO KEY UPDATE` → the period `FOR UPDATE`.
 - Cost synchronisation: actor → time entries `FOR SHARE` (id order) → their employees `FOR SHARE` (id order) → insert (`ON CONFLICT DO NOTHING`, so parallel runs leave one snapshot).
 - Cost recalculation: actor → clients, then projects `FOR SHARE` → time entries `FOR NO KEY UPDATE` (recalculations of the same time run one by one) → employees `FOR SHARE` → supersede, insert.
+
+Each synchronised page that added snapshots also writes one `audit_log` row (`finance_cost_sync`; its entity id is made per request and names no table row) in the same transaction.
 
 So a snapshot sees a time entry version and a salary change whole or not at all. Entries are locked before employees, as in Timesheets. READ COMMITTED, no savepoints; also **not claimed deadlock-free**. Reports use one REPEATABLE READ read-only transaction each.
 

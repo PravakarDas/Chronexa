@@ -29,6 +29,7 @@
 // employee row, so a salary correction is seen whole. Not deadlock-free: a
 // deadlock rolls one side back whole as a retryable conflict.
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { type SQL, and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { type DbExecutor, db } from "@/db";
 import { daysBetween } from "@/lib/company-time";
@@ -201,6 +202,9 @@ async function insertSnapshots(
  * continues from there; `nextAfter` is set when more pages remain.
  * Archived projects are included (a snapshot completes a figure and changes
  * no record). `complete`: no project concerned is outside the actor's scope.
+ * Audit: one summary event per page that added something, in the page's own
+ * transaction (so a later failure leaves no unrecorded change); the pages of
+ * one request share the entity id. Counts only, never a value.
  */
 export async function syncCosts(
   actor: Actor,
@@ -220,6 +224,7 @@ export async function syncCosts(
     complete: true,
     nextAfter: f.after as string | null,
   };
+  const syncId = randomUUID();
   try {
     for (let i = 0; i < COST_SYNC_PAGES; i += 1) {
       const page = await db.transaction(async (tx) => {
@@ -234,8 +239,26 @@ export async function syncCosts(
         const rows = await inFinanceScope(tx, me, p.rows, registry);
         const ids = rows.map((r) => r.entryId);
         await lockEntries(tx, ids, "share");
+        const done = await insertSnapshots(tx, me, ids, null);
+        if (done.added > 0) {
+          await writeAudit(tx, {
+            actorUserId: me.userId,
+            actorType: "employee",
+            action: "finance.costs_synchronised",
+            entityType: "finance_cost_sync",
+            entityId: syncId,
+            after: {
+              projectId: f.projectId,
+              fromDate: f.from,
+              toDate: f.to,
+              snapshotsAdded: done.added,
+              snapshotsUnknown: done.unknown,
+            },
+            context: auditContext(me),
+          });
+        }
         return {
-          ...(await insertSnapshots(tx, me, ids, null)),
+          ...done,
           complete: p.complete && rows.length === p.rows.length,
           nextAfter: p.nextAfter,
         };
