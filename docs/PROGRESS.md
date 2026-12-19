@@ -1093,13 +1093,16 @@ Plan and decisions D1–D19: [plans/zoho-tags-commission.md](plans/zoho-tags-com
 | HTTP tests       | 205/205 (before the test correction, not run again) |
 | Production build | passed (before the test correction, not run again)  |
 
-**Not confirmed yet** (no results given to Claude):
+**Operational checks of the development database (user, 2026-12-19):** details in [DATABASE.md](DATABASE.md), "Migrations 0014 and 0015 in the development database".
 
-- [ ] Dependency audit.
-- [ ] Development database backup and restore check.
-- [ ] Migrations 0014 and 0015 applied to the development database (history, hashes, tables, enums, triggers).
-- [ ] Runtime privileges checked with the actual role, where `chronexa_app` is used.
+- [x] Dependency audit: only the known moderate esbuild advisory (GHSA-67mh-4wv8-2f99, see [SECURITY.md](SECURITY.md)).
+- [x] Migrations 0014 and 0015 applied: 16 history records, both hashes match.
+- [x] All 15 Finance and Tags tables, the three Tags enums and the 18 enabled Tags triggers exist.
+- [x] Local role: a single owner, `chronexa`; no grants needed.
+- [x] Backup file taken (`chronexa-before-finance-tags-20261219-161107.dump`).
+- [ ] Restore of that backup: a restore database exists, but no result of the restore was supplied.
+- [ ] Runtime privileges checked with the actual non-owner role (`chronexa_app`). Required before production.
 
 Finance finding M1 stays open and must be resolved before live financial operations. Batch 2 (ZT9–ZT12) is not started.
 
-**Migration history of the development database (read by the user, 2026-12-19):** 14 records, 0000–0013. 0011, 0012 and 0013 are applied with matching SHA-256; the 0008 mismatch is unchanged. **0014 is not recorded as applied**, which contradicts the Finance Batch 1 entry above; that entry is kept as it was reported. The outdated notes about 0011 and 0012 are corrected. Plan for 0014 and 0015: [DATABASE.md](DATABASE.md), "Applying 0014 and 0015 to the development database". No record is inserted by hand and 0014 is not edited.
+**Earlier state, before 0014 and 0015 were applied (read by the user, 2026-12-19):** 14 records, 0000–0013. 0011, 0012 and 0013 are applied with matching SHA-256; the 0008 mismatch is unchanged. **0014 is not recorded as applied**, which contradicts the Finance Batch 1 entry above; that entry is kept as it was reported. The outdated notes about 0011 and 0012 are corrected. No record is inserted by hand and 0014 is not edited.

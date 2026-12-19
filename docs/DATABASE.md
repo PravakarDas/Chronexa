@@ -400,7 +400,7 @@ Interaction with other modules (source review; races tested in `timesheets/tests
 
 ## Finance (migration 0014)
 
-Status (2026-12-19): **covered by the automated tests the user ran (test database); not recorded as applied in the development database, although it was reported as applied earlier; not deployed to production** (see "Applying 0014 and 0015 to the development database"). Finance Batches 2 and 3 needed no further migration (salary, recalculation and snapshot tables, guards and privileges are all in 0014). The Drizzle schema is `server/modules/finance/schema.ts` (registered in `db/index.ts` and `drizzle.config.ts`). `db/migrations/0014_finance.sql` holds the drizzle-kit statements and, below the `-- guards` marker, the custom guard SQL. Journal and snapshot come only from drizzle-kit. Migrations 0000–0013 and their metadata are unchanged. A database that already ran 0014 without the guards never gets them and must be restored or recreated. The local database may lack the `chronexa_app` role.
+Status (2026-12-19): **covered by the automated tests the user ran; applied to the development database with a matching SHA-256; not deployed to production** (see "Migrations 0014 and 0015 in the development database"). Finance Batches 2 and 3 needed no further migration (salary, recalculation and snapshot tables, guards and privileges are all in 0014). The Drizzle schema is `server/modules/finance/schema.ts` (registered in `db/index.ts` and `drizzle.config.ts`). `db/migrations/0014_finance.sql` holds the drizzle-kit statements and, below the `-- guards` marker, the custom guard SQL. Journal and snapshot come only from drizzle-kit. Migrations 0000–0013 and their metadata are unchanged. A database that already ran 0014 without the guards never gets them and must be restored or recreated. The local database may lack the `chronexa_app` role.
 
 Types: money `numeric(19,4)` (validated to the currency's minor units in the services); USD rates `numeric(18,12)` (> 0, at most 6 integer digits); percentages `numeric(7,4)` (0–100); cost snapshots `numeric(28,10)`. Generated USD columns are `round(value × usd_rate, 2)`; `amount × usd_rate < 1e15` is checked so they never overflow. Rounding is half away from zero in both PostgreSQL and `lib/money.ts`.
 
@@ -494,25 +494,16 @@ Runtime privileges: `SELECT, INSERT, UPDATE` on eight tables and `SELECT, INSERT
 
 Verification with the production runtime role: **not confirmed yet**. Record the date and result here when it is done. Deploying does not release Finance for use: finding M1 ([plans/finance.md](plans/finance.md)) must be resolved before live financial operations.
 
-### Applying 0014 and 0015 to the development database
+### Migrations 0014 and 0015 in the development database
 
-The history read by the user on 2026-12-19 has 14 records, 0000–0013. 0011, 0012 and 0013 match their files; the known 0008 mismatch is unchanged. **0014 has no record.** SHA-256 of `0014_finance.sql`: `472b3ca998feae2737aca2c63b3623038dded0155f3a9c2441f0700771c7c7e6`.
+Applied (user, 2026-12-19). Neither file may be edited any more; a correction is a new additive migration.
 
-Both may be applied in one run, after the tests pass and a backup has been restored successfully elsewhere:
-
-1. Check that no object of 0014 or 0015 exists. Both columns must be empty:
-
-   ```sql
-   SELECT to_regclass('public.finance_currency') AS finance, to_regclass('public.tag') AS tags;
-   ```
-
-   If a table exists without a history record, **stop**: the run would fail on it. Find out how it got there first. Never insert history records by hand and never edit 0014.
-
-2. Stop the application and run `pnpm db:migrate`. If any statement fails, neither migration is kept.
-3. Check that the history has 16 records and that the last two hashes equal `sha256sum db/migrations/0014_finance.sql db/migrations/0015_tags.sql`.
-4. Run `runtime-privileges.sql` only where the `chronexa_app` role is used. A single local role that owns everything needs no grants.
-
-Until 0014 is applied there, saving the first pricing of a project or changing its currency fails in the development application: Projects clears the Finance contract rate in the same transaction.
+- **History:** 16 records, 0000–0015. The hashes of 0014 (`472b3ca998feae2737aca2c63b3623038dded0155f3a9c2441f0700771c7c7e6`) and 0015 (`b09de552389b380babe41539ee8e419c34a10222f36d7488508a8eb931142b4b`) match the files. The known 0008 mismatch is unchanged. An earlier check on the same day found 14 records, without 0014.
+- **Tables:** all nine of 0014 and all six of 0015 exist.
+- **Tags enums:** `tag_status`, `tag_commission_kind`, `tag_commission_cause`.
+- **Tags triggers:** all 18 exist and are enabled (`tgenabled = 'O'`), with the names in the migration. The triggers of 0014 were not listed separately.
+- **Role:** of `chronexa`, `chronexa_app` and `chronexa_owner`, only `chronexa` exists, and it owns the tables checked. An owner needs no grants, so `runtime-privileges.sql` is not needed there; it would also fail, because `chronexa_app` does not exist. This database therefore proves nothing about the production privileges: step 5 above stays open.
+- **Backup:** `chronexa-before-finance-tags-20261219-161107.dump` (267K) exists, and so does a restore database created five seconds later (`chronexa_restore_20261219_161112`). No result of the restore itself (errors, row counts, history) was supplied, so a successful restore is **not confirmed**.
 
 ### Finance lock order
 
@@ -532,7 +523,7 @@ So a snapshot sees a time entry version and a salary change whole or not at all.
 
 ## Tags and commissions (migration 0015)
 
-Status (2026-12-19): **complete and covered by the automated tests the user ran (test database); application to the development database not confirmed; not deployed to production.** The user generated `db/migrations/0015_tags.sql` (journal idx 15, `meta/0015_snapshot.json`). The generated part holds only the enums `tag_status`, `tag_commission_kind` and `tag_commission_cause` and the six tables below; no existing table changes. The guards follow below the `-- guards` marker (13 functions, 18 triggers). The Drizzle schema is `server/modules/tags/schema.ts`. Migrations 0000–0014 and their snapshots are unchanged. Tests apply 0015 to `chronexa_test` automatically. Once it is applied to a lasting database, it must not be edited.
+Status (2026-12-19): **covered by the automated tests the user ran; applied to the development database with a matching SHA-256; not deployed to production** (see "Migrations 0014 and 0015 in the development database"). The user generated `db/migrations/0015_tags.sql` (journal idx 15, `meta/0015_snapshot.json`). The generated part holds only the enums `tag_status`, `tag_commission_kind` and `tag_commission_cause` and the six tables below; no existing table changes. The guards follow below the `-- guards` marker (13 functions, 18 triggers). The Drizzle schema is `server/modules/tags/schema.ts`. Migrations 0000–0014 and their snapshots are unchanged. Tests apply 0015 to `chronexa_test` automatically. It is applied, so it must not be edited.
 
 Types: USD amounts are `numeric(19,4)` holding whole cents (checked). Dates are company dates.
 

@@ -1,6 +1,6 @@
 # Finance & Payment Management — plan and final decisions
 
-Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 tested on the test database.** The development database has no record of 0014 (user inspection, 2026-12-19), although it was reported as applied. **Batch 2 backend (FN6, FN7, FN10 source review) and Batch 3 (FN8 pages, integrations, final source review) completed.** **Implementation and automated verification are complete** (run by the user, results in [PROGRESS.md](../PROGRESS.md)). Final review: ready to merge with the limitations listed under "Final review findings". Not confirmed: manual browser testing and verification with the production runtime role. FN9 (exports) is deferred, see "Remaining decisions".
+Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 applied to the development database** (confirmed 2026-12-19, see [DATABASE.md](../DATABASE.md)). **Batch 2 backend (FN6, FN7, FN10 source review) and Batch 3 (FN8 pages, integrations, final source review) completed.** **Implementation and automated verification are complete** (run by the user, results in [PROGRESS.md](../PROGRESS.md)). Final review: ready to merge with the limitations listed under "Final review findings". Not confirmed: manual browser testing and verification with the production runtime role. FN9 (exports) is deferred, see "Remaining decisions".
 
 ## Batches
 
