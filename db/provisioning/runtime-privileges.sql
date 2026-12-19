@@ -81,3 +81,12 @@ GRANT SELECT, INSERT, UPDATE ON TABLE "task_comment" TO chronexa_app;
 -- defaults updated: nothing is ever deleted (guard triggers as well). No
 -- DELETE or TRUNCATE grant.
 GRANT SELECT, INSERT, UPDATE ON TABLE "time_entry", "time_entry_session", "time_budget", "project_time_setting" TO chronexa_app;
+
+-- Finance & Payment Management (migration 0014). Ledger rows, fee rules,
+-- rate periods and salary periods are only inserted and voided or
+-- deactivated (guard triggers refuse every other change); settings, task
+-- prices and active currencies are updated with a version; cost snapshots
+-- are only superseded; recalculation records are insert-only. Nothing is
+-- ever deleted. No DELETE or TRUNCATE grant.
+GRANT SELECT, INSERT, UPDATE ON TABLE "finance_currency", "project_finance", "project_rate_period", "task_price", "finance_fee_rule", "finance_transaction", "employee_cost_rate", "time_entry_cost" TO chronexa_app;
+GRANT SELECT, INSERT ON TABLE "finance_cost_recalculation" TO chronexa_app;

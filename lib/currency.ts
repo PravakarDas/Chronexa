@@ -3,8 +3,8 @@
 // components. Amounts are never converted to floating-point numbers; they
 // stay decimal strings and are stored in PostgreSQL numeric columns.
 //
-// The Finance module will replace this list with a configurable currency
-// table (and exchange-rate snapshots); until then, codes are validated here.
+// This is the only ISO list. Finance (finance_currency) stores just which of
+// these codes are active for new financial records; it never copies the list.
 
 export const CURRENCY_MINOR_UNITS: Readonly<Record<string, number>> = {
   AED: 2,
@@ -188,7 +188,11 @@ export type AmountCheck =
  * rounding, no float conversion. Leading zeros are removed from the integer
  * part only; the fractional part is kept as entered.
  */
-export function checkAmount(raw: string, currency: string): AmountCheck {
+export function checkAmount(
+  raw: string,
+  currency: string,
+  opts: { allowZero?: boolean } = {},
+): AmountCheck {
   if (!isCurrencyCode(currency)) {
     return { ok: false, message: "Choose a valid currency." };
   }
@@ -216,7 +220,7 @@ export function checkAmount(raw: string, currency: string): AmountCheck {
   if (intPart.length > AMOUNT_MAX_INTEGER_DIGITS) {
     return { ok: false, message: "The amount is too large." };
   }
-  if (/^0+$/.test(intPart) && /^0*$/.test(frac)) {
+  if (!opts.allowZero && /^0+$/.test(intPart) && /^0*$/.test(frac)) {
     return { ok: false, message: "The amount must be greater than zero." };
   }
   return { ok: true, value: frac ? `${intPart}.${frac}` : intPart };

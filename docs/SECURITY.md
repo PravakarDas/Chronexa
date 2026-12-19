@@ -300,7 +300,7 @@ Backend (Batch 1) verified by the user; pages and integrations (Batch 2) written
 - **Idempotency** never leaks: an earlier result is returned only to its creator, for the same input hash, while the entry is still visible; otherwise a generic conflict without the entry id.
 - **Audit privacy.** Notes, override reasons and void reasons are never written to the audit log (change markers only) and are dropped on read; minutes are top-level keys so field masking applies; project, client, task and linked entry ids are returned only to readers who can see them.
 - **Database last line of defence** (after 0013 is applied): no delete or truncate, immutable identity, voided entries frozen, archived parents read-only, eligibility and future dates re-checked, session consistency at commit, READ COMMITTED only, runtime role without DELETE. Owner and superuser limits (DATABASE.md "Limits") still apply.
-- **Finance interface** (`timeQuantitiesForFinance`): minutes only, never money; needs `view_reports`, `view` at All and billing Read; visible projects only (no own-entry exception); keyset paging capped at 500 rows.
+- **Finance interface** (`timeQuantitiesForFinance`): minutes only, never money; needs `view_reports` and `view` at All; billable and non-billable minutes are `null` without billing Read (changed 2026-12-19 for Finance); visible projects only (no own-entry exception); keyset paging capped at 500 rows; reads inside the caller's transaction when one is passed.
 - **Pages (Batch 2, TS6–TS7; tests NOT RUN).** The `timesheets` segment authorises in its layout before streaming (no `loading.tsx` anywhere under `app/`, kept by a test); Server Components never call client-module exports (kept by `test/server-client-boundary.test.ts`). Browser payloads carry only what the services returned for the viewer: rows are copied into plain objects (`features/timesheets/lib/rows.ts`) without hidden ids; a hidden task in the edit form is a placeholder, never its id. URL filter ids are applied only when `timeFilterLabels` confirms the viewer could pick them; others are dropped without a message, so typed ids reveal nothing. Pickers return pages of 20 with `hasMore` and no totals. Differences between actual and planned are shown only when both figures are complete, and hidden-task time is one unnamed amount. The client filter matches visible projects only. `test/http/timesheets.test.ts` checks HTML and RSC payloads for hidden clients, projects, notes and billing figures, including through URL filters, refusals before streaming, module switches and revocation.
 - **Deferred:** exports, client portal views.
 
@@ -331,3 +331,14 @@ What the tests cover for authentication: rate limiting persists across a new aut
 - **Invitation and reset limits are per IP** (plus 5 invitation emails per employee per hour). There is no per-account lockout yet.
 - **An unaccepted invitation cannot be extended**; it must be resent (new token). By design.
 - `next start` warns that it is not the intended runner for `output: "standalone"`. The image uses `node server.js`, and the tests use `next start` against the same build.
+
+## Finance data (migration 0014, Finance Batch 1)
+
+Written 2026-12-19; migration 0014 not generated; tests NOT RUN.
+
+- **Disabled by default; no automatic grants.** Every service checks the action, the project scope (always inside `projects.view`) and the field groups; Server Actions are thin adapters.
+- **Money is never a float.** BigInt decimals in TypeScript (`lib/money.ts`), PostgreSQL `numeric` in the database, one rounding (half away from zero) at documented points; overflow refused by checks (`amount × rate < 1e15`).
+- **No inference.** Missing and out-of-scope records are the same not-found; duplicate-reference warnings look only inside the actor's scope; overpayment warnings only when the actor can see the amount due; hidden task ids are never returned (restricted flag); refusals ("exceeds what can still be refunded") never contain amounts; lists return `hasMore`, no totals.
+- **Audit privacy.** Notes, exemption reasons and void reasons are never written to the audit log (markers only) and are omitted on read; amounts are top-level keys masked by field groups; project, client, task and linked record ids only for readers who can see them.
+- **Database last line of defence** (after 0014 is applied): no delete or truncate; records immutable except one final void; replacements from the same transaction only; refund limits checked at commit; archived client or project read-only; READ COMMITTED only; Projects pricing guarded once financial records exist; runtime role without DELETE.
+- **Deferred:** salary and cost services, reports, pages, exports (Batch 2).

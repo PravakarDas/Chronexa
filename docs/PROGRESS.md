@@ -943,3 +943,20 @@ Backend review (source only) of `budget-service`, `activity-service`, `options-s
 - **Correction:** the assertion now compares the exact list of `{ userId, name }` with the fixture's id and stored name (still exactly one row: the employee with visible entries; the employee without entries excluded; the Own-scope assertion already compared ids). No other hard-coded fixture names in that test. No production change.
 
 **Verification of the correction, HTTP tests, production build and browser checks: NOT RUN — Awaiting manual execution by the user.** The module is not yet fully verified.
+
+## Finance & Payment Management (branch `feat/finance-payment-management`, 2026-12-19)
+
+Plan approved with corrections (decisions D1–D27, [plans/finance.md](plans/finance.md)). Batch 2 (FN6–FN10) not started.
+
+### Batch 1 — FN1–FN5 (written, NOT RUN)
+
+- **FN1 decisions and docs:** `docs/plans/finance.md`; BUSINESS_RULES (Finance rules; open decisions 2, 3, 4 resolved, 9 partly); PERMISSIONS (Finance section; Timesheets Finance interface); DATABASE ("Finance (migration 0014)", lock order); SECURITY (Finance data; interface text).
+- **FN2 schema:** `server/modules/finance/schema.ts` (9 tables, 4 enums); guard SQL draft `db/drafts/0014_finance_custom.sql`; runtime privileges; test reset; `payment_method` reference category; active currency set (`finance_currency`, USD seeded).
+- **FN3 core:** registry module `finance` (disabled by default, depends on Projects; 12 actions; field groups revenue, fees, costs, salary, references; audit scope and redaction); scope SQL; error mapping; `lib/money.ts` (BigInt decimals); `calc.ts`.
+- **FN4 pricing:** finance settings (billing months, contract USD rate), Finance-only pricing changes after financial records (database guard on `project_pricing`; Projects maps the refusal), rate periods, task prices, amount due and contract valuation, project summary (one REPEATABLE READ snapshot). Timesheets `timeQuantitiesForFinance`: no billing Read → null billable minutes; optional range for a project; runs in the caller's transaction.
+- **FN5 ledger:** fee rules (precedence, basis, snapshots, preview), payments, refunds, exemptions, void and void + replacement, idempotency, duplicate-reference and overpayment confirmations, lists and details, Server Actions (`server/modules/finance/actions.ts`).
+- **Tests written:** `finance/tests/` — `calc.test.ts`, `database.test.ts`, `pricing.test.ts`, `fees.test.ts`, `ledger.test.ts`, `concurrency.test.ts`, `permissions.test.ts`; Timesheets `reports.test.ts` updated; registry order test updated.
+- **Migration:** 0014 **not generated**. Next: the user runs `pnpm db:generate --name finance`; Claude inspects it and appends the draft guard SQL. 0000–0013 untouched. Do not apply 0014 before manual tests, backup and restore checks.
+- **Known limits:** lock order not claimed deadlock-free; `xmin` checks fail closed inside savepoints; single-developer cost inference accepted (D26); refunds need fees Edit; voids need revenue Edit; list pages use OFFSET.
+
+**Verification: NOT RUN — Awaiting manual execution by the user.**

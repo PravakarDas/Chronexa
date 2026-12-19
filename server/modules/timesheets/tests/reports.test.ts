@@ -29,6 +29,7 @@ import {
   daysAgo,
   employeeWith,
   makeProject,
+  onTeam,
   recordTime,
   teamMember,
   timeAt,
@@ -354,18 +355,60 @@ describe("Finance interface", () => {
         }),
       ),
     ).toBe("FORBIDDEN");
+    // Without billing Read: actual minutes only (developer costs never need
+    // billing access); billable and non-billable are withheld.
     const noBilling = await employeeWith(
       [["projects.view", "all"], ...timeAt("all")],
       "No Billing Reports",
     );
-    expect(
-      await errorCode(
-        timeQuantitiesForFinance(noBilling.actor, {
-          from: daysAgo(30),
-          to: today(),
-        }),
-      ),
-    ).toBe("FIELD_FORBIDDEN");
+    const plain = await timeQuantitiesForFinance(noBilling.actor, {
+      from: daysAgo(30),
+      to: today(),
+    });
+    expect(plain.rows).toHaveLength(3);
+    for (const r of plain.rows) {
+      expect(r.durationMinutes).toBeGreaterThan(0);
+      expect(r.billableMinutes).toBeNull();
+      expect(r.nonBillableMinutes).toBeNull();
+    }
+    // A range or a project is required; a project is read whole.
+    expect(await errorCode(timeQuantitiesForFinance(w.boss.actor, {}))).toBe(
+      "VALIDATION",
+    );
+    const whole = await timeQuantitiesForFinance(w.boss.actor, {
+      projectId: w.projectId,
+    });
+    expect(whole.rows).toHaveLength(3);
+    expect(whole.complete).toBe(true);
+  });
+
+  it("one visible project is complete without projects.view All; a hidden one is not", async () => {
+    const lead = await employeeWith(
+      [["projects.view", "assigned"], ...timeAt("all"), ...BILLING_READ],
+      "Project Lead",
+    );
+    await onTeam(w.projectId, lead.user.id);
+    await recordTime(worker.actor, w.projectId, { minutes: 15 });
+    const { projectId: hidden } = await makeProject(w.boss.actor);
+    await recordTime(w.boss.actor, hidden, { minutes: 10 });
+
+    const mine = await timeQuantitiesForFinance(lead.actor, {
+      projectId: w.projectId,
+    });
+    expect(mine.rows.map((r) => r.durationMinutes)).toEqual([15]);
+    expect(mine.complete).toBe(true);
+
+    const other = await timeQuantitiesForFinance(lead.actor, {
+      projectId: hidden,
+    });
+    expect(other.rows).toEqual([]);
+    expect(other.complete).toBe(false);
+
+    const range = await timeQuantitiesForFinance(lead.actor, {
+      from: daysAgo(30),
+      to: today(),
+    });
+    expect(range.complete).toBe(false);
   });
 
   it("excludes projects outside projects.view, even at timesheets All", async () => {

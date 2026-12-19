@@ -21,7 +21,9 @@ export async function resetDatabase(): Promise<void> {
     await client.query(`
       TRUNCATE TABLE "audit_log", "employee_invitation", "employee", "role_permission", "role",
         "module_setting", "session", "account", "verification", "user",
-        "rate_limit", "time_entry_session", "time_entry", "time_budget",
+        "rate_limit", "time_entry_cost", "finance_cost_recalculation", "employee_cost_rate",
+        "finance_transaction", "finance_fee_rule", "task_price", "project_rate_period",
+        "project_finance", "finance_currency", "time_entry_session", "time_entry", "time_budget",
         "project_time_setting", "task_comment", "task_status_change", "task_dependency", "task_assignment",
         "task", "milestone", "task_status", "project_status_change", "project_zoho_application",
         "project_link", "project_pricing", "project_assignment", "project",
@@ -59,6 +61,10 @@ export async function resetDatabase(): Promise<void> {
     // IDENTITY above also restarts client_code_seq (owned by client.code).
     await client.query(
       `UPDATE "country" SET "is_active" = true, "version" = 1`,
+    );
+    // USD is seeded by migration 0014 and is always active.
+    await client.query(
+      `INSERT INTO "finance_currency" ("code") VALUES ('USD')`,
     );
     await client.query("COMMIT");
   } catch (error) {

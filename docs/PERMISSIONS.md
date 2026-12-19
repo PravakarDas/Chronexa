@@ -211,6 +211,8 @@ Module `timesheets` ("Timesheets"), optional, enabled by default, depends on `pr
 
 Without Read, these values are never returned (lists, detail, totals, reports, Finance interface), never usable as filters, and removed from activity, the global audit log and its CSV. Refusals never contain values.
 
+Finance interface (`timeQuantitiesForFinance`, changed 2026-12-19 for Finance Batch 1): needs `view_reports` and `view` at All; without billing Read it returns actual minutes with billable and non-billable minutes as `null` (it used to refuse), so developer costs never need billing Read while hourly revenue does. Its `complete` flag is true for a whole visible project (or with `projects.view` All); hidden projects are never returned.
+
 Scopes: **Own** = the employee's entries. **Assigned** = Own, plus entries of projects the employee owns or is currently on the team of. **All** = every entry. **Base, at every scope:** the entry's project must be inside the employee's `projects.view` scope (evaluated in SQL through `ScopeSubject.grantScope("projects.view")`), **or** the entry is the employee's own. The second part is the narrow historical read exception: it never allows a write (writes always lock and re-read the project inside `projects.view`), never planned hours, billing defaults, project or task reports, filters or activity, and never returns the hidden project's, task's or client's name, id or code ("Restricted project" / "Restricted task"). Task details additionally need `tasks.view` on the task with Tasks enabled; without it the task is restricted. Out-of-scope and missing entries are the same not-found.
 
 Planned hours and the billing default have no own-entry exception: reading needs `timesheets.view` (any scope), the project visible (and the task, for task values) and the field group's Read.
@@ -218,6 +220,39 @@ Planned hours and the billing default have no own-entry exception: reading needs
 Consequences of other actions: none. Team removal, employee deactivation, project owner changes and task lifecycle changes never modify time entries; entries have no owner to transfer.
 
 Pages (Batch 2, tests NOT RUN): `/timesheets`, `/timesheets/reports` and `/timesheets/entries/[id]` need `timesheets.view` (checked in the segment layout before streaming and again by each page; no sidebar check is relied on). The report choices "Employee summary" and "Team week" appear only with `view_reports`; "Task summary" only with `tasks.view`. The Time tabs of the project and task pages need `timesheets.view` in addition to the page's own permission; "Log time" needs `create` and an unarchived project and client; "Edit planned hours" appears for `plan_hours` with an editable field group; the billing default switch is shown with billing Read and enabled with `plan_hours` + billing Edit. The dashboard shows "My time" with `timesheets.view`, and team time only with `view_reports` at a `view` scope wider than Own. Pickers list only what the viewer may choose: projects in the `projects.view` scope (writable ones for entries), visible tasks of that project, employees eligible for the actor's `create` scope (entries) or with entries in the viewer's `view` scope (filters), and clients in the `clients.view` scope. Hiding a button is never the check: every action re-authorises on the server.
+
+### Finance
+
+Approved on 2026-12-19 with corrections (plan: [plans/finance.md](plans/finance.md), decisions D1–D27). Batch 1 registered (`server/core/registry/modules/finance.ts`); services written; **tests NOT RUN**. **No existing role receives these permissions**; Super Admin holds them implicitly.
+
+Module `finance` ("Finance"), optional, **disabled by default**, depends on `projects` (Tasks and Timesheets optional). Disabled: every Finance service and action refuses (`MODULE_DISABLED`); Projects pricing and time tracking are unaffected.
+
+| Action                 | Scopes             | Allows                                                                                                                                                       | Requires |
+| ---------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| `view`                 | own, assigned, all | Finance summary and ledger of projects in scope                                                                                                              | —        |
+| `record_payments`      | own, assigned, all | Record payments                                                                                                                                              | `view`   |
+| `record_refunds`       | own, assigned, all | Record refunds of payments in scope                                                                                                                          | `view`   |
+| `correct_transactions` | own, assigned, all | Void records and record corrections (with the record kind's own permission)                                                                                  | `view`   |
+| `manage_exemptions`    | own, assigned, all | Waive part or all of a known outstanding balance (with a reason)                                                                                             | `view`   |
+| `manage_pricing`       | own, assigned, all | Billing months, contract USD rate, rate periods, task prices; with `projects.update` and Projects pricing Edit, change pricing after financial records exist | `view`   |
+| `manage_fees`          | —                  | Add and deactivate fee rules (project/task rules only for projects in the `view` scope)                                                                      | `view`   |
+| `manage_currencies`    | —                  | Activate and deactivate currencies (USD always active)                                                                                                       | `view`   |
+| `manage_salaries`      | —                  | Salary periods (Batch 2)                                                                                                                                     | `view`   |
+| `recalculate_costs`    | —                  | Explicit cost recalculation (Batch 2)                                                                                                                        | `view`   |
+| `view_reports`         | —                  | Finance reports (Batch 2)                                                                                                                                    | `view`   |
+| `view_activity`        | own, assigned, all | History of Finance records of projects in scope                                                                                                              | —        |
+
+| Field group  | Sensitivity | Covers                                                                                                            |
+| ------------ | ----------- | ----------------------------------------------------------------------------------------------------------------- |
+| `revenue`    | financial   | Amounts, rates, credited amounts, contract value, amount due, balances, USD totals, task prices, billable minutes |
+| `fees`       | financial   | Actual, calculated and USD fees, rule ids, rule percentages and fixed amounts                                     |
+| `costs`      | financial   | Labour cost, cash profit and margin (Batch 2)                                                                     |
+| `salary`     | personal    | Salary periods and hourly cost (Batch 2)                                                                          |
+| `references` | internal    | Transaction references, notes, exemption and void reasons                                                         |
+
+Scopes: **Own** = projects the employee owns; **Assigned** = Own plus projects they are currently on the team of; **All** = every project. Every scope is intersected with `projects.view`; missing and out-of-scope records are the same not-found. Writes need Edit of every group they touch (a payment: revenue and fees; references only when a reference or note is given; a mandatory exemption or void reason needs no references Edit but is hidden without references Read). Without revenue Read the settlement status is withheld too. Amount due needs Projects pricing Read; hourly amounts need the Timesheets Finance interface with billing Read; task-based totals are complete only with `tasks.view` All. Warnings (duplicate reference, overpayment) consider only records in the actor's scope and are given only when the actor can know the amount due. Accepted inference (D26): a project with a single developer reveals that developer's cost basis to cost readers.
+
+Projects pricing (D27): once a project has financial records, its pricing changes only through `changeFinancePricing` (`finance.manage_pricing` + `projects.update` + Projects pricing Edit + Finance revenue Edit), enforced by a database guard; Projects' own pricing edit is refused (`FORBIDDEN`).
 
 ## Seeded roles (migration 0001)
 

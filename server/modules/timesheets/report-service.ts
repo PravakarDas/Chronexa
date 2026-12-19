@@ -13,7 +13,7 @@
 // never returned: such time is grouped as "restricted".
 import "server-only";
 import { type SQL, and, asc, eq, gt, gte, isNull, lte, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { type DbExecutor, db } from "@/db";
 import { user } from "@/db/schema";
 import {
   addDays,
@@ -25,7 +25,7 @@ import {
 import type { Actor } from "@/server/core/authz/actor";
 import { authorize, can } from "@/server/core/authz/authorize";
 import { forbidden, notFound, validation } from "@/server/core/authz/errors";
-import { assertQueryableFields, canField } from "@/server/core/authz/fields";
+import { canField } from "@/server/core/authz/fields";
 import { scopeWhere } from "@/server/core/authz/scope";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { parseInput } from "@/server/core/service-utils";
@@ -799,24 +799,41 @@ export interface FinanceTimeRow {
   taskId: string | null;
   workDate: string;
   durationMinutes: number;
-  billableMinutes: number;
-  nonBillableMinutes: number;
+  /** Only with billing Read (null otherwise). */
+  billableMinutes: number | null;
+  nonBillableMinutes: number | null;
 }
 
 /**
- * Read interface for the future Finance module: time quantities only (no
- * money). Timesheets owns minutes; Finance will own cost rates, salary
- * snapshots, currencies and profitability, keyed by entry id and version.
- * Needs timesheets.view_reports, timesheets.view at All and billing Read.
+ * Read interface for the Finance module: time quantities only (no money).
+ * Timesheets owns minutes; Finance owns cost rates, salary snapshots,
+ * currencies and profitability, keyed by entry id and version.
+ * Needs timesheets.view_reports and timesheets.view at All. Actual
+ * (duration) minutes need nothing more; billable and non-billable minutes
+ * are returned only with billing Read (null otherwise), so developer costs
+ * never require billing access and hourly charges always do.
  * Visible projects only (the own-entry exception does not apply); voided
- * entries excluded; keyset pagination by entry id. `complete` is false
- * when the reader's projects.view scope hides projects (their rows are left
- * out, never returned).
+ * entries excluded; keyset pagination by entry id. A date range (at most
+ * 366 days) is required unless `projectId` names one project, which is
+ * then read whole.
+ *
+ * `complete` (every entry of the requested projects is returned):
+ *   - projects.view All: true;
+ *   - one `projectId` the reader can see: true. Proof: at timesheets.view
+ *     All the record scope adds no condition, the base (project visible or
+ *     own entry) holds for every entry of a visible project, and the
+ *     project condition below holds for all of them; only voided entries
+ *     (never counted) are left out. Hidden tasks only null `taskId`;
+ *   - otherwise false: hidden projects' rows are left out, never returned.
+ *
+ * `exec` lets Finance read every page inside its own report transaction
+ * (one consistent snapshot); defaults to a plain query.
  */
 export async function timeQuantitiesForFinance(
   actor: Actor,
   input: unknown,
   registry: Registry = appRegistry,
+  exec: DbExecutor = db,
 ): Promise<{
   rows: FinanceTimeRow[];
   nextAfter: string | null;
@@ -827,15 +844,19 @@ export async function timeQuantitiesForFinance(
   if (viewGrant.scope !== "all") {
     throw forbidden("Finance figures need time entries at the All scope.");
   }
-  assertQueryableFields(actor, MODULE, ["billableMinutes"], registry);
+  const billing = canField(actor, MODULE, "billing", "read", registry);
   const f = parseInput(financeQuantitiesSchema, input);
-  assertRange(f.from, f.to);
+  if (f.from && f.to) assertRange(f.from, f.to);
   const scopes = viewScopes(actor, registry);
   const visibleProject = projectVisibleCondition(actor.userId, scopes.projects);
   const projectCond = sql`exists (select 1 from project where project.id = ${timeEntry.projectId}${
     visibleProject ? sql` and (${visibleProject})` : sql``
   })`;
-  const rows = await db
+  let complete = visibleProject === undefined;
+  if (!complete && f.projectId) {
+    complete = !!(await findVisibleProject(exec, actor, f.projectId, registry));
+  }
+  const rows = await exec
     .select({
       entryId: timeEntry.id,
       version: timeEntry.version,
@@ -861,7 +882,7 @@ export async function timeQuantitiesForFinance(
     .limit(FINANCE_PAGE_SIZE + 1);
   const page = rows.slice(0, FINANCE_PAGE_SIZE);
   const tasks = await visibleTasks(
-    db,
+    exec,
     actor,
     page.map((r) => r.taskId),
     registry,
@@ -870,10 +891,13 @@ export async function timeQuantitiesForFinance(
     rows: page.map((r) => ({
       ...r,
       taskId: r.taskId && tasks.has(r.taskId) ? r.taskId : null,
-      nonBillableMinutes: r.durationMinutes - r.billableMinutes,
+      billableMinutes: billing ? r.billableMinutes : null,
+      nonBillableMinutes: billing
+        ? r.durationMinutes - r.billableMinutes
+        : null,
     })),
     nextAfter:
       rows.length > FINANCE_PAGE_SIZE ? page[page.length - 1].entryId : null,
-    complete: visibleProject === undefined,
+    complete,
   };
 }

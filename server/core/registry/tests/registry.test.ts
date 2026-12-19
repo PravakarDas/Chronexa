@@ -34,6 +34,7 @@ describe("registry validation", () => {
       "projects",
       "tasks",
       "timesheets",
+      "finance",
     ]);
   });
 
