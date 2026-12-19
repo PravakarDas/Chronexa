@@ -21,7 +21,8 @@ export async function resetDatabase(): Promise<void> {
     await client.query(`
       TRUNCATE TABLE "audit_log", "employee_invitation", "employee", "role_permission", "role",
         "module_setting", "session", "account", "verification", "user",
-        "rate_limit", "time_entry_cost", "finance_cost_recalculation", "employee_cost_rate",
+        "rate_limit", "tag_commission_share", "tag_commission", "tag_commission_rule",
+        "tag_developer", "tag_status_change", "tag", "time_entry_cost", "finance_cost_recalculation", "employee_cost_rate",
         "finance_transaction", "finance_fee_rule", "task_price", "project_rate_period",
         "project_finance", "finance_currency", "time_entry_session", "time_entry", "time_budget",
         "project_time_setting", "task_comment", "task_status_change", "task_dependency", "task_assignment",

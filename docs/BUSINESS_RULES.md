@@ -101,17 +101,29 @@
   - **Display:** restricted, unknown, missing and outdated figures are named as such, never shown as 0. Contract values and charges are always labelled as calculated and kept apart from cash. Balances are given per contract currency, never converted or added across currencies.
   - **Cost snapshots:** added only by an explicit synchronisation, never by Timesheets, and never for archived projects or clients (synchronise before archiving, or restore first). A later version or a move keeps its salary period while the work date is the same; another work date takes the period in force then. No salary period = unknown, never 0; a zero salary costs 0. Any missing, outdated or unknown cost leaves the total empty with a reason.
   - **Salaries:** one active period per employee and start date, valid until the next one; corrections void and add. New salaries never change recorded costs.
-  - **Profit:** cash profit = gross payments − refunds − net marketplace fees − net processing fees − developer costs; margin on net received cash. "Contract minus costs (not final)" is separate, with its margin on the contract value. A period's profit is an estimate (cash by transaction date, costs by work date).
+  - **Profit:** cash profit = gross payments − refunds − net marketplace fees − net processing fees − developer costs; margin on net received cash. Tag commissions are not included (see "Tags"). "Contract minus costs (not final)" is separate, with its margin on the contract value. A period's profit is an estimate (cash by transaction date, costs by work date).
+- Tags (approved 2026-12-19 with corrections; plan [plans/zoho-tags-commission.md](plans/zoho-tags-commission.md), D1–D19; Batches 1 and 2 completed and tested by the user):
+  - **Module:** optional, disabled by default, depends on Projects; no automatic grants. Disabling it refuses everything and keeps the data.
+  - **Identity:** one Tagged record per customer email and Zoho application in the company; one Pending record per project, email and application. Other applications of the same customer are separate. After a disassociation a new record is allowed.
+  - **Commission:** a fixed USD amount, only for Tagged, split equally to the cent between developers chosen by hand; remaining cents in employee id order. At least one developer, also for a zero commission.
+  - **Eligibility:** when tagging, each developer is active and the project owner or a current team member. Nobody is removed or added automatically. Later changes never touch earned commissions.
+  - **Rates:** the application's rate, else the global default, in force on the tagged date. No rate refuses the tagging; an explicit zero is valid. A newer rate never changes earlier dates or recorded commissions.
+  - **Ledger:** immutable. Undo and correction are dated on the original commission date, a disassociation on its own date. Backdated corrections can therefore change the report of an earlier month.
+  - **Statuses:** Disassociated is final. Undoing a Tagged status also needs the correction permission.
+  - **Archived** projects and clients are read-only; completed and cancelled projects are not.
+  - **Finance boundary:** Finance formulas are unchanged and its cash profit **excludes** tag commissions. No payouts, payroll or settlement.
+  - **Tasks disabled:** tags linked to a task are hidden from everyone, Super Admin included, until Tasks is enabled again; the pages say so. Tags without a task keep working.
+  - **Corrections** never take an amount: the reversal and its replacement use a recorded rate. A missing rate, a zero rate and a value the viewer may not read are shown as three different things.
 - Company timezone (confirmed 2026-12-16): business dates ("today", overdue deadlines, default completion date) use `COMPANY_TIMEZONE`, default Asia/Dhaka (`lib/company-time.ts`). Timestamps stay in UTC.
 
 ## Decisions to confirm before implementing relevant module
 
-1. Duplicate tag definition: proposed email + Zoho application warning across projects, allow authorised override; clarify repeated valid tags.
+1. ~~Duplicate tag definition~~ — resolved 2026-12-19 (Tags D7): one Tagged record per email and application in the company, no override; warnings for similar records the user can see.
 2. ~~Task price rollup~~ — resolved 2026-12-19 (Finance D6): explicit parent price wins, no nested double count; project base charge for task-based projects deferred.
 3. ~~Salary cost denominator~~ — resolved 2026-12-19 (Finance D19–D20): standard monthly minutes per salary period, manual USD rate, actual duration as the cost basis.
 4. ~~Fee basis~~ — resolved 2026-12-19 (Finance D8, D10–D12, D16): per payment; marketplace on gross, processing configurable; percentage and fixed; rounded once; refunds return fees manually; exemptions separate; USD per one unit of the original currency.
 5. Client email access: proposed direct invitations by authorised client contact, no admin approval; confirm whether every contact can invite/revoke and protect last access contact.
 6. Meeting date: email-only negotiation confirmed; proposed optional manually entered confirmed date for calendar, no reminders/approval. Confirm if desired.
 7. ~~Time rollups~~ — resolved 2026-12-18 (Timesheets D4, D5): explicit planned values higher up win over child totals; billable minutes are a per-entry split of actual time. See "Timesheets" above.
-8. Commission eligibility changes after completion, re-tag and reinstatement policy; prevent duplicate reversals.
+8. ~~Commission eligibility after completion, re-tag, reinstatement~~ — resolved 2026-12-19 (Tags D6, D11, D12, D14, D18): a re-tag is a new record, earned shares never change, each commission is reversed at most once.
 9. Finance report dates — resolved 2026-12-19 (Finance D24): payments, refunds and fees by transaction date, costs by work date, completed contract values by completion date (labelled). Still open: migration interpretation of ambiguous sheet columns and visibility of client attachments. Do not assume blank amounts are zero or infer real data.

@@ -21,9 +21,10 @@ import { ProjectPricing } from "@/features/projects/components/project-pricing";
 import { ProjectTeam } from "@/features/projects/components/project-team";
 import { MilestoneList } from "@/features/tasks/components/milestone-list";
 import { ProjectTasks } from "@/features/tasks/components/project-tasks";
+import { TagsTab } from "@/features/tags/components/tags-tab";
 import { ProjectTimeTab } from "@/features/timesheets/components/time-tabs";
 import { companyToday } from "@/lib/company-time";
-import { can } from "@/server/core/authz/authorize";
+import { can, grantOf } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
 import { listFinanceActivity } from "@/server/modules/finance/activity-service";
@@ -36,6 +37,8 @@ import { listProjectActivity } from "@/server/modules/projects/activity-service"
 import { assignableEmployees } from "@/server/modules/projects/assignment-service";
 import type { DuplicateCopyOption } from "@/server/modules/projects/constants";
 import { getProject, projectFormOptions, statusOptions } from "@/server/modules/projects/project-service";
+import { tagFormContext } from "@/server/modules/tags/options-service";
+import { listTags } from "@/server/modules/tags/tag-service";
 import { listProjectMilestones } from "@/server/modules/tasks/milestone-service";
 import { projectTaskOverview } from "@/server/modules/tasks/report-service";
 import { projectTasks } from "@/server/modules/tasks/task-service";
@@ -51,8 +54,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // No placeholder tabs: Attachments adds its own when it exists.
 // Tasks and Milestones need tasks.view (Tasks module enabled); Time needs
 // timesheets.view (Timesheets module enabled; works without Tasks); Finance
-// needs finance.view for this project (Finance module enabled).
-const TABS = ["overview", "team", "tasks", "milestones", "time", "notes", "links", "pricing", "finance", "activity"] as const;
+// needs finance.view for this project (Finance module enabled); Tags needs
+// tags.view (Tags module enabled).
+const TABS = ["overview", "team", "tasks", "milestones", "time", "notes", "links", "pricing", "finance", "tags", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function first(v: string | string[] | undefined) {
@@ -160,6 +164,11 @@ export default async function ProjectPage({
         .catch(orNull)
     : null;
 
+  // Tags: tags.view inside this (visible) project (Tags module enabled).
+  const tags = can(actor, "tags.view")
+    ? await Promise.all([listTags(actor, { projectId: p.id }), tagFormContext(actor, p.id)])
+    : null;
+
   // Serialized props. Notes, pricing, links and assignments go only to
   // their own tabs; masked values are already absent from `p`.
   const {
@@ -201,7 +210,8 @@ export default async function ProjectPage({
       (t !== "milestones" || milestones !== null) &&
       (t !== "tasks" || tasks !== null) &&
       (t !== "time" || timeSummary !== null) &&
-      (t !== "finance" || finance !== null),
+      (t !== "finance" || finance !== null) &&
+      (t !== "tags" || tags !== null),
   );
   const requested = first(sp.tab) as Tab | undefined;
   const tab: Tab = requested && available.includes(requested) ? requested : "overview";
@@ -241,6 +251,7 @@ export default async function ProjectPage({
           <TabsTrigger value="links">Links ({links.length})</TabsTrigger>
           {p.fields.pricingRead && <TabsTrigger value="pricing">Pricing</TabsTrigger>}
           {finance && <TabsTrigger value="finance">Finance</TabsTrigger>}
+          {tags && <TabsTrigger value="tags">Tags</TabsTrigger>}
           {activity && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview" className="space-y-4 pt-2">
@@ -340,6 +351,17 @@ export default async function ProjectPage({
               project={{ id: p.id, label: `${p.code} · ${p.name}` }}
               pricing={p.fields.pricingRead ? (pricing ?? null) : undefined}
               today={companyToday()}
+            />
+          </TabsContent>
+        )}
+        {tags && (
+          <TabsContent value="tags" className="pt-2">
+            <TagsTab
+              project={{ id: p.id, label: `${p.code} · ${p.name}` }}
+              tags={tags[0]}
+              create={tags[1]}
+              allTasks={grantOf(actor, "tasks.view")?.scope === "all"}
+              archived={!!p.archivedAt || p.clientArchived}
             />
           </TabsContent>
         )}

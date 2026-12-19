@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pool } from "@/db";
 import { addDays, companyToday } from "@/lib/company-time";
 import { setModuleEnabled } from "@/server/modules/access/module-service";
+import { archiveClient } from "@/server/modules/clients/client-service";
 import {
   TASK_DB_MESSAGES,
   TASK_PAGE_SIZE,
@@ -632,6 +633,28 @@ describe("read and client privacy", () => {
     expect((await listTasks(own.actor)).rows.map((r) => r.client)).toEqual([
       null,
     ]);
+  });
+
+  it("tells that the client is archived, without naming a hidden client", async () => {
+    const { taskId } = await newTask();
+    const viewer = await member(
+      [
+        ["projects.view", "all"],
+        ["tasks.view", "all"],
+      ],
+      "Archive Viewer",
+    );
+    expect((await getTask(viewer.actor, taskId)).clientArchived).toBe(false);
+    await completeTask(pool, taskId);
+    await completeProject(pool, w.projectId);
+    await archiveClient(w.boss.actor, {
+      clientId: w.clientId,
+      expectedVersion: 1,
+    });
+    const d = await getTask(viewer.actor, taskId);
+    expect(d.clientArchived).toBe(true);
+    expect(d.project.archived).toBe(false);
+    expect(d.client).toBeNull();
   });
 
   it("clients.view at a narrower scope still hides the client", async () => {

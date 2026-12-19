@@ -215,7 +215,7 @@ async function reachable<T>(
       ok: false,
       code: "NETWORK",
       message:
-        "The server did not answer, so the change may or may not be saved. Keep this form open and submit it again: an unchanged payment, refund or exemption is never recorded twice.",
+        "The server did not answer, so the change may or may not be saved. Keep this form open and submit it again: the same change is never recorded twice.",
     };
   }
 }
@@ -230,28 +230,34 @@ export function useFinanceAction() {
   };
 }
 
+/** The answer of a write that may ask to confirm warnings first. */
+interface Confirmable<W extends string> {
+  needsConfirmation: boolean;
+  warnings: W[];
+  confirmationToken: string | null;
+}
+
 /**
- * Submits a ledger write. One request id per distinct body: sending the same
+ * Submits such a write. One request id per distinct body: sending the same
  * values again (double click, lost answer) replays the first result, changed
  * values are a new request. When the server asks to confirm warnings, the
  * next submit of the same values carries its token; changing anything asks
  * again.
  */
-export function useLedgerSubmit(
-  send: (
-    body: Record<string, unknown>,
-  ) => Promise<ActionResult<LedgerWriteResult>>,
-) {
+export function useConfirmedSubmit<
+  W extends string,
+  R extends Confirmable<W>,
+>(send: (body: Record<string, unknown>) => Promise<ActionResult<R>>) {
   const { run, isPending, error } = useFinanceAction();
   const request = useRef<{ key: string; id: string } | null>(null);
   const [ask, setAsk] = useState<{
     key: string;
-    warnings: LedgerWarning[];
+    warnings: W[];
     token: string | null;
   } | null>(null);
 
-  /** The new record's id, or null when nothing was recorded. */
-  async function submit(body: Record<string, unknown>): Promise<string | null> {
+  /** The result, or null when nothing was written. */
+  async function submit(body: Record<string, unknown>): Promise<R | null> {
     const key = JSON.stringify(body);
     if (request.current?.key !== key) {
       request.current = { key, id: crypto.randomUUID() };
@@ -270,17 +276,36 @@ export function useLedgerSubmit(
       });
       return null;
     }
-    return res.data.transactionId;
+    return res.data;
   }
 
   return { submit, isPending, error, ask };
 }
 
+/** A ledger write: `submit` gives the new record's id, or null. */
+export function useLedgerSubmit(
+  send: (
+    body: Record<string, unknown>,
+  ) => Promise<ActionResult<LedgerWriteResult>>,
+) {
+  const { submit, ...rest } = useConfirmedSubmit<
+    LedgerWarning,
+    LedgerWriteResult
+  >(send);
+  return {
+    ...rest,
+    submit: async (body: Record<string, unknown>) =>
+      (await submit(body))?.transactionId ?? null,
+  };
+}
+
 /** Warnings to confirm; shown until the values change. */
 export function ConfirmWarnings({
   warnings,
+  labels = WARNING_LABELS,
 }: {
-  warnings: readonly LedgerWarning[];
+  warnings: readonly string[];
+  labels?: Readonly<Record<string, string>>;
 }) {
   return (
     <div
@@ -290,7 +315,7 @@ export function ConfirmWarnings({
       <p className="font-medium">Nothing has been recorded yet.</p>
       <ul className="list-inside list-disc">
         {warnings.map((w) => (
-          <li key={w}>{WARNING_LABELS[w]}</li>
+          <li key={w}>{labels[w]}</li>
         ))}
       </ul>
       <p>Check the values, then confirm to record it anyway.</p>

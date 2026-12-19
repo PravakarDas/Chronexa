@@ -113,4 +113,21 @@ describe("server / client component boundary", () => {
       expect(isClientModule(file), file).toBe(false);
     }
   });
+
+  it("tag pages use only components from client modules", () => {
+    const pages = walk(path.join(root, "app/(dashboard)/tags")).filter((f) =>
+      f.endsWith(".tsx"),
+    );
+    expect(pages.length).toBeGreaterThan(0);
+    const shared = [
+      "components/tags-tab.tsx",
+      "components/tags-table.tsx",
+      "components/tags-nav.tsx",
+      "components/tag-widgets.tsx",
+      "components/tag-activity.tsx",
+      "lib/labels.ts",
+    ].map((n) => path.join(root, "features/tags", n));
+    expect([...pages, ...shared].flatMap(clientValueImports)).toEqual([]);
+    for (const file of shared) expect(isClientModule(file), file).toBe(false);
+  });
 });

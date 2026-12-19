@@ -282,6 +282,51 @@ The history of a project's or payment's financial records needs `view_activity` 
 
 Projects pricing (D27): once a project has financial records, its pricing changes only through `changeFinancePricing` (`finance.manage_pricing` + `projects.update` + Projects pricing Edit + Finance revenue Edit), enforced by a database guard; Projects' own pricing edit is refused (`FORBIDDEN`, neutral wording, also while Finance is disabled).
 
+### Tags
+
+Approved on 2026-12-19 with corrections (plan: [plans/zoho-tags-commission.md](plans/zoho-tags-commission.md)). Registered in `server/core/registry/modules/tags.ts`. **Backend and pages completed and tested (user, 2026-12-19).** An HTTP test for permissions revoked during a session, pages and Server Actions, was added after the branch review (NOT RUN). **No existing role receives these permissions**; Super Admin holds them implicitly.
+
+Module `tags` ("Zoho tags"), optional, **disabled by default**, depends on `projects`. Tasks and Finance are optional.
+
+| Action                 | Scopes             | Allows                                                                                      | Requires |
+| ---------------------- | ------------------ | ------------------------------------------------------------------------------------------- | -------- |
+| `view`                 | own, assigned, all | Tags in scope                                                                               | —        |
+| `create`               | assigned, all      | Pending tags in own or team projects (Assigned) or any visible project (All); Customer Edit | `view`   |
+| `update`               | assigned, all      | Task and notes; while pending also customer, application, request date and developers       | `view`   |
+| `change_status`        | assigned, all      | Every status change. **Records and reverses commissions**                                   | `view`   |
+| `correct_commissions`  | assigned, all      | Corrections (Commissions and Developers Edit); with `change_status`, undo a tagging         | `view`   |
+| `manage_rules`         | —                  | Add, retire and correct rates (Commissions Edit)                                            | `view`   |
+| `view_reports`         | —                  | Tag and commission reports, inside the `view` scope                                         | `view`   |
+| `view_activity`        | own, assigned, all | History of tags in scope                                                                    | `view`   |
+| `view_own_commissions` | —                  | The employee's own commission shares, nothing else                                          | —        |
+
+| Field group   | Sensitivity | Covers                                                                   |
+| ------------- | ----------- | ------------------------------------------------------------------------ |
+| `customer`    | personal    | Customer email                                                           |
+| `notes`       | internal    | Notes, status, correction and void reasons                               |
+| `developers`  | personal    | Selected developers                                                      |
+| `commissions` | financial   | Commission amounts, rates, report amounts; shares also need `developers` |
+
+Scopes: **Own** = tags the employee is a selected developer of; **Assigned** = Own plus tags of projects they own or are on the team of; **All** = every tag. Every scope is intersected with `projects.view` and, for a tag linked to a task, with `tasks.view`. Without task access, or with Tasks disabled, task-linked tags are hidden whole, also for Super Admin; tags without a task are not affected.
+
+Rules:
+
+- **`change_status` creates money owed, also to the person who uses it.** Grant it, `correct_commissions` and `manage_rules` only to trusted managers. The user of `change_status` does not need to read amounts.
+- **Own commissions** need `view_own_commissions`; `view` alone never opens them. The view keeps shares of projects the employee has left, marked as restricted: date, kind and own amount only.
+- A write needs Edit of every field group it sends, also when the value does not change. Changing the application needs Customer Edit too, because it repeats the duplicate check on the customer.
+- Filtering or grouping by developer needs Developers Read, by customer Customer Read, by client `clients.view`. Report totals appear only when nothing can be hidden (Tags, Projects and Tasks at All; Clients too for client reports).
+
+Pages (Batch 2, tests NOT RUN). Hiding a button is never the check: every service authorises again.
+
+| Page or part                                          | Needs                                                                      |
+| ----------------------------------------------------- | -------------------------------------------------------------------------- |
+| `/tags`, `/tags/[tagId]`, project and task Tags tabs  | `view` (the tabs also need the project or task page)                       |
+| `/tags/commissions`, dashboard "My commissions"       | `view_own_commissions` only                                                |
+| `/tags/reports`                                       | `view_reports`; the commission report also Commissions Read                |
+| `/tags/rules`                                         | `view` and Commissions Read; its forms `manage_rules` and Commissions Edit |
+| Dashboard "Pending tags"                              | `view`; counts only tags in scope                                          |
+| Status history; commission records; activity on a tag | `view`; Commissions Read (shares also Developers Read); `view_activity`    |
+
 ## Seeded roles (migration 0001)
 
 | Role                    | Grants                                                                                                                                             |

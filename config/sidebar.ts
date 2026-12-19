@@ -4,6 +4,7 @@ import {
   IconBriefcase,
   IconCash,
   IconClockHour4,
+  IconCoin,
   IconDatabase,
   IconHistory,
   IconLayoutDashboard,
@@ -13,6 +14,7 @@ import {
   IconPuzzle,
   IconSettings,
   IconShieldLock,
+  IconTags,
   IconUsers,
 } from "@tabler/icons-react";
 import { Command } from "lucide-react";
@@ -70,6 +72,18 @@ export const sidebarData: SidebarData = {
           url: "/finance",
           icon: IconCash,
           permission: "finance.view",
+        },
+        {
+          title: "Tags",
+          url: "/tags",
+          icon: IconTags,
+          permission: "tags.view",
+        },
+        {
+          title: "My commissions",
+          url: "/tags/commissions",
+          icon: IconCoin,
+          permission: "tags.view_own_commissions",
         },
       ],
     },

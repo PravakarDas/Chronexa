@@ -133,6 +133,14 @@ const ACTION_LABELS: Record<string, string> = {
   "finance.salary_voided": "Salary period voided",
   "finance.costs_synchronised": "Developer costs synchronised",
   "finance.costs_recalculated": "Developer costs recalculated",
+  "tag.created": "Tag created",
+  "tag.updated": "Tag changed",
+  "tag.status_changed": "Tag status changed",
+  "tag.commission_recorded": "Commission recorded",
+  "tag.commission_reversed": "Commission reversed",
+  "tag.commission_corrected": "Commission corrected",
+  "tag.rate_added": "Commission rate added",
+  "tag.rate_voided": "Commission rate voided",
 };
 
 export const AUDIT_ACTIONS = Object.keys(ACTION_LABELS);

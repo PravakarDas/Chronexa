@@ -12,6 +12,7 @@ import { modulesModule } from "./modules/modules";
 import { projectsModule } from "./modules/projects";
 import { rolesModule } from "./modules/roles";
 import { settingsModule } from "./modules/settings";
+import { tagsModule } from "./modules/tags";
 import { tasksModule } from "./modules/tasks";
 import { timesheetsModule } from "./modules/timesheets";
 
@@ -26,6 +27,7 @@ export const APP_MODULES = [
   tasksModule,
   timesheetsModule,
   financeModule,
+  tagsModule,
 ] as const;
 
 export const appRegistry = createRegistry(APP_MODULES);

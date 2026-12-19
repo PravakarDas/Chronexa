@@ -90,3 +90,12 @@ GRANT SELECT, INSERT, UPDATE ON TABLE "time_entry", "time_entry_session", "time_
 -- ever deleted. No DELETE or TRUNCATE grant.
 GRANT SELECT, INSERT, UPDATE ON TABLE "finance_currency", "project_finance", "project_rate_period", "task_price", "finance_fee_rule", "finance_transaction", "employee_cost_rate", "time_entry_cost" TO chronexa_app;
 GRANT SELECT, INSERT ON TABLE "finance_cost_recalculation" TO chronexa_app;
+
+-- Zoho tags and commissions (migration 0015). Commissions and their shares
+-- are insert-only; rates are inserted and voided; status history is written
+-- only by a SECURITY DEFINER trigger. Nothing is deleted except the
+-- selection of a developer on a tag (an association).
+GRANT SELECT, INSERT, UPDATE ON TABLE "tag", "tag_commission_rule" TO chronexa_app;
+GRANT SELECT, INSERT, DELETE ON TABLE "tag_developer" TO chronexa_app;
+GRANT SELECT, INSERT ON TABLE "tag_commission", "tag_commission_share" TO chronexa_app;
+GRANT SELECT ON TABLE "tag_status_change" TO chronexa_app;

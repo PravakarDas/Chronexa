@@ -588,6 +588,8 @@ export interface TaskDetail {
   };
   /** Null when the viewer cannot see this client (clients.view scope). */
   client: { id: string; code: string; name: string } | null;
+  /** Known to every viewer, like on the project: it makes the task read-only. */
+  clientArchived: boolean;
   /** The parent when the viewer can see it. */
   parent: TaskRef | null;
   /** True when the task has a parent the viewer cannot see. */
@@ -819,6 +821,7 @@ export async function getTask(
     client: row.clientVisible
       ? { id: row.clientId, code: row.clientCode, name: row.clientName }
       : null,
+    clientArchived,
     parent: parentRows[0] ?? null,
     parentHidden: t.parentTaskId !== null && parentRows.length === 0,
     level,

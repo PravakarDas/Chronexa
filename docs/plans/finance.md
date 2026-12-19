@@ -1,6 +1,6 @@
 # Finance & Payment Management — plan and final decisions
 
-Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 applied.** **Batch 2 backend (FN6, FN7, FN10 source review) and Batch 3 (FN8 pages, integrations, final source review) completed.** **Implementation and automated verification are complete** (run by the user, results in [PROGRESS.md](../PROGRESS.md)). Final review: ready to merge with the limitations listed under "Final review findings". Not confirmed: manual browser testing and verification with the production runtime role. FN9 (exports) is deferred, see "Remaining decisions".
+Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) completed and verified manually by the user; migration 0014 applied to the development database** (confirmed 2026-12-19, see [DATABASE.md](../DATABASE.md)). **Batch 2 backend (FN6, FN7, FN10 source review) and Batch 3 (FN8 pages, integrations, final source review) completed.** **Implementation and automated verification are complete** (run by the user, results in [PROGRESS.md](../PROGRESS.md)). Final review: ready to merge with the limitations listed under "Final review findings". Not confirmed: manual browser testing and verification with the production runtime role. FN9 (exports) is deferred, see "Remaining decisions".
 
 ## Batches
 
@@ -125,7 +125,7 @@ L4 (an outdated comment in `scope-sql.ts`) is corrected.
 
 Also accepted: costs of archived projects are protected by the service only ([DATABASE.md](../DATABASE.md), "Finance"); Fees Read can reveal revenue ([PERMISSIONS.md](../PERMISSIONS.md), "Finance").
 
-Before production: the deployment sequence in [DATABASE.md](../DATABASE.md), "Deploying migration 0014".
+Before production: the deployment sequence in [DATABASE.md](../DATABASE.md), "Deploying migrations 0014 and 0015".
 
 ## Remaining decisions
 

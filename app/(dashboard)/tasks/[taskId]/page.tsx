@@ -17,6 +17,7 @@ import {
   TaskOverview,
 } from "@/features/tasks/components/task-detail";
 import { TaskStatusHistory } from "@/features/tasks/components/task-history";
+import { TagsTab } from "@/features/tags/components/tags-tab";
 import { taskReadOnlyReason } from "@/features/tasks/lib/read-only";
 import { pageParam } from "@/features/tasks/lib/task-tree";
 import { TaskTimeTab } from "@/features/timesheets/components/time-tabs";
@@ -27,6 +28,8 @@ import { canField } from "@/server/core/authz/fields";
 import { projectFinanceAccess } from "@/server/modules/finance/options-service";
 import { getTaskPrice } from "@/server/modules/finance/pricing-service";
 import { taskReport } from "@/server/modules/finance/report-service";
+import { tagFormContext } from "@/server/modules/tags/options-service";
+import { listTags } from "@/server/modules/tags/tag-service";
 import { listTaskActivity } from "@/server/modules/tasks/activity-service";
 import { listTaskComments } from "@/server/modules/tasks/comment-service";
 import { taskDependencies } from "@/server/modules/tasks/dependency-service";
@@ -41,7 +44,7 @@ import { taskTimeSummary } from "@/server/modules/timesheets/report-service";
 export const metadata: Metadata = { title: "Task" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TABS = ["overview", "subtasks", "dependencies", "comments", "history", "time", "finance", "activity"] as const;
+const TABS = ["overview", "subtasks", "dependencies", "comments", "history", "time", "finance", "tags", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function first(v: string | string[] | undefined) {
@@ -119,6 +122,14 @@ export default async function TaskPage({
         .catch(orNull)
     : null;
 
+  // Tags linked to this task: tags.view (Tags module enabled).
+  const tags = can(actor, "tags.view")
+    ? await Promise.all([
+        listTags(actor, { projectId: t.project.id, taskId: t.id }),
+        tagFormContext(actor, t.project.id),
+      ])
+    : null;
+
   const { completedAt, cancelledAt, createdAt, updatedAt, assignees, ...rest } = t;
   const data: TaskDetailData = {
     ...rest,
@@ -134,7 +145,8 @@ export default async function TaskPage({
     (x) =>
       (x !== "activity" || activity !== null) &&
       (x !== "time" || timeSummary !== null) &&
-      (x !== "finance" || finance !== null),
+      (x !== "finance" || finance !== null) &&
+      (x !== "tags" || tags !== null),
   );
   const requested = first(sp.tab) as Tab | undefined;
   const tab: Tab = requested && available.includes(requested) ? requested : "overview";
@@ -167,6 +179,7 @@ export default async function TaskPage({
           <TabsTrigger value="history">Status history</TabsTrigger>
           {timeSummary && <TabsTrigger value="time">Time</TabsTrigger>}
           {finance && <TabsTrigger value="finance">Finance</TabsTrigger>}
+          {tags && <TabsTrigger value="tags">Tags</TabsTrigger>}
           {activity && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview" className="space-y-4 pt-2">
@@ -239,6 +252,18 @@ export default async function TaskPage({
               report={finance.report}
               canEditPrice={finance.access.managePricing}
               readOnlyReason={finance.access.readOnlyReason}
+            />
+          </TabsContent>
+        )}
+        {tags && (
+          <TabsContent value="tags" className="pt-2">
+            <TagsTab
+              project={{ id: t.project.id, label: `${t.project.code} · ${t.project.name}` }}
+              task={{ id: t.id, label: `${t.code} · ${t.name}` }}
+              tags={tags[0]}
+              create={tags[1]}
+              allTasks
+              archived={t.project.archived || t.clientArchived}
             />
           </TabsContent>
         )}
