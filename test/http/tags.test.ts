@@ -3,11 +3,14 @@
 // out-of-scope tags are 404; customers, notes, amounts, colleagues and hidden
 // projects never reach the browser (HTML or RSC payload), also through URL
 // filters; own commissions of a project the employee has left; archived
-// projects are read-only; project, task and dashboard integration.
+// projects and clients are read-only; project, task and dashboard integration;
+// revoked permissions stop pages and Server Actions in the same session.
 //
 // Synthetic data only; passwords are random per run and never printed.
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { hashPassword } from "better-auth/crypto";
+import { and, eq, like } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import { db, pool } from "@/db";
 import { account } from "@/db/schema";
@@ -16,16 +19,22 @@ import type { Actor } from "@/server/core/authz/actor";
 import type { Scope } from "@/server/core/registry/types";
 import { bootstrapProtectedAdmin } from "@/server/modules/access/bootstrap";
 import { setModuleEnabled } from "@/server/modules/access/module-service";
-import { createClient } from "@/server/modules/clients/client-service";
+import { rolePermission } from "@/server/modules/access/schema";
+import {
+  archiveClient,
+  createClient,
+} from "@/server/modules/clients/client-service";
 import { addAssignment } from "@/server/modules/projects/assignment-service";
 import { createProject } from "@/server/modules/projects/project-service";
 import { makeZohoApp } from "@/server/modules/projects/tests/helpers";
 import { addRate } from "@/server/modules/tags/rule-service";
 import { changeTagStatus } from "@/server/modules/tags/status-service";
 import { createTag } from "@/server/modules/tags/tag-service";
+import { countOf, tagSnapshot } from "@/server/modules/tags/tests/helpers";
 import {
   archiveProject,
   completeProject,
+  completeTask,
   removeFromTeamSql,
 } from "@/server/modules/tasks/tests/helpers";
 import { createTask } from "@/server/modules/tasks/task-service";
@@ -51,6 +60,7 @@ const password = randomBytes(18).toString("base64url");
 const users = {} as Record<Who, { id: string; email: string }>;
 const cookies = {} as Record<Who, string>;
 let superAdmin: Actor;
+let leadRoleId: string;
 let projectId: string;
 let hiddenProjectId: string;
 let archivedProjectId: string;
@@ -117,6 +127,38 @@ async function employee(
   );
   users[who] = await createEmployee(role.key, { name });
   await withPassword(users[who]);
+  return role.id;
+}
+
+/** Calls a Tags Server Action as the browser does; returns its ActionResult. */
+async function action(name: string, input: unknown, who: Who) {
+  const manifest = JSON.parse(
+    await readFile(".next/server/server-reference-manifest.json", "utf8"),
+  ) as {
+    node: Record<string, { filename?: string; exportedName?: string }>;
+  };
+  const id = Object.keys(manifest.node).find(
+    (k) =>
+      manifest.node[k].exportedName === name &&
+      manifest.node[k].filename === "server/modules/tags/actions.ts",
+  );
+  if (!id) throw new Error(`No Server Action ${name} in the build`);
+  const r = await fetch(`${baseUrl()}/tags`, {
+    method: "POST",
+    headers: {
+      accept: "text/x-component",
+      "content-type": "text/plain;charset=UTF-8",
+      "next-action": id,
+      origin: baseUrl(),
+      "x-forwarded-for": DEFAULT_CLIENT_IP,
+      cookie: cookies[who],
+    },
+    body: JSON.stringify([input]),
+    redirect: "manual",
+  });
+  const result = /\{"ok":[^\n]*\}/.exec(await r.text());
+  if (!result) throw new Error(`${name} → ${r.status} without a result`);
+  return JSON.parse(result[0]) as { ok: boolean; code?: string };
 }
 
 /**
@@ -169,7 +211,7 @@ beforeAll(async () => {
   await withPassword(sa);
   users.superAdmin = sa;
 
-  await employee("lead", [
+  leadRoleId = await employee("lead", [
     ["projects.view", "assigned"],
     ["tasks.view", "assigned"],
     ["tags.view", "assigned"],
@@ -462,6 +504,35 @@ describe("integrations", () => {
     expect(tab).not.toContain("New tag");
   });
 
+  it("an archived client makes the project's and the task's tab read-only", async () => {
+    const { clientId } = await createClient(superAdmin, {
+      type: "company",
+      name: "HTTP Tags Archived Client",
+    });
+    const { projectId: project } = await createProject(superAdmin, {
+      clientId,
+      name: "HTTP Tags Client Archived",
+    });
+    const { taskId: task } = await createTask(superAdmin, {
+      projectId: project,
+      name: "HTTP Tags Client Archived Task",
+      ownerUserId: users.superAdmin.id,
+    });
+    const tabs = [`/projects/${project}?tab=tags`, `/tasks/${task}?tab=tags`];
+    for (const p of tabs)
+      expect(await html(p, cookies.superAdmin), p).not.toContain(
+        "tags are read-only here",
+      );
+    await completeTask(pool, task);
+    await completeProject(pool, project);
+    await archiveClient(superAdmin, { clientId, expectedVersion: 1 });
+    for (const p of tabs) {
+      const tab = await html(p, cookies.superAdmin);
+      expect(tab, p).toContain("tags are read-only here");
+      expect(tab, p).not.toContain("New tag");
+    }
+  });
+
   it("with Tasks disabled, other tags work and task-linked ones are hidden", async () => {
     await setModuleEnabled(superAdmin, { moduleKey: "tasks", enabled: false });
     try {
@@ -504,6 +575,77 @@ describe("integrations", () => {
     }
     expect(await html(`/tags/${tagId}`, cookies.superAdmin)).toContain(
       CUSTOMER,
+    );
+  });
+
+  // Last: the lead has no Tags permission afterwards.
+  it("revoking the Tags permissions stops reads and writes without signing out", async () => {
+    const reject = (id: string) => ({
+      tagId: id,
+      expectedVersion: 1,
+      status: "rejected",
+      effectiveOn: companyToday(),
+      reason: "Synthetic rejection",
+    });
+    // The same session reads and writes before the revocation.
+    expect(await summary("/tags", cookies.lead)).toBe("200");
+    expect(await action("searchTagProjectsAction", {}, "lead")).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await action("changeTagStatusAction", reject(pendingId), "lead"),
+    ).toMatchObject({ ok: true });
+
+    await db
+      .delete(rolePermission)
+      .where(
+        and(
+          eq(rolePermission.roleId, leadRoleId),
+          like(rolePermission.permissionKey, "tags.%"),
+        ),
+      );
+
+    for (const p of PAGES()) {
+      expect(await summary(p, cookies.lead), p).toBe(FORBIDDEN);
+      expect(await leaks(p, "lead", VALUES), p).toEqual([]);
+    }
+    for (const p of [
+      `/projects/${projectId}?tab=tags`,
+      `/tasks/${taskId}?tab=tags`,
+    ]) {
+      expect(await summary(p, cookies.lead), p).toBe("200");
+      expect(await leaks(p, "lead", [...VALUES, "/tags/"]), p).toEqual([]);
+    }
+
+    const before = [await tagSnapshot(taskTagId), await countOf("tag")];
+    for (const [name, input] of [
+      ["searchTagProjectsAction", {}],
+      ["changeTagStatusAction", reject(taskTagId)],
+      [
+        "updateTagAction",
+        {
+          tagId: taskTagId,
+          expectedVersion: 1,
+          customerEmail: "revoked@example.test",
+        },
+      ],
+      [
+        "createTagAction",
+        {
+          requestId: randomUUID(),
+          projectId,
+          customerEmail: "revoked@example.test",
+          zohoApplicationId: randomUUID(),
+          requestedOn: "2026-02-10",
+        },
+      ],
+    ] as const)
+      expect(await action(name, input, "lead"), name).toMatchObject({
+        ok: false,
+        code: "FORBIDDEN",
+      });
+    expect([await tagSnapshot(taskTagId), await countOf("tag")]).toEqual(
+      before,
     );
   });
 });

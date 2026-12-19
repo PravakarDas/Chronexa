@@ -284,7 +284,7 @@ Projects pricing (D27): once a project has financial records, its pricing change
 
 ### Tags
 
-Approved on 2026-12-19 with corrections (plan: [plans/zoho-tags-commission.md](plans/zoho-tags-commission.md)). Registered in `server/core/registry/modules/tags.ts`. **Backend completed and tested (2026-12-19); pages written in Batch 2 (tests NOT RUN).** **No existing role receives these permissions**; Super Admin holds them implicitly.
+Approved on 2026-12-19 with corrections (plan: [plans/zoho-tags-commission.md](plans/zoho-tags-commission.md)). Registered in `server/core/registry/modules/tags.ts`. **Backend and pages completed and tested (user, 2026-12-19).** An HTTP test for permissions revoked during a session, pages and Server Actions, was added after the branch review (NOT RUN). **No existing role receives these permissions**; Super Admin holds them implicitly.
 
 Module `tags` ("Zoho tags"), optional, **disabled by default**, depends on `projects`. Tasks and Finance are optional.
 

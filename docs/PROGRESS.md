@@ -1105,11 +1105,32 @@ Plan and decisions D1–D19: [plans/zoho-tags-commission.md](plans/zoho-tags-com
 
 Finance finding M1 stays open and must be resolved before live financial operations. Batch 2 (ZT9–ZT12): see below.
 
-### Batch 2 — ZT9–ZT12, pages and integrations (written 2026-12-19)
+### Batch 2 — ZT9–ZT12, pages and integrations (completed 2026-12-19)
 
 No schema, migration or dependency change. Committed as `aa50434`.
 
-**First manual run (user, 2026-12-19):** type check, lint and production build passed; focused Tags tests 124/124 in 9 files; full suite 1452/1452 in 107 files; HTTP tests 214/217. The three failures had one cause in the fixtures of `test/http/tags.test.ts`: tags of the same client and application need the duplicate warning confirmed, the helper did not confirm it, and it returned a null id. The helper now confirms that one warning and throws when no tag was created. No production code or assertion changed. **HTTP tests after the correction and browser checks: NOT RUN — Awaiting manual execution by the user.**
+**First manual run (user, 2026-12-19):** type check, lint and production build passed; focused Tags tests 124/124 in 9 files; full suite 1452/1452 in 107 files; HTTP tests 214/217. The three failures had one cause in the fixtures of `test/http/tags.test.ts`: tags of the same client and application need the duplicate warning confirmed, the helper did not confirm it, and it returned a null id. The helper now confirms that one warning and throws when no tag was created. No production code or assertion changed.
+
+**Verification after the fixture correction (user, 2026-12-19):** passed. Where no count is given, none was reported.
+
+| Check                  | Result                                           |
+| ---------------------- | ------------------------------------------------ |
+| TypeScript             | passed                                           |
+| ESLint                 | passed                                           |
+| Focused tests          | passed (124/124 in 9 files in the first run)     |
+| Full test suite        | passed (1452/1452 in 107 files in the first run) |
+| HTTP tests             | passed after the fixture correction              |
+| Production build       | passed                                           |
+| Manual browser testing | completed successfully                           |
+
+**Branch review (2026-12-19, source review):** no Critical, High or Medium finding; four Low findings corrected:
+
+- The Tags tab of a task did not say that tags are read-only when only the client is archived (nothing could be written). `getTask` now returns `clientArchived`, as the project does, and the page uses it.
+- Tests added for an archived client with a completed, not archived project: create, edit, status change and correction are refused and nothing changes; `getTask` reports the archived client without naming a hidden one; both Tags tabs show the notice over HTTP.
+- HTTP test added for Tags permissions revoked during a session: pages, tabs and Server Actions.
+- Documentation brought up to date.
+
+**Tests, type check, lint and build after these corrections: NOT RUN — Awaiting manual execution by the user.** The results above are from before them.
 
 - **ZT9** Server Actions (`server/modules/tags/actions.ts`) and the services behind the pages: sections, offered operations, form context, pickers, filter names, rate preview, pending summary.
 - **ZT10** Pages `/tags`, `/tags/[tagId]`, `/tags/commissions`, `/tags/reports`, `/tags/rules` with their dialogs.

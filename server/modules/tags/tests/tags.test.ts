@@ -5,6 +5,7 @@ import { pool } from "@/db";
 import { addDays, companyToday } from "@/lib/company-time";
 import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
+import { archiveClient } from "../../clients/client-service";
 import { duplicateProject } from "../../projects/duplicate-service";
 import {
   archiveProject,
@@ -16,10 +17,12 @@ import {
 import {
   ALREADY_PENDING_MESSAGE,
   ALREADY_TAGGED_MESSAGE,
+  ARCHIVED_CLIENT_MESSAGE,
   ARCHIVED_PROJECT_MESSAGE,
   REVIEW_DEVELOPERS_MESSAGE,
   STALE_MESSAGE,
 } from "../errors";
+import { correctCommission } from "../status-service";
 import {
   FROZEN_MESSAGE,
   REQUEST_REUSED_MESSAGE,
@@ -148,6 +151,63 @@ describe("create", () => {
     expect(await tagSnapshot(id)).toEqual(before);
     // Still readable.
     expect(await getTag(w.boss.actor, { tagId: id })).toMatchObject({ id });
+  });
+
+  it("is read-only when only the client is archived", async () => {
+    const tagged = await taggedTag(w);
+    const pending = await newTag(w);
+    await completeProject(pool, w.projectId);
+    await archiveClient(w.boss.actor, {
+      clientId: w.clientId,
+      expectedVersion: 1,
+    });
+    const state = async () => ({
+      tags: [await tagSnapshot(tagged), await tagSnapshot(pending)],
+      rows: (
+        await pool.query(
+          `select (select archived_at from project where id = $1) as project_archived,
+                  (select count(*)::int from tag) as tags,
+                  (select count(*)::int from tag_status_change) as history,
+                  (select count(*)::int from tag_developer) as developers,
+                  (select count(*)::int from tag_commission) as commissions,
+                  (select count(*)::int from tag_commission_share) as shares,
+                  (select count(*)::int from audit_log) as audit`,
+          [w.projectId],
+        )
+      ).rows[0],
+    });
+    const before = await state();
+    expect(before.rows).toMatchObject({
+      project_archived: null,
+      tags: 2,
+      commissions: 1,
+      shares: 2,
+    });
+
+    const attempts: [string, () => Promise<unknown>][] = [
+      ["create", () => createTag(w.boss.actor, tagInput(w))],
+      ["edit pending", () => update(pending, { notes: "x" })],
+      ["edit tagged", () => update(tagged, { notes: "x" })],
+      ["tag", () => move(w.boss.actor, pending, "tagged")],
+      ["disassociate", () => move(w.boss.actor, tagged, "disassociated")],
+      [
+        "correct",
+        async () =>
+          correctCommission(w.boss.actor, {
+            tagId: tagged,
+            expectedVersion: (await tagRow(tagged)).version,
+            developerUserIds: [w.devs[0]],
+            reason: "Synthetic correction",
+          }),
+      ],
+    ];
+    for (const [name, attempt] of attempts)
+      await expect(attempt(), name).rejects.toThrow(ARCHIVED_CLIENT_MESSAGE);
+    expect(await state()).toEqual(before);
+    // Still readable.
+    expect(await getTag(w.boss.actor, { tagId: tagged })).toMatchObject({
+      id: tagged,
+    });
   });
 
   it("is not copied when a project is duplicated", async () => {

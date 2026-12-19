@@ -263,7 +263,7 @@ export default async function TaskPage({
               tags={tags[0]}
               create={tags[1]}
               allTasks
-              archived={t.project.archived}
+              archived={t.project.archived || t.clientArchived}
             />
           </TabsContent>
         )}

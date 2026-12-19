@@ -1,6 +1,6 @@
 # Zoho Tags & Commission Management — plan and final decisions
 
-Status (2026-12-19): plan approved with corrections. **Batch 1 (ZT1–ZT8, backend) completed; automated verification passed** (run by the user, results in [PROGRESS.md](../PROGRESS.md)). Migration 0015 is applied to the development database and must not be edited. Batch 2 (ZT9–ZT12) written on 2026-12-19; **verification NOT RUN**.
+Status (2026-12-19): plan approved with corrections. **Batch 1 (ZT1–ZT8, backend) completed; automated verification passed** (run by the user, results in [PROGRESS.md](../PROGRESS.md)). Migration 0015 is applied to the development database and must not be edited. **Batch 2 (ZT9–ZT12) completed on 2026-12-19; automated verification and manual browser testing passed** (run by the user). The corrections after the branch review are written; their tests are NOT RUN.
 
 ## Batches
 
