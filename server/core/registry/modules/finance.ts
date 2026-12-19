@@ -142,6 +142,7 @@ export const financeModule = defineModule({
         "usdRate",
         "amountUsd",
         "settledAmount",
+        "contractCurrency",
         "contractValue",
         "amountDue",
         "settledTotal",

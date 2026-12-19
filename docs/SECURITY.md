@@ -334,11 +334,11 @@ What the tests cover for authentication: rate limiting persists across a new aut
 
 ## Finance data (migration 0014, Finance Batch 1)
 
-Written 2026-12-19; migration 0014 not generated; tests NOT RUN.
+Written 2026-12-19; migration 0014 finalised (not applied by Claude; the user confirms the state of each database); the first test run failed and the corrected version is NOT RUN (PROGRESS.md).
 
 - **Disabled by default; no automatic grants.** Every service checks the action, the project scope (always inside `projects.view`) and the field groups; Server Actions are thin adapters.
 - **Money is never a float.** BigInt decimals in TypeScript (`lib/money.ts`), PostgreSQL `numeric` in the database, one rounding (half away from zero) at documented points; overflow refused by checks (`amount × rate < 1e15`).
-- **No inference.** Missing and out-of-scope records are the same not-found; duplicate-reference warnings look only inside the actor's scope; overpayment warnings only when the actor can see the amount due; hidden task ids are never returned (restricted flag); refusals ("exceeds what can still be refunded") never contain amounts; lists return `hasMore`, no totals.
+- **No inference.** Missing and out-of-scope records are the same not-found; duplicate-reference warnings look only inside the actor's scope; overpayment warnings only when the actor can see the amount due; hidden task ids are never returned (restricted flag); refusals ("exceeds what can still be refunded") never contain amounts; lists return `hasMore`, no totals. Without Projects pricing Read, a refused payment does not name the pricing model; price refusals and missing-amount messages never name the model or contract currency; Projects' pricing refusal does not say that financial records exist; a fee preview refuses a hidden task. Known remainder: the refusal of a payment itself shows that the project takes none.
 - **Audit privacy.** Notes, exemption reasons and void reasons are never written to the audit log (markers only) and are omitted on read; amounts are top-level keys masked by field groups; project, client, task and linked record ids only for readers who can see them.
 - **Database last line of defence** (after 0014 is applied): no delete or truncate; records immutable except one final void; replacements from the same transaction only; refund limits checked at commit; archived client or project read-only; READ COMMITTED only; Projects pricing guarded once financial records exist; runtime role without DELETE.
 - **Deferred:** salary and cost services, reports, pages, exports (Batch 2).

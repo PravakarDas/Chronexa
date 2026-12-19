@@ -409,7 +409,7 @@ export async function projectFinanceSummary(
         billingStartMonth: settings?.billingStartMonth ?? null,
         billingEndMonth: settings?.billingEndMonth ?? null,
         financeVersion: settings?.version ?? null,
-        contractValue: due.contractValue,
+        contractValue: due.complete ? due.contractValue : null,
         amountDue: due.complete ? due.amountDue : null,
         billableMinutes: due.billableMinutes,
         contractUsdRate: settings?.contractUsdRate ?? null,

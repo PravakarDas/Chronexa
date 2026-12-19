@@ -31,7 +31,11 @@ import { companyToday } from "@/lib/company-time";
 import { lockActor, type Actor } from "@/server/core/authz/actor";
 import { type Grant, authorize } from "@/server/core/authz/authorize";
 import { conflict, notFound, validation } from "@/server/core/authz/errors";
-import { assertWritableFields, maskFields } from "@/server/core/authz/fields";
+import {
+  assertWritableFields,
+  canField,
+  maskFields,
+} from "@/server/core/authz/fields";
 import { scopeSubject, scopeWhere } from "@/server/core/authz/scope";
 import { writeAudit } from "@/server/core/audit/write";
 import {
@@ -85,6 +89,9 @@ export const REQUEST_REUSED_MESSAGE =
 export const REQUEST_DONE_MESSAGE = "This request was already completed.";
 export const NOT_BILLABLE_MESSAGE =
   "Payments can only be recorded for projects priced as fixed, hourly, task-based or monthly.";
+/** Without Projects pricing Read: says nothing about the pricing. */
+export const PAYMENT_REFUSED_MESSAGE =
+  "A payment cannot be recorded for this project.";
 export const HAS_REFUNDS_MESSAGE =
   "This payment has active refunds. Void the refunds first.";
 export const EXEMPTION_UNKNOWN_MESSAGE =
@@ -149,9 +156,13 @@ function editedProps(kind: FinanceTransactionKind, d: Record<string, unknown>) {
   return props;
 }
 
-function strip<T extends Record<string, unknown>>(d: T) {
-  const { requestId: _r, confirmationToken: _c, ...rest } = d;
-  return rest;
+/** The request without its id and confirmation token (for the hash). */
+function strip(d: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(d).filter(
+      ([k]) => k !== "requestId" && k !== "confirmationToken",
+    ),
+  );
 }
 
 /** Flat audit payload (field groups mask the values per reader). */
@@ -364,8 +375,17 @@ async function buildPayment(
   registry: Registry,
 ): Promise<{ row: NewRow; ask: LedgerWriteResult | null }> {
   const pricing = await readPricing(tx, l.project.id, "share");
-  if (!pricing || !BILLABLE_MODELS.includes(pricing.pricingModel)) {
-    throw conflict(NOT_BILLABLE_MESSAGE);
+  // A correction (excludeId) stays possible after a change to a
+  // non-billable model (D18).
+  if (
+    !pricing ||
+    (excludeId === null && !BILLABLE_MODELS.includes(pricing.pricingModel))
+  ) {
+    throw conflict(
+      canField(l.me, "projects", "pricing", "read", registry)
+        ? NOT_BILLABLE_MESSAGE
+        : PAYMENT_REFUSED_MESSAGE,
+    );
   }
   const contract = pricing.currencyCode;
   notFuture(d.occurredOn);
@@ -386,7 +406,10 @@ async function buildPayment(
     settled = amount;
   } else {
     if (d.settledAmount === null) {
-      fieldError("settledAmount", `Enter the amount credited in ${contract}.`);
+      fieldError(
+        "settledAmount",
+        "Enter the amount credited in the contract currency.",
+      );
     }
     settled = money(d.settledAmount, contract, "settledAmount");
   }
@@ -541,7 +564,7 @@ async function buildRefund(
     if (d.settledAmount === null) {
       fieldError(
         "settledAmount",
-        `Enter the amount debited in ${payment.contractCurrency}.`,
+        "Enter the amount debited in the contract currency.",
       );
     }
     settled = money(d.settledAmount, payment.contractCurrency, "settledAmount");
@@ -652,13 +675,10 @@ async function insertRow(
   action: string,
   extra: Record<string, unknown> = {},
 ) {
-  const [r] = await tx
-    .insert(financeTransaction)
-    .values(row)
-    .returning({
-      id: financeTransaction.id,
-      version: financeTransaction.version,
-    });
+  const [r] = await tx.insert(financeTransaction).values(row).returning({
+    id: financeTransaction.id,
+    version: financeTransaction.version,
+  });
   await writeAudit(tx, {
     actorUserId: l.me.userId,
     actorType: "employee",

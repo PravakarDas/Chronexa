@@ -8,16 +8,20 @@ import { pool } from "@/db";
 import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import { releaseConnections } from "@/test/locks";
-import { archiveProject, cancelProject } from "../../tasks/tests/helpers";
+import {
+  archiveProject,
+  cancelProject,
+  completeProject,
+} from "../../tasks/tests/helpers";
 import {
   correctTransaction,
   getTransaction,
   listTransactions,
   recordExemption,
   recordPayment,
-  recordRefund,
   voidTransaction,
 } from "../ledger-service";
+import { changeFinancePricing } from "../pricing-service";
 import { projectFinanceSummary } from "../valuation-service";
 import {
   type FinanceWorld,
@@ -189,6 +193,7 @@ describe("payments and settlement status", () => {
   it("archived projects are read-only", async () => {
     const w = await financeWorld();
     const p = await pay(w.boss.actor, w.projectId, { amount: "100" });
+    await completeProject(pool, w.projectId);
     await archiveProject(pool, w.projectId);
     expect(
       await errorCode(recordPayment(w.boss.actor, paymentInput(w.projectId))),
@@ -399,6 +404,32 @@ describe("void and replace", () => {
     expect(num((await summary(w)).settledTotal)).toBe(120);
     const audit = await financeAudit("finance_transaction", p.transactionId!);
     expect(audit.map((a) => a.action)).toContain("finance.transaction_voided");
+  });
+
+  it("stays possible after the project became non-billable (D18)", async () => {
+    const w = await financeWorld({ agreedAmount: "1000" });
+    const p = await pay(w.boss.actor, w.projectId, { amount: "100" });
+    await changeFinancePricing(w.boss.actor, {
+      projectId: w.projectId,
+      expectedPricingVersion: 1,
+      pricingModel: "internal",
+      currencyCode: "USD",
+      agreedAmount: null,
+      hourlyRate: null,
+    });
+    const c = await correctTransaction(w.boss.actor, {
+      transactionId: p.transactionId!,
+      expectedVersion: 1,
+      reason: "Synthetic typo",
+      replacement: paymentInput(w.projectId, { amount: "90" }),
+    });
+    expect(c.transactionId).not.toBeNull();
+    expect((await txRow(p.transactionId!)).replaced_by_id).toBe(
+      c.transactionId,
+    );
+    expect(
+      await errorCode(recordPayment(w.boss.actor, paymentInput(w.projectId))),
+    ).toBe("CONFLICT");
   });
 
   it("corrects a refund within the payment's limits, excluding the original", async () => {

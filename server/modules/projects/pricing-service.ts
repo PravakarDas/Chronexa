@@ -52,14 +52,15 @@ function rethrowPricingError(e: unknown): never {
   const pg =
     (e as { cause?: { message?: string } })?.cause ??
     (e as { message?: string });
-  if (pg?.message === PRICING_FINANCE_GUARD_MESSAGES.throughFinance) {
+  if (
+    Object.values<string | undefined>(PRICING_FINANCE_GUARD_MESSAGES).includes(
+      pg?.message,
+    )
+  ) {
+    // Neutral: the actor may have no Finance access, so the refusal does not
+    // say that financial records exist.
     throw forbidden(
-      "This project has financial records, so its pricing can only be changed in Finance.",
-    );
-  }
-  if (pg?.message === PRICING_FINANCE_GUARD_MESSAGES.currency) {
-    throw conflict(
-      "The contract currency cannot change while financial records use another currency.",
+      "The pricing of this project cannot be changed here. Ask an administrator.",
     );
   }
   rethrowProjectError(e);

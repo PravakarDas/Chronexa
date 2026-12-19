@@ -16,12 +16,16 @@ import { PRICING_FINANCE_GUARD_MESSAGES } from "../../projects/pricing-service";
 import {
   type Sql,
   archiveProject,
+  completeProject,
   expectDbError,
   insertProject,
   insertTask,
+  joinTeam,
   makeWorld,
+  person,
   tx,
 } from "../../tasks/tests/helpers";
+import { daysAgo, insertEntry } from "../../timesheets/tests/helpers";
 import { FINANCE_DB_MESSAGES as M } from "../constants";
 import { FINANCE_GUARD_MESSAGES } from "../errors";
 
@@ -166,9 +170,9 @@ describe("finance_transaction constraints", () => {
   it("stores the USD value as round(amount × rate, 2)", async () => {
     const id = await insertTx(pool, {
       currency: "EUR",
-      contract: "EUR",
       amount: "100.005",
       rate: "1.1",
+      settled: "108",
     });
     const { rows } = await pool.query(
       "select amount_usd from finance_transaction where id = $1",
@@ -188,7 +192,7 @@ describe("finance_transaction constraints", () => {
       code: "23514",
     });
     await expect(
-      insertTx(pool, { currency: "EUR", contract: "EUR", rate: "0" }),
+      insertTx(pool, { currency: "EUR", rate: "0" }),
     ).rejects.toMatchObject({ code: "23514" });
     await expect(insertTx(pool, { rate: null })).rejects.toMatchObject({
       code: "23514",
@@ -199,7 +203,6 @@ describe("finance_transaction constraints", () => {
     await expect(
       insertTx(pool, {
         currency: "EUR",
-        contract: "EUR",
         amount: "999999999999999",
         rate: "2",
       }),
@@ -310,11 +313,47 @@ describe("finance_transaction guard", () => {
 
   it("archived project or client: read-only", async () => {
     const id = await insertTx(pool);
+    await completeProject(pool, projectId);
     await archiveProject(pool, projectId);
     await expect(insertTx(pool)).rejects.toMatchObject({
       message: M.archivedProject,
     });
     expectDbError(await q(voidSql(id)), "42501", M.archivedProject);
+    await pool.query(
+      "update client set status = 'inactive', deactivated_at = now(), archived_at = now() where id = $1",
+      [clientId],
+    );
+    await expect(insertTx(pool)).rejects.toMatchObject({
+      message: M.archivedClient,
+    });
+    expectDbError(await q(voidSql(id)), "42501", M.archivedClient);
+  });
+
+  it("payments, exemptions and rate periods use the project's contract currency", async () => {
+    for (const kind of ["payment", "exemption"] as const) {
+      await expect(
+        insertTx(pool, {
+          kind,
+          currency: "EUR",
+          contract: "EUR",
+          rate: kind === "payment" ? "1.1" : null,
+        }),
+      ).rejects.toMatchObject({ code: "23514", message: M.contractCurrency });
+    }
+    expectDbError(
+      await q(
+        `insert into project_rate_period (project_id, rate_kind, effective_from, amount, currency_code, created_by, updated_by)
+         values ($1, 'hourly_rate', '2026-02-01', 60, 'EUR', $2, $2)`,
+        [projectId, boss],
+      ),
+      "23514",
+      M.contractCurrency,
+    );
+    // No pricing: no contract currency, so no payment.
+    const unpriced = await insertProject(pool, clientId, boss);
+    await expect(insertTx(pool, { project: unpriced })).rejects.toMatchObject({
+      message: M.contractCurrency,
+    });
   });
 
   it("a payment with active refunds cannot be voided", async () => {
@@ -394,14 +433,14 @@ describe("refunds (direct SQL)", () => {
     );
     expectDbError(
       await tx((c) =>
-        insertTx(c, { kind: "refund", refundOf: p, amount: "1", mfee: "11" }),
+        insertTx(c, { kind: "refund", refundOf: p, amount: "20", mfee: "11" }),
       ),
       "23514",
       M.refundLimit,
     );
     expectDbError(
       await tx((c) =>
-        insertTx(c, { kind: "refund", refundOf: p, amount: "1", pfee: "4" }),
+        insertTx(c, { kind: "refund", refundOf: p, amount: "20", pfee: "4" }),
       ),
       "23514",
       M.refundLimit,
@@ -586,6 +625,11 @@ describe("Projects pricing guard", () => {
 
   it("leaves projects without financial records alone", async () => {
     expect(await tx((c) => editPricing(c))).toBeNull();
+    expectDbError(
+      await tx((c) => editPricing(c), "REPEATABLE READ"),
+      "0A000",
+      M.isolation,
+    );
   });
 
   it("after a financial record: only with project_finance written in the same transaction", async () => {
@@ -656,6 +700,55 @@ describe("cost tables (schema for Batch 2)", () => {
       "42501",
       M.noDelete,
     );
+  });
+
+  it("a snapshot matches its time entry and salary period, and is superseded once", async () => {
+    const worker = await person("Cost Worker");
+    await joinTeam(pool, projectId, worker);
+    const entry = await insertEntry(pool, { userId: worker, projectId });
+    const rate = (
+      await pool.query<{ id: string }>(
+        `insert into employee_cost_rate (user_id, effective_from, monthly_salary, salary_currency, monthly_minutes, usd_rate, created_by, updated_by)
+         values ($1, '2020-01-01', 1000, 'USD', 9600, 1, $2, $2) returning id`,
+        [worker, boss],
+      )
+    ).rows[0].id;
+    const snapshot = (minutes: number, cost: string, workDate = daysAgo(1)) =>
+      q(
+        `insert into time_entry_cost (time_entry_id, entry_version, user_id, project_id, work_date, duration_minutes, cost_rate_id, cost_usd, created_by)
+         values ($1, 1, $2, $3, $4, $5, $6, $7, $8)`,
+        [entry, worker, projectId, workDate, minutes, rate, cost, boss],
+      );
+    // 60 minutes × 1000 ÷ 9600 = 6.25.
+    expectDbError(await snapshot(60, "6.26"), "23514", M.costMismatch);
+    // Consistent with the salary, but not with the entry.
+    expectDbError(await snapshot(120, "12.5"), "23514", M.costMismatch);
+    expectDbError(
+      await snapshot(60, "6.25", daysAgo(2)),
+      "23514",
+      M.costMismatch,
+    );
+    expect(await snapshot(60, "6.25")).toBeNull();
+
+    const recalculation = (
+      await pool.query<{ id: string }>(
+        `insert into finance_cost_recalculation (from_date, to_date, reason, created_by)
+         values ('2026-01-01', '2026-01-31', 'Synthetic', $1) returning id`,
+        [boss],
+      )
+    ).rows[0].id;
+    const supersede = () =>
+      q(
+        "update time_entry_cost set superseded_at = now(), superseded_by_recalculation_id = $1 where time_entry_id = $2",
+        [recalculation, entry],
+      );
+    expectDbError(
+      await q("update time_entry_cost set cost_usd = 1"),
+      "42501",
+      M.costImmutable,
+    );
+    expect(await supersede()).toBeNull();
+    expectDbError(await supersede(), "42501", M.costImmutable);
   });
 
   it("salary periods: USD uses rate 1; minutes within a month", async () => {

@@ -51,6 +51,10 @@ import {
   voidRatePeriodSchema,
 } from "./validation";
 
+/** Neutral: the actor may not have Projects pricing Read. */
+export const PRICE_REFUSED_MESSAGE =
+  "This kind of price does not apply to this project.";
+
 function fieldError(path: string, message: string): never {
   throw validation(message, { issues: [{ path, message }] });
 }
@@ -384,11 +388,7 @@ export async function addRatePeriod(
       const pricing = await readPricing(tx, data.projectId, "share");
       const expected = data.rateKind === "hourly_rate" ? "hourly" : "monthly";
       if (pricing?.pricingModel !== expected) {
-        throw conflict(
-          data.rateKind === "hourly_rate"
-            ? "Hourly rates apply to hourly projects only."
-            : "Monthly amounts apply to monthly projects only.",
-        );
+        throw conflict(PRICE_REFUSED_MESSAGE);
       }
       const c = checkMoney(data.amount, pricing.currencyCode);
       if (!c.ok) fieldError("amount", c.message);
@@ -552,12 +552,18 @@ export async function setTaskPrice(
         .select({ projectId: task.projectId })
         .from(task)
         .where(eq(task.id, data.taskId));
-      if (!t) throw notFound("Task not found.");
+      // A task of a project out of scope is refused like a missing one.
+      if (
+        !t ||
+        !(await findProjectInScope(tx, me, grant, t.projectId, registry))
+      ) {
+        throw notFound("Task not found.");
+      }
       await lockProjectForFinance(tx, me, grant, t.projectId, registry);
       await lockVisibleTask(tx, me, t.projectId, data.taskId, registry);
       const pricing = await readPricing(tx, t.projectId, "share");
       if (pricing?.pricingModel !== "task_based") {
-        throw conflict("Task prices apply to task-based projects only.");
+        throw conflict(PRICE_REFUSED_MESSAGE);
       }
       let amount: string | null = null;
       if (data.amount !== null) {

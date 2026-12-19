@@ -68,6 +68,7 @@ export const FIN_BOSS: Grants = [
   ...TIME_BOSS,
   ...FIN_ALL,
   ...FIN_FIELDS_EDIT,
+  ["settings.view", null],
   ["settings.manage", null],
 ];
 

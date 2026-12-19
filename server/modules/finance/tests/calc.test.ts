@@ -36,15 +36,15 @@ describe("lib/money", () => {
   });
 
   it("divides with one rounding", () => {
-    expect(str(divRound(dec("100"), 3n, 4))).toBe("33.3333");
-    expect(str(divRound(dec("2"), 3n, 2))).toBe("0.67");
+    expect(str(divRound(dec("100"), BigInt(3), 4))).toBe("33.3333");
+    expect(str(divRound(dec("2"), BigInt(3), 2))).toBe("0.67");
   });
 
   it("multiplies large values without overflow or precision loss", () => {
     const v = mul(dec("999999999999999.9999"), dec("123456.123456789012"));
     expect(cmp(v, dec("0"))).toBe(1);
     expect(v).toEqual({
-      units: 9999999999999999999n * 123456123456789012n,
+      units: BigInt("9999999999999999999") * BigInt("123456123456789012"),
       scale: 16,
     });
   });
@@ -260,6 +260,30 @@ describe("task price roll-up", () => {
     ).toMatchObject({
       total: "5",
       complete: true,
+    });
+  });
+
+  it("below an explicitly priced task nothing can make the total partial", () => {
+    expect(
+      rollupTaskPrices(
+        [
+          t("a", null, "1000"),
+          t("b", "a", null),
+          t("c", "a", "5", { currency: "EUR" }),
+        ],
+        "USD",
+      ),
+    ).toMatchObject({ total: "1000", complete: true, reasons: [] });
+    // A cancelled parent does not count itself: its children do.
+    expect(
+      rollupTaskPrices(
+        [t("a", null, "1000", { cancelled: true }), t("b", "a", null)],
+        "USD",
+      ),
+    ).toMatchObject({
+      total: null,
+      complete: false,
+      reasons: ["task_price_missing"],
     });
   });
 

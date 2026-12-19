@@ -252,7 +252,7 @@ Module `finance` ("Finance"), optional, **disabled by default**, depends on `pro
 
 Scopes: **Own** = projects the employee owns; **Assigned** = Own plus projects they are currently on the team of; **All** = every project. Every scope is intersected with `projects.view`; missing and out-of-scope records are the same not-found. Writes need Edit of every group they touch (a payment: revenue and fees; references only when a reference or note is given; a mandatory exemption or void reason needs no references Edit but is hidden without references Read). Without revenue Read the settlement status is withheld too. Amount due needs Projects pricing Read; hourly amounts need the Timesheets Finance interface with billing Read; task-based totals are complete only with `tasks.view` All. Warnings (duplicate reference, overpayment) consider only records in the actor's scope and are given only when the actor can know the amount due. Accepted inference (D26): a project with a single developer reveals that developer's cost basis to cost readers.
 
-Projects pricing (D27): once a project has financial records, its pricing changes only through `changeFinancePricing` (`finance.manage_pricing` + `projects.update` + Projects pricing Edit + Finance revenue Edit), enforced by a database guard; Projects' own pricing edit is refused (`FORBIDDEN`).
+Projects pricing (D27): once a project has financial records, its pricing changes only through `changeFinancePricing` (`finance.manage_pricing` + `projects.update` + Projects pricing Edit + Finance revenue Edit), enforced by a database guard; Projects' own pricing edit is refused (`FORBIDDEN`, neutral wording, also while Finance is disabled).
 
 ## Seeded roles (migration 0001)
 

@@ -101,6 +101,8 @@ export const FINANCE_DB_MESSAGES = {
     "A correction must be replaced by a new record of the same kind and project",
   salaryReplacement:
     "A salary correction must be replaced by a new period of the same employee",
+  contractCurrency:
+    "A financial record must use the contract currency of its project",
   pricingThroughFinance:
     "Pricing of a project with financial records changes only through Finance",
   pricingCurrency:

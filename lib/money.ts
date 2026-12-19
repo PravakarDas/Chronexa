@@ -12,6 +12,11 @@ export interface Dec {
   scale: number;
 }
 
+// BigInt(n), not 0n: the project compiles to ES2017, which has no literals.
+const B0 = BigInt(0);
+const B2 = BigInt(2);
+const B10 = BigInt(10);
+
 const DEC_RE = /^(-)?(\d+)(?:\.(\d+))?$/;
 
 /** Parses a plain decimal string ("12", "-0.5", "1500.0000"). Throws on anything else. */
@@ -23,7 +28,7 @@ export function dec(s: string): Dec {
   return { units: m[1] ? -units : units, scale: frac.length };
 }
 
-const pow10 = (n: number) => 10n ** BigInt(n);
+const pow10 = (n: number) => B10 ** BigInt(n);
 
 function align(a: Dec, b: Dec): [bigint, bigint, number] {
   const s = Math.max(a.scale, b.scale);
@@ -49,18 +54,18 @@ export function cmp(a: Dec, b: Dec): -1 | 0 | 1 {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-export const ZERO: Dec = { units: 0n, scale: 0 };
+export const ZERO: Dec = { units: B0, scale: 0 };
 
 export function isZero(a: Dec): boolean {
-  return a.units === 0n;
+  return a.units === B0;
 }
 
 /** Integer division rounded half away from zero. */
 function divRoundHalfAway(n: bigint, d: bigint): bigint {
-  if (d <= 0n) throw new Error("Divisor must be positive.");
-  const neg = n < 0n;
+  if (d <= B0) throw new Error("Divisor must be positive.");
+  const neg = n < B0;
   const abs = neg ? -n : n;
-  const q = (abs * 2n + d) / (2n * d);
+  const q = (abs * B2 + d) / (B2 * d);
   return neg ? -q : q;
 }
 
@@ -90,7 +95,7 @@ export function str(a: Dec, places?: number): string {
   if (places !== undefined && cmp(v, a) !== 0 && a.scale > places) {
     throw new Error("Formatting would round; round explicitly first.");
   }
-  const neg = v.units < 0n;
+  const neg = v.units < B0;
   const digits = (neg ? -v.units : v.units)
     .toString()
     .padStart(v.scale + 1, "0");

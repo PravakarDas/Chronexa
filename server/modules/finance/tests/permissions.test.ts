@@ -14,6 +14,8 @@ import { FULL } from "../../projects/tests/helpers";
 import { blob } from "../../tasks/tests/service-helpers";
 import { recordTime } from "../../timesheets/tests/helpers";
 import {
+  NOT_BILLABLE_MESSAGE,
+  PAYMENT_REFUSED_MESSAGE,
   listTransactions,
   getTransaction,
   recordPayment,
@@ -141,9 +143,11 @@ describe("field groups", () => {
     });
     expect(s).not.toHaveProperty("amountDue");
     expect(s).not.toHaveProperty("outstanding");
+    expect(s).not.toHaveProperty("contractCurrency");
     expect(s.settlementStatus).toBeNull();
     const row = (await listTransactions(viewer.actor, {})).rows[0];
     expect(row).not.toHaveProperty("amount");
+    expect(row).not.toHaveProperty("contractCurrency");
     expect(row).not.toHaveProperty("marketplaceFee");
     expect(row).not.toHaveProperty("transactionReference");
     expect(row).not.toHaveProperty("notes");
@@ -204,6 +208,25 @@ describe("field groups", () => {
     );
     expect(r.warnings).not.toContain("overpayment");
     expect(r.transactionId).not.toBeNull();
+  });
+
+  it("a refused payment names the pricing models only to someone with pricing Read", async () => {
+    const w = await financeWorld({ pricingModel: "internal" });
+    const noPricing = await employeeWith(
+      [
+        ...FULL.filter(([k]) => k !== "projects.fields.pricing.edit"),
+        ...FIN_ALL,
+        ...FIN_FIELDS_EDIT,
+      ],
+      "No Pricing Read",
+    );
+    const input = paymentInput(w.projectId);
+    await expect(recordPayment(noPricing.actor, input)).rejects.toMatchObject({
+      message: PAYMENT_REFUSED_MESSAGE,
+    });
+    await expect(recordPayment(w.boss.actor, input)).rejects.toMatchObject({
+      message: NOT_BILLABLE_MESSAGE,
+    });
   });
 
   it("duplicate-reference warnings never reveal records outside the actor's scope", async () => {

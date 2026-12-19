@@ -132,7 +132,7 @@ export function feeFromRule(
     rule.basis === "gross" ? dec(gross) : sub(dec(gross), dec(marketplaceFee));
   let fee: Dec = ZERO;
   if (rule.percent !== null) {
-    fee = divRound(mul(basis, dec(rule.percent)), 100n, 12);
+    fee = divRound(mul(basis, dec(rule.percent)), BigInt(100), 12);
   }
   if (rule.fixedAmount !== null) fee = add(fee, dec(rule.fixedAmount));
   const rounded = round(fee, minorUnits(currency));
@@ -172,7 +172,9 @@ export interface TaskRollup {
  *  - a not cancelled leaf without a price is missing: the total is partial;
  *  - a price in another currency than the contract is never combined: it
  *    counts as missing (partial), and does not fall back to its children;
- *  - every non-cancelled priced task counts, completed or not.
+ *  - every non-cancelled priced task counts, completed or not;
+ *  - only tasks that count can make the total partial: a missing or foreign
+ *    price below an explicitly priced task changes nothing.
  * Hidden tasks are not in the input (the caller passes the viewer's tree;
  * a subtask of a hidden task arrives as top-level).
  */
@@ -191,20 +193,27 @@ export function rollupTaskPrices(
   const reasons = new Set<TaskRollup["reasons"][number]>();
   const values = new Map<string, string | null>();
 
-  const visit = (t: PricedTask, depth: number): Dec | null => {
+  const visit = (
+    t: PricedTask,
+    depth: number,
+    counted: boolean,
+  ): Dec | null => {
     if (depth > 64) throw new Error("Task tree too deep.");
     const kids = children.get(t.id) ?? [];
-    const kidValues = kids.map((k) => visit(k, depth + 1));
+    const ownPrice = !t.cancelled && t.price !== null;
+    const kidValues = kids.map((k) =>
+      visit(k, depth + 1, counted && !ownPrice),
+    );
     let v: Dec | null;
     if (!t.cancelled && t.price !== null) {
       if (t.currency !== contractCurrency) {
-        reasons.add("currency_mismatch");
+        if (counted) reasons.add("currency_mismatch");
         v = null;
       } else {
         v = dec(t.price);
       }
     } else if (!t.cancelled && kids.length === 0) {
-      reasons.add("task_price_missing");
+      if (counted) reasons.add("task_price_missing");
       v = null;
     } else {
       v = kidValues.some((k) => k === null)
@@ -219,7 +228,7 @@ export function rollupTaskPrices(
   if (roots.length === 0) {
     return { total: null, complete: false, reasons: ["price_not_set"], values };
   }
-  const rootValues = roots.map((r) => visit(r, 0));
+  const rootValues = roots.map((r) => visit(r, 0, true));
   const unknown = rootValues.some((v) => v === null);
   return {
     total: unknown
@@ -295,7 +304,7 @@ export function hourlyCharge(
       mul(dec(rate), { units: BigInt(r.billableMinutes), scale: 0 }),
     );
   }
-  return plain(divRound(total, 60n, minorUnits(currency)));
+  return plain(divRound(total, BigInt(60), minorUnits(currency)));
 }
 
 /** First days of every month from `start` to `end` inclusive (YYYY-MM-01). */

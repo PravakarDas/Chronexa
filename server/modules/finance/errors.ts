@@ -31,6 +31,8 @@ export const FINANCE_GUARD_MESSAGES: Readonly<Record<string, string>> = {
     "This payment has active refunds. Void the refunds first.",
   [M.replacement]: "This correction is not valid. Reload and try again.",
   [M.salaryReplacement]: "This correction is not valid. Reload and try again.",
+  [M.contractCurrency]:
+    "This project was changed meanwhile. Reload and try again.",
   [M.pricingThroughFinance]:
     "This project has financial records, so its pricing can only be changed in Finance.",
   [M.pricingCurrency]:

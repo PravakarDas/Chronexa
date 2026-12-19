@@ -1,6 +1,6 @@
 # Finance & Payment Management — plan and final decisions
 
-Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) written; migration 0014 not generated; every verification NOT RUN — Awaiting manual execution by the user.** Batch 2 (FN6–FN10: cost snapshot services, reports, pages, exports, review) not started.
+Status (2026-12-19): plan approved with corrections. **Batch 1 (FN1–FN5) written and corrected after the first manual run; migration 0014 finalised (guards appended); verification of the corrections NOT RUN — Awaiting manual execution by the user.** Batch 2 (FN6–FN10: cost snapshot services, reports, pages, exports, review) not started.
 
 ## Batches
 

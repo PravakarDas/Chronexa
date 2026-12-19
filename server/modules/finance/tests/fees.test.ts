@@ -7,6 +7,7 @@ import { pool } from "@/db";
 import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import { releaseConnections } from "@/test/locks";
+import { FULL } from "../../projects/tests/helpers";
 import { insertTask } from "../../tasks/tests/helpers";
 import {
   createFeeRule,
@@ -16,8 +17,11 @@ import {
 } from "../fee-service";
 import { recordPayment } from "../ledger-service";
 import {
+  FIN_ALL,
+  FIN_FIELDS_EDIT,
   type FinanceWorld,
   activate,
+  employeeWith,
   financeWorld,
   makeMarketplace,
   makePaymentMethod,
@@ -295,6 +299,28 @@ describe("rule management", () => {
       (await pool.query("select count(*)::int n from finance_transaction"))
         .rows[0].n,
     ).toBe(0);
+  });
+
+  it("the preview refuses a task the actor cannot see", async () => {
+    const w = await financeWorld();
+    const task = await insertTask(pool, w.projectId, w.boss.user.id);
+    const noTasks = await employeeWith(
+      [...FULL, ...FIN_ALL, ...FIN_FIELDS_EDIT],
+      "No Tasks",
+    );
+    const input = {
+      projectId: w.projectId,
+      taskId: task,
+      occurredOn: "2026-02-01",
+      currencyCode: "USD",
+      amount: "500",
+      marketplaceId: null,
+      paymentMethodId: null,
+    };
+    expect(await errorCode(previewFees(w.boss.actor, input))).toBe("OK");
+    expect(await errorCode(previewFees(noTasks.actor, input))).toBe(
+      "NOT_FOUND",
+    );
   });
 
   it("lists global rules and project rules in scope", async () => {

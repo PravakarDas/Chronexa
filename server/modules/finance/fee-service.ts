@@ -81,7 +81,7 @@ export async function resolveFeeRule(
   const value = kind === "marketplace" ? c.marketplaceId : c.paymentMethodId;
   if (value === null) return null;
   const matches = (
-    col: typeof financeFeeRule.projectId,
+    col: typeof financeFeeRule.projectId | typeof financeFeeRule.taskId,
     v: string | null,
   ): SQL => (v === null ? isNull(col) : or(isNull(col), eq(col, v))!);
   const [r] = await exec
@@ -155,6 +155,9 @@ export async function previewFees(
   if (!(await findProjectInScope(db, actor, grant, d.projectId, registry))) {
     throw notFound(PROJECT_NOT_FOUND);
   }
+  // A hidden task's rules must not show through the calculated fee.
+  if (d.taskId)
+    await lockVisibleTask(db, actor, d.projectId, d.taskId, registry);
   const gross = checkMoney(d.amount, d.currencyCode);
   if (!gross.ok) fieldError("amount", gross.message);
   const r = await calculateFees(
@@ -170,7 +173,17 @@ export async function previewFees(
     d.currencyCode,
     null,
   );
-  return maskFields(actor, MODULE, r, registry);
+  return maskFields(
+    actor,
+    MODULE,
+    {
+      marketplaceFeeRuleId: r.marketplaceFeeRuleId,
+      marketplaceFeeCalculated: r.marketplaceFeeCalculated,
+      processingFeeRuleId: r.processingFeeRuleId,
+      processingFeeCalculated: r.processingFeeCalculated,
+    },
+    registry,
+  );
 }
 
 /** Adds a fee rule (finance.manage_fees + fees Edit). */

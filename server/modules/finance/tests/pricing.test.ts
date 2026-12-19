@@ -4,7 +4,7 @@
 // Synthetic data only.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pool } from "@/db";
-import { errorCode, setupAccess } from "@/test/actors";
+import { actorOf, errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import { releaseConnections } from "@/test/locks";
 import { setProjectPricing } from "../../projects/pricing-service";
@@ -25,6 +25,7 @@ import {
   type FinanceWorld,
   activate,
   employeeWith,
+  enableFinance,
   financeWorld,
   pay,
 } from "./helpers";
@@ -74,6 +75,25 @@ describe("Projects pricing edits after financial records", () => {
         }),
       ),
     ).toBe("FORBIDDEN");
+  });
+
+  it("disabling Finance does not open a way around the guard; the refusal is neutral", async () => {
+    const w = await financeWorld();
+    await pay(w.boss.actor, w.projectId, { amount: "100" });
+    await enableFinance(false);
+    const boss = await actorOf(w.boss.user.id);
+    const edit = setProjectPricing(boss, {
+      projectId: w.projectId,
+      expectedPricingVersion: await pricingVersion(w.projectId),
+      pricingModel: "fixed",
+      currencyCode: "USD",
+      agreedAmount: "2000",
+      hourlyRate: null,
+    });
+    await expect(edit).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: expect.not.stringMatching(/financ|record|payment/i),
+    });
   });
 
   it("Finance changes it (versioned, audited); history is never recalculated", async () => {
