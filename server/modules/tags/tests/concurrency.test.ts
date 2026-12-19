@@ -10,6 +10,7 @@ import { releaseConnections } from "@/test/locks";
 import {
   type Sql,
   archiveProject,
+  completeProject,
   deactivateRow,
   expectDbError,
   expectNoDeadlock,
@@ -29,6 +30,7 @@ import {
   newTag,
   rateFrom,
   tagRow,
+  tagSnapshot,
   tagWorld,
   taggedTag,
 } from "./helpers";
@@ -180,12 +182,19 @@ describe("SQL races", () => {
 
   it("tagging waits for a project archive and is then refused", async () => {
     const id = await newTag(w, { developerUserIds: [w.devs[0]] });
+    // Only a closed project can be archived; a completed one still accepts
+    // tagging, so the archive alone causes the refusal.
+    await completeProject(pool, w.projectId);
+    const before = await tagSnapshot(id);
     const r = await race(
       (c) => archiveProject(c, w.projectId),
       (c) => tagSql(c, id, w.devs[0]),
     );
     expectNoDeadlock(r);
+    expect(r.first).toBeNull();
     expectDbError(r.second, "42501", M.archivedProject);
+    expect(await tagSnapshot(id)).toEqual(before);
+    expect(await ledger(id)).toEqual([]);
   });
 
   it("voiding a rate waits for a tagging that uses it", async () => {

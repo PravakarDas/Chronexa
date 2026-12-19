@@ -41,6 +41,7 @@ import {
   newTag,
   tagInput,
   tagRow,
+  tagSnapshot,
   tagWorld,
   taggedTag,
 } from "./helpers";
@@ -133,6 +134,7 @@ describe("create", () => {
     await completeProject(pool, w.projectId);
     const id = await newTag(w);
     await archiveProject(pool, w.projectId);
+    const before = await tagSnapshot(id);
     await expect(createTag(w.boss.actor, tagInput(w))).rejects.toThrow(
       ARCHIVED_PROJECT_MESSAGE,
     );
@@ -142,6 +144,8 @@ describe("create", () => {
     await expect(move(w.boss.actor, id, "tagged")).rejects.toThrow(
       ARCHIVED_PROJECT_MESSAGE,
     );
+    expect(await countOf("tag")).toBe(1);
+    expect(await tagSnapshot(id)).toEqual(before);
     // Still readable.
     expect(await getTag(w.boss.actor, { tagId: id })).toMatchObject({ id });
   });

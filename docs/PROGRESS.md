@@ -1079,6 +1079,8 @@ Plan and decisions D1–D19: [plans/zoho-tags-commission.md](plans/zoho-tags-com
 - Both reports validated the input before checking the permission; the permission now comes first.
 - Two database tests added for the first two points. The services never did either.
 
-**Verification: NOT RUN — Awaiting manual execution by the user** (type check, lint, tests, build, migration).
+**First manual run (user):** Prettier, type check, lint and build passed; HTTP tests 205/205; focused tests 159 of 162; full suite 1420 of 1423. The three failures were test setups that archived an open project, which `project_archived_closed_ck` correctly refuses. The tests now complete the project first, and also check that a refused write leaves the tag, its history, developers, ledger and audit entries unchanged. No production code or migration changed.
+
+**Verification of this correction: NOT RUN — Awaiting manual execution by the user.** Migrations 0014 and 0015 are not applied to the development database.
 
 **Migration history of the development database (read by the user, 2026-12-19):** 14 records, 0000–0013. 0011, 0012 and 0013 are applied with matching SHA-256; the 0008 mismatch is unchanged. **0014 is not recorded as applied**, which contradicts the Finance Batch 1 entry above; that entry is kept as it was reported. The outdated notes about 0011 and 0012 are corrected. Plan for 0014 and 0015: [DATABASE.md](DATABASE.md), "Applying 0014 and 0015 to the development database". No record is inserted by hand and 0014 is not edited.

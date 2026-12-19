@@ -15,6 +15,7 @@ import { pgErrorOf } from "@/test/locks";
 import {
   type Sql,
   archiveProject,
+  completeProject,
   deactivateRow,
   expectDbError,
   person,
@@ -218,6 +219,7 @@ describe("tag", () => {
 
   it("is read-only in an archived project", async () => {
     const id = await newTag(w);
+    await completeProject(pool, w.projectId);
     await archiveProject(pool, w.projectId);
     expectDbError(
       await q(

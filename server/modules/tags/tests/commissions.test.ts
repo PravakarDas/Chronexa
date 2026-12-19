@@ -7,11 +7,16 @@ import { errorCode, setupAccess } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import {
   archiveProject,
+  completeProject,
   deactivateRow,
   person,
   removeFromTeamSql,
 } from "../../tasks/tests/helpers";
-import { REVIEW_DEVELOPERS_MESSAGE, STALE_MESSAGE } from "../errors";
+import {
+  ARCHIVED_PROJECT_MESSAGE,
+  REVIEW_DEVELOPERS_MESSAGE,
+  STALE_MESSAGE,
+} from "../errors";
 import { addRate, correctRate, listRates } from "../rule-service";
 import {
   NOTHING_TO_CORRECT_MESSAGE,
@@ -34,6 +39,7 @@ import {
   newTag,
   rateFrom,
   tagRow,
+  tagSnapshot,
   tagWorld,
   taggedTag,
 } from "./helpers";
@@ -274,8 +280,12 @@ describe("corrections", () => {
     await correct(id, input);
     await expect(correct(id, input)).rejects.toThrow(STALE_MESSAGE);
     expect(await ledger(id)).toHaveLength(3);
+    await completeProject(pool, w.projectId);
     await archiveProject(pool, w.projectId);
+    const before = await tagSnapshot(id);
     expect(await errorCode(correct(id))).toBe("CONFLICT");
+    await expect(correct(id)).rejects.toThrow(ARCHIVED_PROJECT_MESSAGE);
+    expect(await tagSnapshot(id)).toEqual(before);
   });
 });
 

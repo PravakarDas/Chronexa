@@ -223,6 +223,24 @@ export async function developersOnTag(tagId: string): Promise<string[]> {
   return rows.map((r) => r.user_id);
 }
 
+/** Everything stored about a tag: a refused write must leave it equal. */
+export async function tagSnapshot(tagId: string) {
+  const { rows } = await pool.query(
+    `select to_jsonb(t) as tag,
+            (select jsonb_agg(h order by h.changed_at, h.id)
+               from tag_status_change h where h.tag_id = t.id) as history,
+            (select jsonb_agg(a order by a.id)
+               from audit_log a where a.entity_id = t.id::text) as audit
+       from tag t where t.id = $1`,
+    [tagId],
+  );
+  return {
+    ...rows[0],
+    developers: await developersOnTag(tagId),
+    ledger: await ledger(tagId),
+  };
+}
+
 /** Audit actions recorded for an entity, oldest first. */
 export async function auditActions(entityId: string): Promise<string[]> {
   const { rows } = await pool.query(
