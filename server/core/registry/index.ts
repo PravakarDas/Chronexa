@@ -9,6 +9,7 @@ import { clientsModule } from "./modules/clients";
 import { employeesModule } from "./modules/employees";
 import { financeModule } from "./modules/finance";
 import { modulesModule } from "./modules/modules";
+import { portalModule } from "./modules/portal";
 import { projectsModule } from "./modules/projects";
 import { rolesModule } from "./modules/roles";
 import { settingsModule } from "./modules/settings";
@@ -28,6 +29,7 @@ export const APP_MODULES = [
   timesheetsModule,
   financeModule,
   tagsModule,
+  portalModule,
 ] as const;
 
 export const appRegistry = createRegistry(APP_MODULES);

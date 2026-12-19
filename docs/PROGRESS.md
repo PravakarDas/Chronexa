@@ -1143,3 +1143,15 @@ No schema, migration or dependency change. Committed as `aa50434`.
 **Known limitations:** tagging again after an undo needs developers who are eligible now; a pending tag can still be tagged after its application was deactivated; with Tasks disabled, task-linked tags are hidden; a duplicate refusal tells that a record exists, not where; corrections change earlier months; equal shares allow inference; `change_status` can earn its user a commission; Finance profit excludes commissions; deadlocks are rolled back and can be retried, not excluded.
 
 **Earlier state, before 0014 and 0015 were applied (read by the user, 2026-12-19):** 14 records, 0000–0013. 0011, 0012 and 0013 are applied with matching SHA-256; the 0008 mismatch is unchanged. **0014 is not recorded as applied**, which contradicts the Finance Batch 1 entry above; that entry is kept as it was reported. The outdated notes about 0011 and 0012 are corrected. No record is inserted by hand and 0014 is not edited.
+
+## Client Portal (Module 13, branch `feat/client-portal-meeting-requests`, 2026-12-19)
+
+### Phase 13.1 — database, registry, permissions
+
+- Migration 0016 (`0016_client_portal_foundation`): five portal tables, `client.portal_enabled`, `project.visibility`, portal guards, and narrow visibility-only exceptions in four existing guards. Details: [DATABASE.md](DATABASE.md), "Client portal foundation".
+- Optional module `portal` (off by default) and three publishing permissions; no role receives them. Details: [PERMISSIONS.md](PERMISSIONS.md), "Portal and client visibility".
+- Audit actor type `portal` (type only; the column is text). Runtime grants for the new tables.
+- Owner decision: task and milestone visibility may change in completed and cancelled projects (not archived ones); restoring a client never restores its portal.
+- Tests: `server/modules/portal/tests/{database,permissions}.test.ts`, `server/core/registry/tests/registry.test.ts`.
+- Not started: Phase 13.2 and later (services, pages, emails, login).
+- Verification (run by Claude at the user's request, 2026-12-19): type check and lint passed; full suite 1492/1492 in 109 files; production build passed; HTTP suite 219/219 in 9 files. Migration 0016 applied to the local development database with a matching SHA-256 (`63ab9da0…`), so the file must not be edited; backup `chronexa-before-client-portal-20261219-231020.dump` (restore not tested). Not deployed.

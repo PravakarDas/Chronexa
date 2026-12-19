@@ -327,6 +327,21 @@ Pages (Batch 2, tests NOT RUN). Hiding a button is never the check: every servic
 | Dashboard "Pending tags"                              | `view`; counts only tags in scope                                          |
 | Status history; commission records; activity on a tag | `view`; Commissions Read (shares also Developers Read); `view_activity`    |
 
+### Portal and client visibility (Phase 13.1)
+
+Module `portal` ("Portal"), optional, **disabled by default**, depends on `projects`. Tasks and Timesheets are optional. Registered only: no page or service uses these permissions yet, and switching the module on has no effect before Phase 13.2.
+
+| Permission                          | Allows                                                                         | Requires                  |
+| ----------------------------------- | ------------------------------------------------------------------------------ | ------------------------- |
+| `portal.view`                       | See the portal access of clients in scope                                      | —                         |
+| `portal.manage_access`              | Enable or disable the portal for a client; grant, deactivate and remove access | `portal.view`             |
+| `portal.revoke_sessions`            | Sign out a client's portal users                                               | `portal.view`             |
+| `projects.manage_visibility`        | Show a project in the portal or hide it, including hiding an archived project  | `projects.view`           |
+| `tasks.manage_visibility`           | Show or hide tasks                                                             | `tasks.view`              |
+| `tasks.manage_milestone_visibility` | Show or hide milestones                                                        | `tasks.manage_milestones` |
+
+No existing role receives them; Super Admin holds them implicitly. Until Phase 13.2 enforces them, `tasks.create`, `tasks.update` and `tasks.manage_milestones` still change task and milestone visibility as before. Portal clients are not employees and hold no role or permission.
+
 ## Seeded roles (migration 0001)
 
 | Role                    | Grants                                                                                                                                             |

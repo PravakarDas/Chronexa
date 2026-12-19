@@ -113,6 +113,13 @@
       "when": 1797671453174,
       "tag": "0015_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797699964448,
+      "tag": "0016_client_portal_foundation",
+      "breakpoints": true
     }
   ]
 }

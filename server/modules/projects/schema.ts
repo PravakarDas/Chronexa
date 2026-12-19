@@ -17,7 +17,8 @@
 // - New projects need an active, non-archived client; reopening needs the
 //   same. Projects of an archived client, and archived projects, are
 //   read-only together with every child row (assignments, pricing, links,
-//   Zoho applications). Triggers lock the client, then the project, FOR
+//   Zoho applications). One exception (migration 0016): an archived project
+//   can be hidden from the client portal. Triggers lock the client, then the project, FOR
 //   SHARE (the same order as the services).
 // - Nothing here is deleted or truncated, except rows of
 //   project_zoho_application (an association only; the reference item stays).
@@ -92,7 +93,7 @@ export const projectPricingModel = pgEnum("project_pricing_model", [
 export type ProjectPricingModel =
   (typeof projectPricingModel.enumValues)[number];
 
-/** Explicit visibility of project content (links now, attachments later). */
+/** Explicit client visibility of projects and their content. */
 export const recordVisibility = pgEnum("record_visibility", [
   "internal",
   "client_visible",
@@ -235,6 +236,9 @@ export const project = pgTable(
     }),
     // Protected field group projects.internal_notes; never audited as text.
     cancellationReason: varchar("cancellation_reason", { length: 1000 }),
+    // Client portal visibility. An archived project can only be hidden
+    // (guard trigger, migration 0016).
+    visibility: recordVisibility("visibility").default("internal").notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     archivedBy: uuid("archived_by").references(() => user.id, {
       onDelete: "set null",

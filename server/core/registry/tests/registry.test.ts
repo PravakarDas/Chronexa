@@ -36,6 +36,7 @@ describe("registry validation", () => {
       "timesheets",
       "finance",
       "tags",
+      "portal",
     ]);
   });
 
@@ -171,6 +172,8 @@ describe("registry validation", () => {
       "cancel",
       "manage_dependencies",
       "manage_milestones",
+      "manage_visibility",
+      "manage_milestone_visibility",
       "manage_statuses",
       "comment",
       "view_activity",
@@ -339,6 +342,51 @@ describe("registry validation", () => {
       taskId: "task",
       replacedByEntryId: "time_entry",
     });
+  });
+
+  it("registers Portal as an optional module, off by default, on Projects only", () => {
+    const m = appRegistry.getModule("portal")!;
+    expect(m.core).toBe(false);
+    expect(m.dependsOn).toEqual(["projects"]);
+    expect(m.actions.view.requires).toBeUndefined();
+    expect(m.actions.manage_access.requires).toEqual(["view"]);
+    expect(m.actions.revoke_sessions.requires).toEqual(["view"]);
+    expect(Object.keys(m.actions)).toHaveLength(3);
+
+    const enabled = (...settings: [string, boolean][]) =>
+      resolveEnabledModules(appRegistry, new Map(settings));
+    expect(enabled().has("portal")).toBe(false);
+    expect(enabled(["portal", true]).has("portal")).toBe(true);
+    for (const off of ["projects", "clients"]) {
+      expect(enabled(["portal", true], [off, false]).has("portal")).toBe(false);
+    }
+    // Tasks, Timesheets and Finance are neither needed nor switched on.
+    const alone = enabled(
+      ["portal", true],
+      ["tasks", false],
+      ["timesheets", false],
+    );
+    expect(alone.has("portal")).toBe(true);
+    for (const other of ["tasks", "timesheets", "finance"]) {
+      expect(alone.has(other), other).toBe(false);
+    }
+  });
+
+  it("registers the publishing permissions with their prerequisites, visible to the role editor", () => {
+    const actions = appRegistry
+      .toView()
+      .modules.flatMap((m) => m.actions.map((a) => [a.key, a] as const));
+    const view = new Map(actions);
+    for (const [key, requires] of [
+      ["portal.view", []],
+      ["portal.manage_access", ["view"]],
+      ["portal.revoke_sessions", ["view"]],
+      ["projects.manage_visibility", ["view"]],
+      ["tasks.manage_visibility", ["view"]],
+      ["tasks.manage_milestone_visibility", ["manage_milestones"]],
+    ] as const) {
+      expect(view.get(key), key).toMatchObject({ scopes: null, requires });
+    }
   });
 
   it("disabling Projects or Clients disables Timesheets; disabling Tasks does not", () => {

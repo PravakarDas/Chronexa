@@ -81,6 +81,16 @@ export const tasksModule = defineModule({
         "Create, edit, reorder, complete, cancel and reopen project milestones.",
       requires: ["view"],
     },
+    manage_visibility: {
+      label: "Manage task client visibility",
+      description: "Show tasks in the client portal or hide them.",
+      requires: ["view"],
+    },
+    manage_milestone_visibility: {
+      label: "Manage milestone client visibility",
+      description: "Show milestones in the client portal or hide them.",
+      requires: ["manage_milestones"],
+    },
     manage_statuses: {
       label: "Manage statuses",
       description:

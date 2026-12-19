@@ -99,3 +99,9 @@ GRANT SELECT, INSERT, UPDATE ON TABLE "tag", "tag_commission_rule" TO chronexa_a
 GRANT SELECT, INSERT, DELETE ON TABLE "tag_developer" TO chronexa_app;
 GRANT SELECT, INSERT ON TABLE "tag_commission", "tag_commission_share" TO chronexa_app;
 GRANT SELECT ON TABLE "tag_status_change" TO chronexa_app;
+
+-- Client portal (migration 0016). Identities and access records are
+-- deactivated or removed by status, never deleted (guard triggers as well).
+GRANT SELECT, INSERT, UPDATE ON TABLE "portal_identity", "portal_access" TO chronexa_app;
+-- Tokens, sessions and counters are deleted once expired.
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE "portal_login_token", "portal_session", "portal_rate_limit" TO chronexa_app;
