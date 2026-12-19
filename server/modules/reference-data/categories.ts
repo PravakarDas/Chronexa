@@ -25,6 +25,13 @@ export const REFERENCE_CATEGORIES = {
     singular: "Zoho application",
     description: "Zoho products a project works with.",
   },
+  // Finance (migration 0014): how a payment was received. Starts empty.
+  payment_method: {
+    label: "Payment methods",
+    singular: "Payment method",
+    description:
+      "How payments are received, such as a bank or a payment service.",
+  },
 } as const;
 
 export type ReferenceCategory = keyof typeof REFERENCE_CATEGORIES;

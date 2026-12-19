@@ -25,7 +25,7 @@ export type PickerLoad = (
   | { ok: false; message: string }
 >;
 
-function toLoad<T>(
+export function toLoad<T>(
   call: (q: string, page: number) => Promise<ActionResult<PickerPage<T>>>,
   map: (row: T) => PickerOption,
 ): PickerLoad {

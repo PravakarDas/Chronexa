@@ -465,13 +465,22 @@ export const plannedActivitySchema = z.object({
 
 export const financeQuantitiesSchema = z
   .object({
-    from: isoDateSchema,
-    to: isoDateSchema,
+    /** Required (with `to`) unless `projectId` is given. */
+    from: optionalIsoDate,
+    to: optionalIsoDate,
     projectId: optionalId,
     /** Keyset cursor: the last entry id of the previous page. */
     after: optionalId,
   })
-  .refine((v) => v.from <= v.to, {
+  .refine((v) => (v.from === null) === (v.to === null), {
+    message: "Give both dates or neither.",
+    path: ["to"],
+  })
+  .refine((v) => v.from !== null || v.projectId !== null, {
+    message: "Choose a date range or a project.",
+    path: ["from"],
+  })
+  .refine((v) => v.from === null || v.to === null || v.from <= v.to, {
     message: "The start date must not be after the end date.",
     path: ["to"],
   });

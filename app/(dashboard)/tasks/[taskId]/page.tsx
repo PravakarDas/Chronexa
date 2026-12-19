@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/features/access/components/page-header";
+import { TaskFinanceTab } from "@/features/finance/components/task-finance-tab";
 import { TaskActivity } from "@/features/tasks/components/task-activity";
 import { TaskAssignees } from "@/features/tasks/components/task-assignees";
 import { TaskComments } from "@/features/tasks/components/task-comments";
@@ -22,6 +23,10 @@ import { TaskTimeTab } from "@/features/timesheets/components/time-tabs";
 import { can } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
+import { canField } from "@/server/core/authz/fields";
+import { projectFinanceAccess } from "@/server/modules/finance/options-service";
+import { getTaskPrice } from "@/server/modules/finance/pricing-service";
+import { taskReport } from "@/server/modules/finance/report-service";
 import { listTaskActivity } from "@/server/modules/tasks/activity-service";
 import { listTaskComments } from "@/server/modules/tasks/comment-service";
 import { taskDependencies } from "@/server/modules/tasks/dependency-service";
@@ -36,7 +41,7 @@ import { taskTimeSummary } from "@/server/modules/timesheets/report-service";
 export const metadata: Metadata = { title: "Task" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TABS = ["overview", "subtasks", "dependencies", "comments", "history", "time", "activity"] as const;
+const TABS = ["overview", "subtasks", "dependencies", "comments", "history", "time", "finance", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function first(v: string | string[] | undefined) {
@@ -100,6 +105,20 @@ export default async function TaskPage({
       ])
     : [null, null, null, null];
 
+  // Finance: finance.view for this task's project (Finance module enabled).
+  const finance = can(actor, "finance.view")
+    ? await projectFinanceAccess(actor, t.project.id)
+        .then(async (access) => {
+          const [price, report] = await Promise.all([
+            canField(actor, "finance", "revenue", "read") ? getTaskPrice(actor, { taskId: t.id }) : null,
+            can(actor, "finance.view_reports") ? taskReport(actor, { projectId: t.project.id }) : null,
+          ]);
+          // Only this task's row leaves the server.
+          return { access, price, report: report?.tasks.find((r) => r.taskId === t.id) ?? null };
+        })
+        .catch(orNull)
+    : null;
+
   const { completedAt, cancelledAt, createdAt, updatedAt, assignees, ...rest } = t;
   const data: TaskDetailData = {
     ...rest,
@@ -112,7 +131,10 @@ export default async function TaskPage({
   const canUnassign = !readOnly && can(actor, "tasks.assign");
 
   const available: Tab[] = TABS.filter(
-    (x) => (x !== "activity" || activity !== null) && (x !== "time" || timeSummary !== null),
+    (x) =>
+      (x !== "activity" || activity !== null) &&
+      (x !== "time" || timeSummary !== null) &&
+      (x !== "finance" || finance !== null),
   );
   const requested = first(sp.tab) as Tab | undefined;
   const tab: Tab = requested && available.includes(requested) ? requested : "overview";
@@ -144,6 +166,7 @@ export default async function TaskPage({
           <TabsTrigger value="comments">Comments ({comments.comments.filter((c) => !c.removed).length})</TabsTrigger>
           <TabsTrigger value="history">Status history</TabsTrigger>
           {timeSummary && <TabsTrigger value="time">Time</TabsTrigger>}
+          {finance && <TabsTrigger value="finance">Finance</TabsTrigger>}
           {activity && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview" className="space-y-4 pt-2">
@@ -205,6 +228,17 @@ export default async function TaskPage({
               // Completed or cancelled tasks still take late time (a warning); archived projects do not.
               canLog={can(actor, "timesheets.create") && !t.project.archived}
               plannedActivity={plannedActivity}
+            />
+          </TabsContent>
+        )}
+        {finance && (
+          <TabsContent value="finance" className="pt-2">
+            <TaskFinanceTab
+              taskId={t.id}
+              price={finance.price}
+              report={finance.report}
+              canEditPrice={finance.access.managePricing}
+              readOnlyReason={finance.access.readOnlyReason}
             />
           </TabsContent>
         )}

@@ -121,17 +121,14 @@ export function verifyConfirmationToken(
   if (!/^[0-9a-z]{1,12}$/.test(issued) || !/^[A-Za-z0-9_-]{22}$/.test(nonce))
     return false;
   const issuedAt = Number.parseInt(issued, 36);
-  if (!Number.isSafeInteger(issuedAt)) return false;
+  // Canonical only: no leading zeros (the MAC covers the parsed value).
+  if (!Number.isSafeInteger(issuedAt) || issuedAt.toString(36) !== issued)
+    return false;
   if (issuedAt > now + CLOCK_SKEW_MS || now - issuedAt > CONFIRMATION_TTL_MS)
     return false;
-  let givenMac: Buffer;
-  try {
-    givenMac = Buffer.from(given, "base64url");
-  } catch {
-    return false;
-  }
-  const expected = mac(b, issuedAt, nonce);
-  return (
-    givenMac.length === expected.length && timingSafeEqual(givenMac, expected)
-  );
+  if (!/^[A-Za-z0-9_-]{43}$/.test(given)) return false;
+  // Compared as text: several Base64URL texts decode to the same 32 bytes,
+  // and only the one that was issued is valid.
+  const expected = mac(b, issuedAt, nonce).toString("base64url");
+  return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
 }

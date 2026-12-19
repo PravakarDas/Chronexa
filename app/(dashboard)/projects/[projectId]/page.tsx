@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/features/access/components/page-header";
+import { ProjectFinanceTab } from "@/features/finance/components/project-finance-tab";
+import { labelIds } from "@/features/finance/components/transactions-table";
 import { ProjectActivity } from "@/features/projects/components/project-activity";
 import {
   InactiveOwnerNotice,
@@ -20,9 +22,16 @@ import { ProjectTeam } from "@/features/projects/components/project-team";
 import { MilestoneList } from "@/features/tasks/components/milestone-list";
 import { ProjectTasks } from "@/features/tasks/components/project-tasks";
 import { ProjectTimeTab } from "@/features/timesheets/components/time-tabs";
+import { companyToday } from "@/lib/company-time";
 import { can } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
+import { listFinanceActivity } from "@/server/modules/finance/activity-service";
+import { listTransactions } from "@/server/modules/finance/ledger-service";
+import { financeLabels, projectFinanceAccess } from "@/server/modules/finance/options-service";
+import { listRatePeriods } from "@/server/modules/finance/pricing-service";
+import { projectReport } from "@/server/modules/finance/report-service";
+import { projectFinanceSummary } from "@/server/modules/finance/valuation-service";
 import { listProjectActivity } from "@/server/modules/projects/activity-service";
 import { assignableEmployees } from "@/server/modules/projects/assignment-service";
 import type { DuplicateCopyOption } from "@/server/modules/projects/constants";
@@ -39,10 +48,11 @@ export const metadata: Metadata = { title: "Project" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// No placeholder tabs: Attachments and Finance add theirs when they exist.
+// No placeholder tabs: Attachments adds its own when it exists.
 // Tasks and Milestones need tasks.view (Tasks module enabled); Time needs
-// timesheets.view (Timesheets module enabled; works without Tasks).
-const TABS = ["overview", "team", "tasks", "milestones", "time", "notes", "links", "pricing", "activity"] as const;
+// timesheets.view (Timesheets module enabled; works without Tasks); Finance
+// needs finance.view for this project (Finance module enabled).
+const TABS = ["overview", "team", "tasks", "milestones", "time", "notes", "links", "pricing", "finance", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 function first(v: string | string[] | undefined) {
@@ -120,6 +130,36 @@ export default async function ProjectPage({
       ? "This project's client is archived: its time is read-only."
       : null;
 
+  // Finance: finance.view may have a narrower scope than projects.view
+  // (not found = no tab). With reports access one project report row has
+  // every figure of the summary plus costs and profit.
+  const finance = can(actor, "finance.view")
+    ? await projectFinanceAccess(actor, p.id)
+        .then(async (access) => {
+          const [report, rates, transactions, financeActivity] = await Promise.all([
+            can(actor, "finance.view_reports")
+              ? projectReport(actor, { projectId: p.id }).then((r) => r.rows[0] ?? null)
+              : projectFinanceSummary(actor, { projectId: p.id }),
+            listRatePeriods(actor, { projectId: p.id }),
+            listTransactions(actor, { projectId: p.id }),
+            can(actor, "finance.view_activity")
+              ? listFinanceActivity(actor, { projectId: p.id, page: pageOf(first(sp.fpage)) }).catch(orNull)
+              : Promise.resolve(null),
+          ]);
+          return (
+            report && {
+              access,
+              figures: report,
+              rates,
+              transactions,
+              activity: financeActivity,
+              labels: await financeLabels(actor, labelIds(transactions.rows)),
+            }
+          );
+        })
+        .catch(orNull)
+    : null;
+
   // Serialized props. Notes, pricing, links and assignments go only to
   // their own tabs; masked values are already absent from `p`.
   const {
@@ -160,7 +200,8 @@ export default async function ProjectPage({
       (t !== "activity" || activity !== null) &&
       (t !== "milestones" || milestones !== null) &&
       (t !== "tasks" || tasks !== null) &&
-      (t !== "time" || timeSummary !== null),
+      (t !== "time" || timeSummary !== null) &&
+      (t !== "finance" || finance !== null),
   );
   const requested = first(sp.tab) as Tab | undefined;
   const tab: Tab = requested && available.includes(requested) ? requested : "overview";
@@ -199,6 +240,7 @@ export default async function ProjectPage({
           <TabsTrigger value="notes">Notes</TabsTrigger>
           <TabsTrigger value="links">Links ({links.length})</TabsTrigger>
           {p.fields.pricingRead && <TabsTrigger value="pricing">Pricing</TabsTrigger>}
+          {finance && <TabsTrigger value="finance">Finance</TabsTrigger>}
           {activity && <TabsTrigger value="activity">Activity</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview" className="space-y-4 pt-2">
@@ -289,6 +331,16 @@ export default async function ProjectPage({
         {p.fields.pricingRead && (
           <TabsContent value="pricing" className="pt-2">
             <ProjectPricing projectId={p.id} pricing={pricing ?? null} canEdit={p.allowed.editPricing} />
+          </TabsContent>
+        )}
+        {finance && (
+          <TabsContent value="finance" className="pt-2">
+            <ProjectFinanceTab
+              {...finance}
+              project={{ id: p.id, label: `${p.code} · ${p.name}` }}
+              pricing={p.fields.pricingRead ? (pricing ?? null) : undefined}
+              today={companyToday()}
+            />
           </TabsContent>
         )}
         {activity && (

@@ -79,7 +79,7 @@ describe("permissions", () => {
 
 describe("items", () => {
   it("rejects unknown categories and invalid labels", async () => {
-    expect(await errorCode(item("Something", "payment_method"))).toBe(
+    expect(await errorCode(item("Something", "unsupported_category"))).toBe(
       "VALIDATION",
     );
     expect(await errorCode(item("   "))).toBe("VALIDATION");

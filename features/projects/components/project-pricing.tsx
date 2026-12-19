@@ -21,6 +21,7 @@ import {
   formatAmount,
   toInputAmount,
 } from "@/lib/currency";
+import type { ActionResult } from "@/server/core/action-result";
 import { setProjectPricingAction } from "@/server/modules/projects/actions";
 import { PRICING_MODEL_RULES, PRICING_MODELS } from "@/server/modules/projects/constants";
 import type { ProjectPricingModel } from "@/server/modules/projects/schema";
@@ -38,10 +39,13 @@ export function ProjectPricing({
   projectId,
   pricing,
   canEdit,
+  save = setProjectPricingAction,
 }: {
   projectId: string;
   pricing: PricingData | null;
   canEdit: boolean;
+  /** Finance passes its own action: the only way once financial records exist. */
+  save?: (input: unknown) => Promise<ActionResult<{ version: number }>>;
 }) {
   const { run, isPending, error } = useServerAction();
   const [editing, setEditing] = useState(false);
@@ -83,7 +87,7 @@ export function ProjectPricing({
               if (!model) return;
               const res = await run(
                 () =>
-                  setProjectPricingAction({
+                  save({
                     projectId,
                     expectedPricingVersion: pricing?.version ?? null,
                     pricingModel: model,

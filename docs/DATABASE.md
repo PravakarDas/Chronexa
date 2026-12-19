@@ -51,6 +51,8 @@ The migrations need no superuser rights. They create no extensions; `gen_random_
    The file is idempotent. It revokes everything from `chronexa_app`, then grants only what the application uses.
 3. Start the application with `DATABASE_URL` pointing at `chronexa_app`.
 
+The deployment that includes migration 0014 has further mandatory steps: see "Deploying migration 0014" below.
+
 A new module's tables get no runtime access until they are added to `runtime-privileges.sql`, so a missing grant fails closed. When adding a table, grant only the operations its services perform. Append-only tables get `SELECT, INSERT` only.
 
 ## Checking a server
@@ -395,6 +397,101 @@ Runtime privileges: `SELECT, INSERT, UPDATE` on the four tables (no DELETE, no s
 Entry writes: actor (`lockActor`) → entry read in scope (no lock) → clients `FOR SHARE` in id order → projects `FOR SHARE` in id order (re-read inside `projects.view`) → tasks `FOR SHARE` in id order (hidden ones locked, never returned) → entry `FOR UPDATE` (version and void checked) → employee `FOR SHARE` → the employee's assignment rows of the project `FOR SHARE` → billing default `FOR SHARE` → insert/update → (sessions) the guard re-locks the entry `FOR UPDATE`. The database guard repeats client → project → employee → assignments in the same order. Moves lock both projects together in id order before any task or entry. Planned hours: actor → client → project → task `FOR SHARE` → budget `FOR UPDATE`; billing default: actor → client → project → setting `FOR UPDATE`.
 
 Interaction with other modules (source review; races tested in `timesheets/tests/concurrency.test.ts`): team removal, project archive, project status changes and cancellation take the project `FOR UPDATE` after the client, so an entry write waits on the project or makes them wait, and sees the outcome with a fresh snapshot. Task status changes lock project then task, as entry writes do; an entry insert only takes `FOR KEY SHARE` on the task through the foreign key, which never conflicts with a status update. **Not deadlock-free in every combination:** (1) a self-service write by employee X share-locks X's employee row first (`lockActor`) while X's deactivation locks projects before X's employee row `FOR UPDATE`; (2) an entry write touching two tasks (moving between tasks) can form a cycle with a bulk task change whose first pass holds a higher-id selected parent `FOR UPDATE`. In both cases PostgreSQL rolls one transaction back whole and the service reports a retryable conflict; the same patterns already exist in the Tasks module (DATABASE.md "Task services lock order").
+
+## Finance (migration 0014)
+
+Status (2026-12-19): **applied to the user's development database and covered by the automated tests the user ran; not deployed to production. Finance Batches 2 and 3 needed no further migration** (salary, recalculation and snapshot tables, guards and privileges are all in 0014). The Drizzle schema is `server/modules/finance/schema.ts` (registered in `db/index.ts` and `drizzle.config.ts`). `db/migrations/0014_finance.sql` holds the drizzle-kit statements and, below the `-- guards` marker, the custom guard SQL. Journal and snapshot come only from drizzle-kit. Migrations 0000–0013 and their metadata are unchanged. A database that already ran 0014 without the guards never gets them and must be restored or recreated. The local database may lack the `chronexa_app` role.
+
+Types: money `numeric(19,4)` (validated to the currency's minor units in the services); USD rates `numeric(18,12)` (> 0, at most 6 integer digits); percentages `numeric(7,4)` (0–100); cost snapshots `numeric(28,10)`. Generated USD columns are `round(value × usd_rate, 2)`; `amount × usd_rate < 1e15` is checked so they never overflow. Rounding is half away from zero in both PostgreSQL and `lib/money.ts`.
+
+Tables:
+
+- `finance_currency`: `code` (ISO, primary key), `is_active`, `version`. USD seeded by the migration and always active (check). Only activated codes have rows.
+- `project_finance`: `project_id` (primary key → project), `billing_start_month`, `billing_end_month` (first day of a month; end ≥ start), `billing_confirmed_at`, `contract_usd_rate` (> 0), `version`. Also the per-project finance lock row (created on first use).
+- `project_rate_period`: `project_id`, `rate_kind` (`hourly_rate`, `monthly_amount`), `effective_from` (monthly: first of a month), `amount` > 0, `currency_code`, void columns, `version`. Unique active `(project_id, rate_kind, effective_from)`.
+- `task_price`: `task_id` (primary key), `project_id` with the composite foreign key `(project_id, task_id) → task(project_id, id)`, `amount` (null = not set; ≥ 0, explicit zero allowed), `currency_code`, `version`.
+- `finance_fee_rule`: `kind` (`marketplace`, `processing`), category-pinned `marketplace_id` / `payment_method_id`, `project_id`, `task_id` (composite foreign key), `basis` (`gross`, `after_marketplace_fee`; marketplace rules gross only), `percent`, `fixed_amount` + `fixed_currency`, `effective_from`, `deactivated_at/by`, `version`. Null-safe unique index over kind, every dimension (`coalesce` to the zero uuid) and `effective_from` among active rules.
+- `finance_transaction`: `project_id`, `task_id` (composite foreign key), `kind` (`payment`, `refund`, `exemption`), `occurred_on`, `currency_code`, `amount` > 0, `usd_rate`, generated `amount_usd`, `contract_currency`, `settled_amount` > 0 (equal to the amount in the contract currency), category-pinned marketplace and payment method, `marketplace_fee` / `processing_fee` (≥ 0, together ≤ amount), their calculated amounts, rule ids and generated USD values, `refund_of_id` (self), `transaction_reference` (≤ 200), `notes` (≤ 2,000), `reason` (≤ 500, exemptions), `client_request_id` + `request_hash` (unique with `created_by`), void columns, `replaced_by_id` (self, unique, only when voided, never itself), `version`. A per-kind check fixes which columns each kind uses (exemption: no rate, fees, marketplace, method or reference; contract currency; reason). Indexes: project + date, date, refund_of, method + lower(reference) of active rows, marketplace.
+- `employee_cost_rate` (services Batch 2): `user_id` → employee, `effective_from`, `monthly_salary` ≥ 0, `salary_currency`, `monthly_minutes` 1–44,640, `usd_rate` (1 for USD), void columns, `replaced_by_id`. Unique active `(user_id, effective_from)`.
+- `finance_cost_recalculation` (Batch 2): optional `user_id`, `from_date` ≤ `to_date`, `reason`, `created_*`. Append-only.
+- `time_entry_cost` (Batch 2): `time_entry_id`, `entry_version`, `user_id`, `project_id`, `task_id`, `work_date`, `duration_minutes`, `cost_rate_id` (null = unknown), `cost_usd` (null ⇔ no rate), `recalculation_id`, `superseded_at`, `superseded_by_recalculation_id`. Unique current snapshot per `(time_entry_id, entry_version)`.
+
+Guards (custom SQL; messages mirrored in `FINANCE_DB_MESSAGES` and `PRICING_FINANCE_GUARD_MESSAGES`, checked against the migration text by `finance/tests/database.test.ts`):
+
+- No DELETE (42501) and no TRUNCATE on any of the nine tables. Versioned rows start at 1 and increase by exactly one (23514).
+- `project_finance`, `task_price`: project and creation details never change; archived client or project read-only.
+- Payments, exemptions and rate periods must use the currency of the project's `project_pricing` row (read `FOR SHARE`; no pricing row = refused, 23514). Refunds follow their payment instead.
+- `project_rate_period`, `finance_fee_rule`, `employee_cost_rate`: immutable after insert except one final void / deactivation; a salary replacement must be a new period of the same employee inserted by the same transaction (`xmin`).
+- `finance_transaction`: READ COMMITTED only (0A000); inserted not voided and not in the future (company timezone); archived client or project read-only; a refund locks its payment `FOR UPDATE` and must match an active payment's project, currency, contract currency and task, not dated before it; the only update is one final void; a payment with active refunds cannot be voided; a replacement must be of the same kind, project and payment, inserted by the same transaction, version 1, not voided.
+- Deferred constraint trigger `finance_transaction_refund_limits`: at commit, active refunds of a payment never exceed its amount, settled amount and each fee (fresh read after the payment lock, so concurrent refunds are checked one after the other).
+- `project_pricing_finance_guard` (on the 0007 table): once a project has any ledger record, rate period or task price amount (voided included), a pricing write needs the project's `project_finance` row written in the same transaction (only Finance does that) (42501); the contract currency never changes while active records use another currency (23514). Projects without financial records are unaffected. Pricing writes are READ COMMITTED only (0A000). The guard is in the database, so it also holds while Finance is disabled.
+- `finance_cost_recalculation`: no update or delete. `time_entry_cost`: superseded once only; must match its entry's user and project, a version that exists (for the current version also the duration, work date and task) and a non-voided salary period of the same employee effective on the work date; `cost_usd = round(duration × salary × usd_rate ÷ monthly_minutes, 10)`. **It does not check archiving:** only the cost service keeps snapshots of archived projects and clients unchanged (client and project locked `FOR SHARE`, archived ones skipped). Enough while that service is the only writer; add a guard in a new migration before anything else writes costs ([SECURITY.md](SECURITY.md)).
+
+Runtime privileges: `SELECT, INSERT, UPDATE` on eight tables and `SELECT, INSERT` on `finance_cost_recalculation` (no DELETE). Re-run `runtime-privileges.sql` directly after migrating, see "Deploying migration 0014". Test resets truncate the nine tables (replica mode) and re-insert USD.
+
+### Deploying migration 0014
+
+**Mandatory for production and staging, also when Finance stays disabled.** The new guard on `project_pricing` reads the Finance tables with the rights of the role that writes. Between the migration and the privileges, `chronexa_app` has no rights on them, so every pricing change in Projects fails.
+
+1. Back up the database and check that the backup can be restored.
+2. Stop the application, or keep all traffic away from it. Leave it so until step 6.
+3. As `chronexa_owner`: `pnpm db:migrate`.
+4. Directly afterwards, as `chronexa_owner`:
+   `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f db/provisioning/runtime-privileges.sql`.
+   If it fails, do not continue.
+5. Verify with the **actual runtime role**: connect with the production `DATABASE_URL` (`chronexa_app`), not as the owner or an administrator. The automated tests do not replace this: the Finance tests check only the text of the grants. All three checks must pass:
+
+   a. The role is not privileged. Must return `chronexa_app`, `f`, `0`:
+
+   ```sql
+   SELECT current_user,
+          (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS superuser,
+          (SELECT count(*) FROM pg_tables
+            WHERE schemaname = 'public' AND tableowner = current_user) AS owned_tables;
+   ```
+
+   b. The Finance privileges are exact. Must return no rows:
+
+   ```sql
+   SELECT t FROM unnest(ARRAY['finance_currency', 'project_finance', 'project_rate_period',
+     'task_price', 'finance_fee_rule', 'finance_transaction', 'employee_cost_rate',
+     'time_entry_cost', 'finance_cost_recalculation']) AS t
+    WHERE NOT has_table_privilege(t, 'SELECT')
+       OR NOT has_table_privilege(t, 'INSERT')
+       OR has_table_privilege(t, 'UPDATE') = (t = 'finance_cost_recalculation')
+       OR has_table_privilege(t, 'DELETE')
+       OR has_table_privilege(t, 'TRUNCATE');
+   ```
+
+   c. A pricing change works, and nothing is kept. Use a project that has pricing, has no financial records, and is not archived (nor its client). Must report `UPDATE 1`; `UPDATE 0` means the guard did not run and proves nothing:
+
+   ```sql
+   BEGIN;
+   UPDATE project_pricing SET version = version + 1 WHERE project_id = '<project id>';
+   ROLLBACK;
+   ```
+
+   If production has no such project yet, do this check on staging with the same two roles, and save the pricing of the first production project before opening traffic.
+
+6. Only when every check passes: start the application as `chronexa_app` and allow traffic. Otherwise keep it closed, correct the privileges and repeat step 5.
+
+Verification with the production runtime role: **not confirmed yet**. Record the date and result here when it is done. Deploying does not release Finance for use: finding M1 ([plans/finance.md](plans/finance.md)) must be resolved before live financial operations.
+
+### Finance lock order
+
+Writes: actor (`lockActor`) → client `FOR SHARE` → project `FOR SHARE` (re-read in scope) → `project_finance` `FOR UPDATE` (serialises the project's finance writes, so overpayment checks and confirmation tokens see every committed record) → the original record `FOR UPDATE` (a refund correction: the payment, then the refund) → task, reference items and currencies `FOR SHARE` → insert/update → guards re-take client → project `FOR SHARE`, then `project_pricing` `FOR SHARE` or the refunded payment `FOR UPDATE`. Pricing through Finance additionally locks `project_pricing` `FOR UPDATE` after `project_finance`. Projects' archive and status changes lock the project `FOR UPDATE` after the client, so they wait for (or are waited on by) a finance write. Deadlocks and serialisation failures roll one side back whole and are reported as retryable conflicts; **the order is not claimed deadlock-free**. Reads (project summary) use one REPEATABLE READ read-only transaction, including the time pages.
+
+A Projects pricing change that changes the currency writes `project_finance` (clearing the contract USD rate) after `project_pricing`, the reverse of Finance. The two cannot cross: Projects holds the project `FOR UPDATE`, Finance `FOR SHARE`. The order also matters for the pricing guard, which accepts a change once `project_finance` was written in the transaction: clearing first would bypass it.
+
+Salaries and costs (Batch 2) use no `project_finance` lock:
+
+- Salary writes: actor → the employee's row `FOR NO KEY UPDATE` → the period `FOR UPDATE`.
+- Cost synchronisation: actor → clients, then projects `FOR SHARE` (archived ones skipped) → time entries `FOR SHARE` (id order) → their employees `FOR SHARE` (id order) → insert (`ON CONFLICT DO NOTHING`, so parallel runs leave one snapshot).
+- Cost recalculation: actor → clients, then projects `FOR SHARE` → time entries `FOR NO KEY UPDATE` (recalculations of the same time run one by one) → employees `FOR SHARE` → supersede, insert.
+
+Each synchronised page that added snapshots also writes one `audit_log` row (`finance_cost_sync`; its entity id is made per request and names no table row) in the same transaction.
+
+So a snapshot sees a time entry version and a salary change whole or not at all. Entries are locked before employees, as in Timesheets. READ COMMITTED, no savepoints; also **not claimed deadlock-free**. Reports use one REPEATABLE READ read-only transaction each.
 
 ## Limits
 

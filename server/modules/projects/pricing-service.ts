@@ -17,9 +17,10 @@ import { checkAmount } from "@/lib/currency";
 import { writeAudit } from "@/server/core/audit/write";
 import type { Actor } from "@/server/core/authz/actor";
 import { authorize } from "@/server/core/authz/authorize";
-import { conflict, validation } from "@/server/core/authz/errors";
+import { conflict, forbidden, validation } from "@/server/core/authz/errors";
 import { appRegistry, type Registry } from "@/server/core/registry";
 import { auditContext, parseInput } from "@/server/core/service-utils";
+import { clearContractRate } from "../finance/contract-rate";
 import { PRICING_MODEL_RULES } from "./constants";
 import { assertWritable } from "./project-service";
 import { lockProjectForChange, rethrowProjectError } from "./repository";
@@ -32,6 +33,39 @@ const PRICING_PROPS = [
   "agreedAmount",
   "hourlyRate",
 ] as const;
+
+/**
+ * Messages of the project_pricing guard added by the Finance migration
+ * (0014; a Finance test checks the migration raises both). Once a project
+ * has financial records, its pricing changes only through Finance, and the
+ * contract currency never changes while records use another currency.
+ * Projects without financial records are unaffected (Finance disabled
+ * included).
+ */
+export const PRICING_FINANCE_GUARD_MESSAGES = {
+  throughFinance:
+    "Pricing of a project with financial records changes only through Finance",
+  currency:
+    "The contract currency cannot change while financial records use another currency",
+} as const;
+
+function rethrowPricingError(e: unknown): never {
+  const pg =
+    (e as { cause?: { message?: string } })?.cause ??
+    (e as { message?: string });
+  if (
+    Object.values<string | undefined>(PRICING_FINANCE_GUARD_MESSAGES).includes(
+      pg?.message,
+    )
+  ) {
+    // Neutral: the actor may have no Finance access, so the refusal does not
+    // say that financial records exist.
+    throw forbidden(
+      "The pricing of this project cannot be changed here. Ask an administrator.",
+    );
+  }
+  rethrowProjectError(e);
+}
 
 function fieldError(path: string, message: string): never {
   throw validation(message, { issues: [{ path, message }] });
@@ -133,6 +167,10 @@ export async function setProjectPricing(
           .set({ ...next, version, updatedBy: me.userId, updatedAt: now })
           .where(eq(projectPricing.projectId, target.id));
       }
+      // After the pricing write, so the Finance guard still sees it first.
+      if (current?.currencyCode !== next.currencyCode) {
+        await clearContractRate(tx, me, target.id);
+      }
       // Pricing values are top-level properties of the pricing field group,
       // so audit readers without pricing Read never see them.
       await writeAudit(tx, {
@@ -155,6 +193,6 @@ export async function setProjectPricing(
       return { version };
     });
   } catch (e) {
-    rethrowProjectError(e);
+    rethrowPricingError(e);
   }
 }

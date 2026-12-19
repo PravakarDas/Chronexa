@@ -90,4 +90,27 @@ describe("server / client component boundary", () => {
       ).toBe(false);
     }
   });
+
+  it("finance pages use only components from client modules", () => {
+    const pages = walk(path.join(root, "app/(dashboard)/finance")).filter((f) =>
+      f.endsWith(".tsx"),
+    );
+    expect(pages.length).toBeGreaterThan(0);
+    const tabs = [
+      "project-finance-tab",
+      "task-finance-tab",
+      "finance-widget",
+      "transactions-table",
+      "finance-activity",
+      "figures",
+    ].map((n) => path.join(root, `features/finance/components/${n}.tsx`));
+    expect([...pages, ...tabs].flatMap(clientValueImports)).toEqual([]);
+    for (const file of [
+      ...tabs,
+      path.join(root, "features/finance/lib/labels.ts"),
+      path.join(root, "features/finance/lib/params.ts"),
+    ]) {
+      expect(isClientModule(file), file).toBe(false);
+    }
+  });
 });

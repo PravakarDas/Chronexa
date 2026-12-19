@@ -8,8 +8,10 @@ import { weekStartOf } from "@/lib/company-time";
 import { setPlannedHours } from "@/server/modules/timesheets/budget-service";
 import { voidEntry } from "@/server/modules/timesheets/entry-service";
 import {
+  billableMinutesForFinance,
   dashboardTimeSummary,
   employeeTimeSummary,
+  financeTimeAccess,
   myDailyTime,
   myWeeklyTime,
   projectTimeSummary,
@@ -29,6 +31,7 @@ import {
   daysAgo,
   employeeWith,
   makeProject,
+  onTeam,
   recordTime,
   teamMember,
   timeAt,
@@ -354,18 +357,60 @@ describe("Finance interface", () => {
         }),
       ),
     ).toBe("FORBIDDEN");
+    // Without billing Read: actual minutes only (developer costs never need
+    // billing access); billable and non-billable are withheld.
     const noBilling = await employeeWith(
       [["projects.view", "all"], ...timeAt("all")],
       "No Billing Reports",
     );
-    expect(
-      await errorCode(
-        timeQuantitiesForFinance(noBilling.actor, {
-          from: daysAgo(30),
-          to: today(),
-        }),
-      ),
-    ).toBe("FIELD_FORBIDDEN");
+    const plain = await timeQuantitiesForFinance(noBilling.actor, {
+      from: daysAgo(30),
+      to: today(),
+    });
+    expect(plain.rows).toHaveLength(3);
+    for (const r of plain.rows) {
+      expect(r.durationMinutes).toBeGreaterThan(0);
+      expect(r.billableMinutes).toBeNull();
+      expect(r.nonBillableMinutes).toBeNull();
+    }
+    // A range or a project is required; a project is read whole.
+    expect(await errorCode(timeQuantitiesForFinance(w.boss.actor, {}))).toBe(
+      "VALIDATION",
+    );
+    const whole = await timeQuantitiesForFinance(w.boss.actor, {
+      projectId: w.projectId,
+    });
+    expect(whole.rows).toHaveLength(3);
+    expect(whole.complete).toBe(true);
+  });
+
+  it("one visible project is complete without projects.view All; a hidden one is not", async () => {
+    const lead = await employeeWith(
+      [["projects.view", "assigned"], ...timeAt("all"), ...BILLING_READ],
+      "Project Lead",
+    );
+    await onTeam(w.projectId, lead.user.id);
+    await recordTime(worker.actor, w.projectId, { minutes: 15 });
+    const { projectId: hidden } = await makeProject(w.boss.actor);
+    await recordTime(w.boss.actor, hidden, { minutes: 10 });
+
+    const mine = await timeQuantitiesForFinance(lead.actor, {
+      projectId: w.projectId,
+    });
+    expect(mine.rows.map((r) => r.durationMinutes)).toEqual([15]);
+    expect(mine.complete).toBe(true);
+
+    const other = await timeQuantitiesForFinance(lead.actor, {
+      projectId: hidden,
+    });
+    expect(other.rows).toEqual([]);
+    expect(other.complete).toBe(false);
+
+    const range = await timeQuantitiesForFinance(lead.actor, {
+      from: daysAgo(30),
+      to: today(),
+    });
+    expect(range.complete).toBe(false);
   });
 
   it("excludes projects outside projects.view, even at timesheets All", async () => {
@@ -381,5 +426,46 @@ describe("Finance interface", () => {
     });
     expect(r.rows).toEqual([]);
     expect(r.complete).toBe(false);
+  });
+
+  it("billable minutes per project and day: whole or null, never partial", async () => {
+    const { projectId: p2 } = await makeProject(w.boss.actor);
+    const day = daysAgo(1);
+    for (const [minutes, billable] of [
+      [60, 60],
+      [30, 10],
+    ]) {
+      await recordTime(w.boss.actor, p2, { minutes, billable, workDate: day });
+    }
+    const gone = await recordTime(w.boss.actor, p2, { minutes: 15 });
+    await voidEntry(w.boss.actor, {
+      entryId: gone.entryId!,
+      expectedVersion: 1,
+      reason: "Synthetic",
+    });
+    expect(await billableMinutesForFinance(w.boss.actor, [p2])).toEqual([
+      { projectId: p2, workDate: day, billableMinutes: 70 },
+    ]);
+    expect(await billableMinutesForFinance(w.boss.actor, [])).toEqual([]);
+
+    const noBilling = await employeeWith(
+      [["projects.view", "all"], ...timeAt("all")],
+      "No Billing",
+    );
+    expect(financeTimeAccess(noBilling.actor)).toBe(true);
+    expect(await billableMinutesForFinance(noBilling.actor, [p2])).toBeNull();
+
+    const hidden = await employeeWith(
+      [["projects.view", "own"], ...timeAt("all"), ...BILLING_READ],
+      "Hidden Project",
+    );
+    expect(await billableMinutesForFinance(hidden.actor, [p2])).toBeNull();
+
+    const own = await employeeWith(
+      [["projects.view", "all"], ...timeAt("own"), ...BILLING_READ],
+      "Own Time",
+    );
+    expect(financeTimeAccess(own.actor)).toBe(false);
+    expect(await billableMinutesForFinance(own.actor, [p2])).toBeNull();
   });
 });

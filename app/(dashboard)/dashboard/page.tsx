@@ -5,10 +5,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { FinanceWidget } from "@/features/finance/components/finance-widget";
 import { MyTasksWidget } from "@/features/tasks/components/my-tasks-widget";
 import { MyTimeWidget } from "@/features/timesheets/components/my-time-widget";
+import { companyToday } from "@/lib/company-time";
 import { can, grantOf } from "@/server/core/authz/authorize";
 import { requireStaffPage } from "@/server/core/authz/current-actor";
+import { canField } from "@/server/core/authz/fields";
+import { cashReport } from "@/server/modules/finance/report-service";
 import { myTaskSummary, taskWorkload } from "@/server/modules/tasks/report-service";
 import { dashboardTimeSummary } from "@/server/modules/timesheets/report-service";
 import Link from "next/link";
@@ -17,17 +21,19 @@ import Link from "next/link";
 // tasks.view, their tasks (open, overdue, due within 7 days in company
 // time) and the workload of the tasks they can see; with timesheets.view,
 // their time today and this week (and the team's, with view_reports at a
-// scope wider than Own). Every count is scoped.
+// scope wider than Own); with finance.view_reports and a readable amount
+// group, this month's cash and costs. Every count and amount is scoped.
 const AREAS = [
   { href: "/clients", title: "Clients", description: "Client companies, individuals and their contacts.", permission: "clients.view" },
   { href: "/projects", title: "Projects", description: "Client projects, their teams and progress.", permission: "projects.view" },
   { href: "/tasks", title: "Tasks", description: "Tasks, subtasks, dependencies and milestones.", permission: "tasks.view" },
   { href: "/timesheets", title: "Timesheets", description: "Time entries, planned hours and time reports.", permission: "timesheets.view" },
+  { href: "/finance", title: "Finance", description: "Payments, pricing, fees, costs and finance reports.", permission: "finance.view" },
   { href: "/admin/roles", title: "Roles", description: "Roles and their permissions.", permission: "roles.view" },
   { href: "/admin/employees", title: "Employees", description: "Employee role assignments.", permission: "employees.view" },
   { href: "/admin/modules", title: "Modules", description: "Company-wide module switches.", permission: "modules.view" },
   { href: "/admin/audit", title: "Audit log", description: "Who changed what, and when.", permission: "audit.view" },
-  { href: "/admin/reference-data", title: "Reference data", description: "Countries, marketplaces and contact channels.", permission: "settings.view" },
+  { href: "/admin/reference-data", title: "Reference data", description: "Countries, marketplaces, payment methods and contact channels.", permission: "settings.view" },
 ];
 
 export default async function DashboardPage() {
@@ -42,6 +48,13 @@ export default async function DashboardPage() {
       ])
     : [null, null];
   const time = can(actor, "timesheets.view") ? await dashboardTimeSummary(actor) : null;
+  const today = companyToday();
+  const month = today.slice(0, 7);
+  const figuresRead = ["revenue", "fees", "costs"].some((g) => canField(actor, "finance", g, "read"));
+  const finance =
+    can(actor, "finance.view_reports") && figuresRead
+      ? await cashReport(actor, { groupBy: "month", from: `${month}-01`, to: today })
+      : null;
 
   return (
     <div className="space-y-6 px-4 py-4 lg:px-6">
@@ -53,6 +66,9 @@ export default async function DashboardPage() {
       </div>
       {time && <MyTimeWidget data={time} />}
       {mine && <MyTasksWidget mine={mine} workload={workload} />}
+      {finance && (
+        <FinanceWidget month={month} figures={finance.rows[0] ?? null} companyWide={finance.companyWide} />
+      )}
       {areas.length ? (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {areas.map((a) => (

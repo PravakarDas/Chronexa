@@ -22,6 +22,7 @@ const FIELD_LABELS: Record<string, string> = {
   currencyCode: "Currency",
   agreedAmount: "Agreed amount",
   hourlyRate: "Hourly rate",
+  throughFinance: "Changed in Finance",
   copied: "Copied",
   linkCount: "Links copied",
   descriptionChanged: "Description changed",

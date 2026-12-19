@@ -80,11 +80,12 @@ describe("confirmation tokens", () => {
   it("refuse any altered or malformed token", () => {
     const t = issueConfirmationToken(base, NOW);
     const [v, issued, nonce, mac] = t.split(".");
-    const flip = (x: string) =>
-      x.endsWith("A") ? `${x.slice(0, -1)}B` : `${x.slice(0, -1)}A`;
+    /** Always a different text of the same length. */
+    const flip = (x: string, at = 0) =>
+      `${x.slice(0, at)}${x[at] === "A" ? "B" : "A"}${x.slice(at + 1)}`;
     for (const bad of [
-      `${v}.${issued}.${nonce}.${flip(mac)}`,
-      `${v}.${issued}.${flip(nonce)}.${mac}`,
+      ...Array.from(mac, (_, i) => `${v}.${issued}.${nonce}.${flip(mac, i)}`),
+      ...Array.from(nonce, (_, i) => `${v}.${issued}.${flip(nonce, i)}.${mac}`),
       `${v}.${(NOW + 1).toString(36)}.${nonce}.${mac}`,
       `c9.${issued}.${nonce}.${mac}`,
       `${t}.x`,
@@ -96,6 +97,38 @@ describe("confirmation tokens", () => {
     }
     expect(verifyConfirmationToken(undefined, base, NOW)).toBe(false);
     expect(verifyConfirmationToken(null, base, NOW)).toBe(false);
+  });
+
+  it("accept only the issued text of a signature, not others with the same bytes", () => {
+    const t = issueConfirmationToken(base, NOW);
+    const [v, issued, nonce, mac] = t.split(".");
+    const alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    const bytes = Buffer.from(mac, "base64url");
+    // 43 characters carry 258 bits for 256: four endings decode alike.
+    const same = [...alphabet]
+      .map((c) => mac.slice(0, -1) + c)
+      .filter((m) => Buffer.from(m, "base64url").equals(bytes));
+    expect(same).toHaveLength(4);
+    const token = (m: string, at = issued) => `${v}.${at}.${nonce}.${m}`;
+    expect(
+      same.filter((m) => verifyConfirmationToken(token(m), base, NOW)),
+    ).toEqual([mac]);
+    for (const bad of [
+      token(`${mac}=`),
+      token(`${mac}A`),
+      token(`${mac} `),
+      token(`${mac}\n`),
+      token(`!${mac}`),
+      token(mac.slice(0, -1)),
+      token(`${mac.slice(0, -1)}é`),
+      token(""),
+      // The same time written another way.
+      token(mac, `0${issued}`),
+      token(mac, issued.toUpperCase()),
+    ]) {
+      expect(verifyConfirmationToken(bad, base, NOW), bad).toBe(false);
+    }
   });
 
   it("reveal nothing: every token differs and carries no binding value", () => {
