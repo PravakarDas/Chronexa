@@ -532,7 +532,7 @@ So a snapshot sees a time entry version and a salary change whole or not at all.
 
 ## Tags and commissions (migration 0015)
 
-Status (2026-12-19): **complete, not applied to any database, NOT RUN — Awaiting manual execution by the user.** The user generated `db/migrations/0015_tags.sql` (journal idx 15, `meta/0015_snapshot.json`). The generated part holds only the enums `tag_status`, `tag_commission_kind` and `tag_commission_cause` and the six tables below; no existing table changes. The guards follow below the `-- guards` marker (13 functions, 18 triggers). The Drizzle schema is `server/modules/tags/schema.ts`. Migrations 0000–0014 and their snapshots are unchanged. Tests apply 0015 to `chronexa_test` automatically. Once it is applied to a lasting database, it must not be edited.
+Status (2026-12-19): **complete and covered by the automated tests the user ran (test database); application to the development database not confirmed; not deployed to production.** The user generated `db/migrations/0015_tags.sql` (journal idx 15, `meta/0015_snapshot.json`). The generated part holds only the enums `tag_status`, `tag_commission_kind` and `tag_commission_cause` and the six tables below; no existing table changes. The guards follow below the `-- guards` marker (13 functions, 18 triggers). The Drizzle schema is `server/modules/tags/schema.ts`. Migrations 0000–0014 and their snapshots are unchanged. Tests apply 0015 to `chronexa_test` automatically. Once it is applied to a lasting database, it must not be edited.
 
 Types: USD amounts are `numeric(19,4)` holding whole cents (checked). Dates are company dates.
 

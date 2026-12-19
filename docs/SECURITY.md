@@ -354,7 +354,7 @@ Implementation and automated verification complete on 2026-12-19, run by the use
 
 ## Tag data (migration 0015)
 
-Batch 1 (backend) written on 2026-12-19. **NOT RUN — Awaiting manual execution by the user.**
+Batch 1 (backend) completed on 2026-12-19; automated verification passed, run by the user ([PROGRESS.md](PROGRESS.md)). Verification with the actual runtime role is not confirmed.
 
 - **Disabled by default; no automatic grants.** Every service checks the action, the record scope (inside `projects.view`, and `tasks.view` for task-linked tags) and the field groups, again under locks for writes. Missing and out-of-scope records are the same not-found.
 - **Accepted disclosure: the company-wide duplicate.** One Tagged record per customer and application means a refusal tells the user that such a record exists somewhere. It never says where, for whom or how much. Likewise, "already has a pending tag" can refer to a tag linked to a task the user cannot see. Testing an address needs Customer Edit and a permission to create, edit or change the status of tags, and successful attempts leave audited records.
