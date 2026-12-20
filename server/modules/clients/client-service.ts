@@ -68,6 +68,7 @@ import {
   type PendingActivation,
   deliverActivationEmail,
   grantPortalAccess,
+  revokeClientPortal,
 } from "../portal/public-api";
 import {
   type Option,
@@ -720,6 +721,9 @@ async function changeLifecycle(
         .update(client)
         .set({ ...set, version, updatedBy: me.userId, updatedAt: now })
         .where(eq(client.id, target.id));
+      if (kind === "archive" && target.portalEnabled) {
+        await revokeClientPortal(tx, me, target.id, "Client archived");
+      }
       const action = {
         activate: "client.activated",
         deactivate: "client.deactivated",

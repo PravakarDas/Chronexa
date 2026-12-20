@@ -236,7 +236,7 @@ Applied:
 - **Global audit log** shows client entries only for clients the viewer can see with `clients.view`, and masks protected fields there and in the CSV export.
 - **Database:** no deletes or truncation of clients, contacts, countries or reference items; immutable client codes; archived clients read-only; one primary contact enforced by an index and a deferred trigger; category-pinned foreign keys for reference data. The runtime role gets no `DELETE`, no `TRUNCATE` and no `setval` on the code sequence.
 - **Email on creation:** none, unless the employee enables the client portal.
-- **Client portal, staff side (Phase 13.2):** there is no client login yet, so no token or session exists and nothing is revoked when access ends; Phase 13.3 must add that ([plans/client-portal.md](plans/client-portal.md)). The activation email holds the configured portal address and no token or password, and is never built from request headers. Managing access needs Read access to contact details, so hidden emails cannot be tested there; the Portal tab and its activity mask emails like the contacts.
+- **Client portal, staff side (Phase 13.2):** client login is described in "Client portal sign-in" below. The activation email holds the configured portal address and no token or password, and is never built from request headers. Managing access needs Read access to contact details, so hidden emails cannot be tested there; the Portal tab and its activity mask emails like the contacts.
 
 ## Project data (migrations 0006 and 0007)
 
@@ -319,6 +319,37 @@ Backend (Batch 1) verified by the user; pages and integrations (Batch 2) written
 | Local development (`pnpm dev`, dev database, headless Chrome and HTTP) | Super Admin sign-in through the form, dashboard, roles list, role detail, new-role form (not submitted), employees, audit log, logout; sign-up rejected (400); 401 × 5 then 429, also for the correct password and with spoofed headers; counter stored in `rate_limit`; sign-in works again after the window; no console errors |
 
 What the tests cover for authentication: rate limiting persists across a new auth instance, a second server process and a container restart; spoofed `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP` and internal headers do not change the bucket; a request without a resolvable IP behind a proxy gets 403; session IPs come from the trusted chain; Super Admin protection, RBAC and the audit log behave as before (all original tests unchanged).
+
+## Client portal sign-in
+
+Phase 13.3. Tests written, **NOT RUN — awaiting manual execution by the user.**
+
+- **Separate from staff.** Own identities, tokens, sessions and cookie; no Better Auth user, account or session, no role and no permission. One email may belong to both worlds: nothing joins them, both sessions can exist in one browser, and each signs out alone.
+- **Login link.** 256 random bits, stored only as SHA-256, 60 minutes, single use, one open link per person (a new one cancels the previous, also an expired unused one). The link is built from `BETTER_AUTH_URL`, never from request headers, and carries the token in the fragment (`/portal/verify#token=…`), which never reaches a server. The page removes it from the address bar and keeps it in memory only. Opening the page changes nothing; only the button's `POST` uses the link, so mail scanners cannot.
+- **Using a link** is one transaction: locks, eligibility, token, session, login time, audit. Any failure rolls all of it back. The cookie is set after the commit. If the email could not be sent, only that link is cancelled.
+- **Session.** A separate 256-bit token, stored only as SHA-256, absolute 60 minutes, never extended. Session, module switch, client and access are read from the database on every request and cached only within it.
+- **Cookie.** `chronexa_portal_session`; over https `Secure` and named `__Secure-chronexa_portal_session`, following `BETTER_AUTH_URL` like the staff cookie. `HttpOnly`, `SameSite=Lax`, host-only, `Path=/portal`, 60 minutes.
+- **Nothing is revealed.** The login endpoint gives the same answer for every address and does the lookup and the email after the response, so timing shows nothing either. Every unusable link gets one message. Another company and a company that does not exist are both 404.
+- **Requests.** All three endpoints accept `POST` with this site's `Origin` only; `login` and `verify` also need a JSON body. Redirect targets are chosen by the server. All of `/portal` is sent with `no-store`, `no-referrer`, `noindex`, `nosniff` and a policy that forbids framing.
+- **Revocation.** Disabling a client's portal, archiving, deactivating, removing and the staff "Sign out" end every session and unused link of the people concerned in the same transaction; a failed revocation rolls the change back. Sessions belong to a person, so this also signs them out of other companies, where their access stays. Switching the module (or one it needs) off ends everyone's. Each login locks the same rows, so it cannot slip past.
+- **Audit.** `portal.login` and `portal.logout` (actor type `portal`), `portal.login_link_issued` and `portal.login_email_failed` (`system`), `client.portal_sessions_revoked` (the employee). Switching the module off records the numbers in `module.disabled`. No token, hash, link or cookie, and no email in the `portal.*` entries. Refused anonymous requests are not audited.
+
+| Limit (PostgreSQL, `portal_rate_limit`) | Value                                       | When exceeded                         |
+| --------------------------------------- | ------------------------------------------- | ------------------------------------- |
+| Login links per email address           | 3 per 15 minutes and 5 per hour             | Same answer, no email, old link stays |
+| Login requests per client IP            | 20 per 15 minutes                           | 429                                   |
+| Link uses per client IP                 | 10 per 15 minutes, valid or not             | 429                                   |
+| Activation emails (staff)               | 5 per hour per access record, counted apart | Message to the employee               |
+
+Unknown addresses are counted too. Emails and IPs are stored only as an HMAC whose key is derived from `BETTER_AUTH_SECRET` with its own label (HKDF), so rotating that secret also resets the portal counters. IPs follow the trusted-proxy rules; an IPv6 address counts as its /64 network.
+
+Known limits:
+
+- Anyone who knows an address can request links for it, which cancels that person's unused link and can use up their hourly number. The IP limit slows this down.
+- People behind one office address share its IP limits (10 link uses per 15 minutes).
+- A crash right after the response loses that login email; the person asks for another. Containers need a stop period longer than the SMTP timeouts (`stop_grace_period: 45s` in `docker-compose.yml`).
+- Staff and clients share one origin, so a script flaw on one side could act on the other. A separate subdomain would remove this if clients are ever allowed to write content.
+- There is no strict `script-src` policy: the theme and font scripts are inline.
 
 ## Accepted limitations
 

@@ -21,15 +21,30 @@ const TOKEN_HEADERS = [
   { key: "X-Robots-Tag", value: "noindex, nofollow" },
 ];
 
+// The whole client portal is private to one person, so it gets the same
+// headers. It also may not be framed: one click there signs a person in.
+const PORTAL_HEADERS = [
+  ...TOKEN_HEADERS,
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  {
+    key: "Content-Security-Policy",
+    value:
+      "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'",
+  },
+];
+
 const nextConfig: NextConfig = {
   output: "standalone",
   async headers() {
     return [
-      "/invite",
-      "/reset-password",
-      "/forgot-password",
-      "/api/invitations/:path*",
-    ].map((source) => ({ source, headers: TOKEN_HEADERS }));
+      { source: "/portal/:path*", headers: PORTAL_HEADERS },
+      ...[
+        "/invite",
+        "/reset-password",
+        "/forgot-password",
+        "/api/invitations/:path*",
+      ].map((source) => ({ source, headers: TOKEN_HEADERS })),
+    ];
   },
   async redirects() {
     return [

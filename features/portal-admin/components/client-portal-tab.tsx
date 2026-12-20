@@ -36,6 +36,7 @@ import {
   reactivatePortalAccessAction,
   removePortalAccessAction,
   resendActivationEmailAction,
+  revokePortalSessionsAction,
 } from "@/server/modules/portal/actions";
 import type { PortalAccessStatus, PortalEmailStatus } from "@/server/modules/portal/schema";
 
@@ -60,7 +61,7 @@ export interface ClientPortalData {
     version: number;
   }[];
   suggestions: { name: string; email: string }[];
-  allowed: { manage: boolean };
+  allowed: { manage: boolean; revokeSessions: boolean };
 }
 
 const STATUS_LABELS: Record<PortalAccessStatus, string> = {
@@ -93,6 +94,7 @@ export function ClientPortalTab({ clientId, portal: p }: { clientId: string; por
   const [email, setEmail] = useState("");
   const [confirming, setConfirming] = useState<Confirmation | null>(null);
   const manage = p.allowed.manage;
+  const revoke = p.allowed.revokeSessions;
   const client = { clientId, expectedVersion: p.clientVersion };
   const active = p.access.filter((a) => a.status === "active").length;
 
@@ -123,7 +125,8 @@ export function ClientPortalTab({ clientId, portal: p }: { clientId: string; por
                 onClick={() =>
                   setConfirming({
                     title: "Disable the client portal?",
-                    description: "Every email address below loses access to this client. The list is kept, so enabling the portal again restores the active ones.",
+                    description:
+                      "Every email address below loses access to this client and is signed out of the portal, also from other companies it can open. The list is kept, so enabling the portal again restores the active ones.",
                     action: "Disable portal",
                     success: "Client portal disabled.",
                     run: () => disablePortalAction(client),
@@ -217,9 +220,9 @@ export function ClientPortalTab({ clientId, portal: p }: { clientId: string; por
               <TableHead>Authorised email</TableHead>
               <TableHead>Access</TableHead>
               <TableHead>Activation email</TableHead>
-              <TableHead>Last login</TableHead>
+              <TableHead>Last login (any company)</TableHead>
               <TableHead className="hidden md:table-cell">Granted</TableHead>
-              {manage && (
+              {(manage || revoke) && (
                 <TableHead>
                   <span className="sr-only">Actions</span>
                 </TableHead>
@@ -266,10 +269,10 @@ export function ClientPortalTab({ clientId, portal: p }: { clientId: string; por
                       <span className="block text-xs text-muted-foreground">by {a.grantedByName}</span>
                     )}
                   </TableCell>
-                  {manage && (
+                  {(manage || revoke) && (
                     <TableCell>
                       <div className="flex flex-wrap justify-end gap-1">
-                        {a.status === "active" && p.enabled && (
+                        {manage && a.status === "active" && p.enabled && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -285,20 +288,45 @@ export function ClientPortalTab({ clientId, portal: p }: { clientId: string; por
                             Resend email
                           </Button>
                         )}
-                        {a.status === "active" && (
+                        {revoke && a.status === "active" && p.enabled && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={isPending}
+                            aria-label={`Sign out ${who}`}
+                            onClick={() =>
+                              setConfirming({
+                                title: "Sign out of the portal?",
+                                description: `${who} is signed out on every device, also from other companies they can open, and an unused login link stops working. Their access stays, so they can request a new link.`,
+                                action: "Sign out",
+                                success: "Signed out of the client portal.",
+                                run: () => revokePortalSessionsAction(ref),
+                              })
+                            }
+                          >
+                            Sign out
+                          </Button>
+                        )}
+                        {manage && a.status === "active" && (
                           <Button
                             size="sm"
                             variant="ghost"
                             disabled={isPending}
                             aria-label={`Deactivate ${who}`}
                             onClick={() =>
-                              run(() => deactivatePortalAccessAction(ref), { success: "Portal access deactivated." })
+                              setConfirming({
+                                title: "Deactivate portal access?",
+                                description: `${who} loses access to this client and is signed out of the portal, also from other companies they can open. They can sign in again for those.`,
+                                action: "Deactivate",
+                                success: "Portal access deactivated.",
+                                run: () => deactivatePortalAccessAction(ref),
+                              })
                             }
                           >
                             Deactivate
                           </Button>
                         )}
-                        {a.status === "inactive" && p.enabled && (
+                        {manage && a.status === "inactive" && p.enabled && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -311,7 +339,7 @@ export function ClientPortalTab({ clientId, portal: p }: { clientId: string; por
                             Reactivate
                           </Button>
                         )}
-                        {a.status !== "removed" && (
+                        {manage && a.status !== "removed" && (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -320,7 +348,7 @@ export function ClientPortalTab({ clientId, portal: p }: { clientId: string; por
                             onClick={() =>
                               setConfirming({
                                 title: "Remove portal access?",
-                                description: `${who} loses access to this client only. The history is kept, and the address can be added again.`,
+                                description: `${who} loses access to this client only, and is signed out of the portal, also from other companies they can open. They can sign in again for those. The history is kept, and the address can be added again.`,
                                 action: "Remove access",
                                 success: "Portal access removed.",
                                 run: () => removePortalAccessAction(ref),

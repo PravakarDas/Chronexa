@@ -243,6 +243,16 @@ export function clientIpFromForwarded(
   return null; // every entry was a trusted proxy
 }
 
+/**
+ * The address to count requests by: an IPv4 address as it is, and the /64
+ * network of an IPv6 address (one customer can use every address in it).
+ */
+export function ipNetwork(ip: string): string {
+  const parsed = parseIp(ip);
+  if (!parsed || parsed.family === 4) return ip;
+  return `${formatIp(6, parsed.bytes.slice().fill(0, 8))}/64`;
+}
+
 // ---------------------------------------------------------------------------
 // Deployment checks (run at server start by instrumentation.ts)
 

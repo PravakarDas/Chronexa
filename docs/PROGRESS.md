@@ -1158,7 +1158,7 @@ No schema, migration or dependency change. Committed as `aa50434`.
 
 ### Phase 13.2 — staff-side portal management
 
-**Implemented; NOT RUN — awaiting manual execution by the user.** No test, type check, lint or build was run for this phase.
+**Done.** Reported by the owner: 595 directly affected tests, full suite 1,530, HTTP suite 219, type check, lint, Drizzle schema check and production build passed; manual UI checks confirmed. Committed as `fd87d49`.
 
 - Client creation: "Enable Client Portal" (off by default) creates the client, the portal identity and the access in one transaction, then sends the activation email.
 - Client page, Portal tab: status, address, authorised emails, activation email, last login, portal activity; enable, disable, add, deactivate, reactivate, remove, resend.
@@ -1167,4 +1167,19 @@ No schema, migration or dependency change. Committed as `aa50434`.
 - No migration and no dependency change.
 - Tests written: `server/modules/portal/tests/{access-service,visibility}.test.ts`. The shared test grants "every project action" and "every task action" now include the visibility permissions.
 - Behaviour change: employees who published tasks or milestones need the new permissions.
-- Not started: Phase 13.3 (login, sessions, revocation). Keep the module off in production until then; see [plans/client-portal.md](plans/client-portal.md).
+
+### Phase 13.3 — magic-link sign-in, sessions, revocation
+
+**Implemented; one HTTP test corrected and awaiting a re-run.** Reported by the owner: type check, lint, Drizzle schema check, 144 portal tests, full suite 1,607 and production build passed; HTTP suite 236 passed, 1 failed (`test/http/portal.test.ts`, module switch).
+
+- Cause: the test switched the module back on while the server was still handling the login request made with the module off, so that request could find it on and send a link. The test now waits for the request to finish and checks that no email or token was created. No application behaviour changed.
+- The corrected HTTP test and the extended cleanup test (29 and 31 days): **NOT RUN — Awaiting manual execution by the user.**
+
+- Login page, emailed single-use link, confirmation page, 60-minute session with its own cookie, company choice and switching, welcome page, sign-out.
+- Sessions and unused links end with disabling a portal, archiving, deactivating, removing, switching the module (or Projects or Clients) off, and the new staff action "Sign out" (`portal.revoke_sessions`).
+- `AuthProvider` moved from the root layout to the staff layouts; `proxy.ts` passes `/portal` through. The invitation endpoints share their guards with the portal (`server/core/public-endpoint.ts`, code moved unchanged).
+- The Portal tab labels the last login "any company". Deactivating now asks for confirmation, because it signs the person out.
+- No migration, dependency or environment variable. `docker-compose.yml`: `stop_grace_period: 45s`.
+- Tests written: `server/modules/portal/tests/{login,revocation}.test.ts`, `test/portal-separation.test.ts`, `test/http/portal.test.ts`, and cases in `server/core/tests/trusted-proxy.test.ts`. Manual browser checks: [plans/client-portal.md](plans/client-portal.md).
+- Owner decision (2026-12-20): expired tokens and sessions are deleted 30 days after they expire; audit and access history stay.
+- Not started: Phase 13.4 (client dashboard and project pages). Keep the module off in production until the owner approves it.

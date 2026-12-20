@@ -2,9 +2,33 @@
 // its own table after shorter windows). Keys never contain an email address;
 // the database refuses any key with an "@".
 import "server-only";
+import { createHmac, hkdfSync } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { DbExecutor } from "@/db";
 import { portalRateLimit } from "./schema";
+
+/**
+ * A key for something personal (an email or IP address), as an HMAC. The
+ * HMAC key is derived from BETTER_AUTH_SECRET with its own label, so it is
+ * unrelated to every other use of that secret. Fails closed without it.
+ */
+export function portalRateKey(purpose: string, value: string): string {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error(
+      "Portal rate limits need BETTER_AUTH_SECRET (at least 32 characters).",
+    );
+  }
+  const key = hkdfSync(
+    "sha256",
+    secret,
+    "chronexa-portal-rate-limit",
+    "v1",
+    32,
+  );
+  const mac = createHmac("sha256", Buffer.from(key)).update(value, "utf8");
+  return `${purpose}:${mac.digest("hex")}`;
+}
 
 /**
  * Counts one request for `key` and returns whether it is allowed. Inside a

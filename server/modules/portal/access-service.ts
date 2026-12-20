@@ -13,13 +13,13 @@
 //   access of the same identity;
 // - while a client is archived, access can only be deactivated or removed.
 //
-// NOT IMPLEMENTED HERE (Phase 13.3): there is no portal login yet, so no
-// login token or session exists to revoke. `disablePortal`, `changeAccess`
-// (deactivate, remove), archiving a client (clients/client-service.ts) and
-// switching the module off (access/module-service.ts) must then revoke them
-// in the same transaction. See docs/plans/client-portal.md.
+// Ending access (disable, deactivate, remove) also ends the sign-ins of the
+// people concerned, in the same transaction (revocation.ts), and so do
+// archiving the client (clients/client-service.ts) and switching the module
+// off (access/module-service.ts). Giving access back never revives them.
 //
-// Lock order: actor and module settings → client → access → identity.
+// Lock order: actor and module settings → client → access → identity → tokens
+// and sessions.
 import "server-only";
 import { and, asc, eq, notExists, sql } from "drizzle-orm";
 import { type Transaction, db } from "@/db";
@@ -56,6 +56,11 @@ import {
 } from "./grant-service";
 import { consumePortalRateLimit } from "./rate-limit";
 import {
+  auditRevocation,
+  revokeClientPortal,
+  revokeIdentities,
+} from "./revocation";
+import {
   type PortalAccessStatus,
   type PortalEmailStatus,
   portalAccess,
@@ -69,6 +74,7 @@ import {
 } from "./validation";
 
 const MANAGE = "portal.manage_access";
+const REVOKE = "portal.revoke_sessions";
 export const MAX_RESENDS_PER_HOUR = 5;
 
 export const PORTAL_DISABLED_MESSAGE =
@@ -85,12 +91,16 @@ async function lockManagedClient(
   actor: Actor,
   clientId: string,
   registry: Registry,
-  opts: { expectedVersion?: number; allowArchived?: boolean } = {},
+  opts: {
+    expectedVersion?: number;
+    allowArchived?: boolean;
+    permission?: string;
+  } = {},
 ) {
   const { me, target } = await lockClientForChange(
     tx,
     actor,
-    MANAGE,
+    opts.permission ?? MANAGE,
     clientId,
     registry,
     opts,
@@ -109,6 +119,7 @@ async function lockAccess(
   const [row] = await tx
     .select({
       id: portalAccess.id,
+      identityId: portalAccess.identityId,
       status: portalAccess.status,
       version: portalAccess.version,
       emailStatus: portalAccess.activationEmailStatus,
@@ -232,7 +243,9 @@ export async function disablePortal(
           "The client portal is already disabled for this client.",
         );
       }
-      return { version: await setPortalEnabled(tx, me, target, false) };
+      const version = await setPortalEnabled(tx, me, target, false);
+      await revokeClientPortal(tx, me, target.id, "Client portal disabled");
+      return { version };
     });
   } catch (e) {
     rethrowClientError(e);
@@ -360,6 +373,16 @@ async function changeAccess(
         },
         context: auditContext(me),
       });
+      if (kind !== "reactivate") {
+        await auditRevocation(
+          tx,
+          me,
+          target.id,
+          kind === "remove" ? "Access removed" : "Access deactivated",
+          await revokeIdentities(tx, [access.identityId]),
+          access,
+        );
+      }
       return { version };
     });
   } catch (e) {
@@ -457,6 +480,48 @@ export async function resendActivationEmail(
   }
 }
 
+/**
+ * Signs one person out of the portal and cancels an unused login link. Their
+ * access stays, so they can request a new link. Only for someone with active
+ * access to this client: the identity is found through that record, never
+ * taken from the input.
+ */
+export async function revokePortalSessions(
+  actor: Actor,
+  input: unknown,
+  registry: Registry = appRegistry,
+): Promise<{ revoked: boolean }> {
+  authorize(actor, REVOKE, registry);
+  const data = parseInput(portalAccessRefSchema, input);
+  try {
+    return await db.transaction(async (tx) => {
+      const { me, target } = await lockManagedClient(
+        tx,
+        actor,
+        data.clientId,
+        registry,
+        { permission: REVOKE },
+      );
+      const access = await lockAccess(tx, data);
+      if (access.status !== "active") {
+        throw conflict("Only someone with active access can be signed out.");
+      }
+      const revoked = await revokeIdentities(tx, [access.identityId]);
+      await auditRevocation(
+        tx,
+        me,
+        target.id,
+        "Signed out by staff",
+        revoked,
+        access,
+      );
+      return { revoked: revoked.sessionsRevoked + revoked.linksRevoked > 0 };
+    });
+  } catch (e) {
+    rethrowClientError(e);
+  }
+}
+
 // ---------------------------------------------------------------- read
 
 export interface PortalAccessView {
@@ -470,6 +535,7 @@ export interface PortalAccessView {
   grantedAt: Date;
   activationEmailStatus: PortalEmailStatus;
   activationEmailSentAt: Date | null;
+  /** Of the person, through any company: not this client's activity. */
   lastLoginAt: Date | null;
   version: number;
 }
@@ -483,7 +549,7 @@ export interface ClientPortal {
   access: PortalAccessView[];
   /** Active contacts whose email has no access record (managers only). */
   suggestions: { name: string; email: string }[];
-  allowed: { manage: boolean };
+  allowed: { manage: boolean; revokeSessions: boolean };
 }
 
 /** The Portal tab of one client (portal.view inside the clients.view scope). */
@@ -497,10 +563,10 @@ export async function getClientPortal(
   const id = parseInput(portalClientIdSchema, clientId);
   const c = await findClientInScope(db, actor, viewGrant, id, registry);
   if (!c) throw notFound("Client not found.");
-  const manage =
-    can(actor, MANAGE, registry) &&
+  const mayChange =
     mayManageClient(actor, viewGrant, c.ownerUserId) &&
     seesEmails(actor, registry);
+  const manage = mayChange && can(actor, MANAGE, registry);
 
   const rows = await db
     .select({
@@ -572,6 +638,9 @@ export async function getClientPortal(
       (r) => maskFields(actor, "clients", r, registry) as PortalAccessView,
     ),
     suggestions,
-    allowed: { manage },
+    allowed: {
+      manage,
+      revokeSessions: mayChange && can(actor, REVOKE, registry),
+    },
   };
 }

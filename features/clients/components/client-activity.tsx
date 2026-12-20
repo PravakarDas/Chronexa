@@ -22,6 +22,8 @@ const FIELD_LABELS: Record<string, string> = {
   accessStatus: "Portal access",
   emailStatus: "Activation email",
   reason: "Reason",
+  sessionsRevoked: "Sessions ended",
+  linksRevoked: "Login links cancelled",
 };
 // Identifiers are noise for readers. Internal-note text is never in the log.
 const HIDDEN = new Set([

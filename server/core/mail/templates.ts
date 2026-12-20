@@ -111,6 +111,23 @@ export function portalActivationEmail(input: {
   return { to: input.to, subject, text, html };
 }
 
+/** The portal magic link. Names no client, project or staff member. */
+export function portalLoginEmail(input: {
+  to: string;
+  link: string;
+  expiresInMinutes: number;
+}): MailMessage {
+  const subject = "Your Chronexa Client Portal login link";
+  const intro = "Use the link below to sign in to the Chronexa Client Portal.";
+  const rules = `The link works once and expires in ${input.expiresInMinutes} minutes. If you did not ask for it, you can ignore this email; nobody can sign in without the link.`;
+  return {
+    to: input.to,
+    subject,
+    text: ["Hello,", "", intro, "", input.link, "", rules].join("\n"),
+    html: layout(subject, ["Hello,", intro, rules], input.link, "Sign in"),
+  };
+}
+
 export function passwordResetEmail(input: {
   to: string;
   name: string;

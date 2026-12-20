@@ -553,7 +553,7 @@ Actor (`lockActor`) → client `FOR SHARE` → project `FOR SHARE` (owner, team 
 
 ## Client portal foundation (migration 0016)
 
-Phase 13.1: tables, guards, permissions and grants only. Phase 13.2 uses `portal_identity`, `portal_access` and `portal_rate_limit` from staff services and adds no migration; nothing writes `portal_login_token` or `portal_session` before Phase 13.3. `db/migrations/0016_client_portal_foundation.sql` (journal idx 16). Schema: `server/modules/portal/schema.ts`. Above the `-- guards` marker the file is generated; one statement (`client_contact_client_id_uq`) was moved up by hand, because drizzle-kit placed it after the foreign key that needs it.
+Phase 13.1: tables, guards, permissions and grants only. Phase 13.2 uses `portal_identity`, `portal_access` and `portal_rate_limit` from staff services and adds no migration; Phase 13.3 (login) uses the other two tables and adds no migration either. `db/migrations/0016_client_portal_foundation.sql` (journal idx 16). Schema: `server/modules/portal/schema.ts`. Above the `-- guards` marker the file is generated; one statement (`client_contact_client_id_uq`) was moved up by hand, because drizzle-kit placed it after the foreign key that needs it.
 
 | Table                | Holds                                                                 | Main rules                                                                                                                                                                                                         |
 | -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -581,7 +581,11 @@ Runtime privileges: `SELECT, INSERT, UPDATE` on `portal_identity` and `portal_ac
 
 ### Portal lock order
 
-Module settings → client → `portal_access` → `portal_identity` (id order, `FOR UPDATE`) → tokens and sessions. The access guard takes the client `FOR SHARE` again, so services must lock the client before an access record.
+Module settings → client → `portal_access` → `portal_identity` (id order, `FOR UPDATE`) → tokens and sessions. The access guard takes the client `FOR SHARE` again, so services must lock the client before an access record. A login locks module settings, its clients and its access records `FOR SHARE` and then the identity `FOR UPDATE`, and reads each value again after its lock. Switching the module off holds every `module_setting` row `FOR UPDATE`, which each login needs first, so it needs no identity locks. No lock is held while email is sent.
+
+### Portal cleanup
+
+After each login request the application deletes ended `portal_rate_limit` windows, and tokens and sessions that expired more than 30 days ago (at most 500 rows per table, skipping locked rows). The 30 days are an owner decision of 2026-12-20 (`RETENTION_DAYS` in `server/modules/portal/login-service.ts`). They count from the expiry, also for used or revoked rows, and nothing unexpired is deleted. Cleanup runs only with a login request, so rows may stay longer while nobody signs in. Identities, access records and the audit log are never deleted.
 
 ## Limits
 

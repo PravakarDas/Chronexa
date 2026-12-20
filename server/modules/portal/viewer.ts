@@ -1,0 +1,29 @@
+// The signed-in portal client for Server Components. Every protected portal
+// page calls requirePortalSession() or requirePortalCompany() itself: a
+// layout is not re-rendered on navigation, and proxy.ts checks nothing here.
+import "server-only";
+import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { cache } from "react";
+import { portalCookieName } from "./cookie";
+import { PORTAL_PATH } from "./grant-service";
+import { readPortalSession } from "./session-service";
+
+/** Memoised within one request only. */
+export const getPortalSession = cache(async () =>
+  readPortalSession((await cookies()).get(portalCookieName())?.value),
+);
+
+export async function requirePortalSession() {
+  const session = await getPortalSession();
+  if (!session) redirect(`${PORTAL_PATH}?ended=1`);
+  return session;
+}
+
+/** The company in the URL. Unknown and unauthorised ids look the same: 404. */
+export async function requirePortalCompany(clientId: string) {
+  const session = await requirePortalSession();
+  const company = session.companies.find((c) => c.id === clientId);
+  if (!company) notFound();
+  return { session, company };
+}

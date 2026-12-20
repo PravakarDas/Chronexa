@@ -12,6 +12,7 @@ import {
   parseInput,
   translateDbError,
 } from "@/server/core/service-utils";
+import { revokeEveryone } from "../portal/public-api";
 import { moduleSetting } from "./schema";
 import { setModuleEnabledSchema } from "./validation";
 
@@ -113,6 +114,11 @@ export async function setModuleEnabled(
       const affected = [...registry.modules.keys()].filter(
         (k) => beforeEnabled.has(k) !== afterEnabled.has(k),
       );
+      // Also when the portal goes off with a module it depends on.
+      const portalEnded =
+        affected.includes("portal") && !afterEnabled.has("portal")
+          ? await revokeEveryone(tx)
+          : {};
       await writeAudit(tx, {
         actorUserId: actor.userId,
         actorType: "employee",
@@ -120,7 +126,11 @@ export async function setModuleEnabled(
         entityType: "module",
         entityId: m.key,
         before: { enabled: previous },
-        after: { enabled: data.enabled, effectiveChanges: affected },
+        after: {
+          enabled: data.enabled,
+          effectiveChanges: affected,
+          ...portalEnded,
+        },
         context: auditContext(actor),
       });
       return { changed: previous !== data.enabled, affected };

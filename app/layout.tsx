@@ -1,7 +1,6 @@
 import { SnowEffect } from "@/components/shared/snow-effect";
 import { ThemeProvider } from "@/components/shared/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
-import { AuthProvider } from "@/contexts/auth-context";
 import { FontProvider } from "@/contexts/font-context";
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Inter, Manrope } from "next/font/google";
@@ -74,11 +73,11 @@ export default function RootLayout({
           >
             <FontProvider>
               <NextToploader color="var(--primary)" showSpinner={false} />
-              <AuthProvider>
-                {children}
-                <SnowEffect />
-                <Toaster />
-              </AuthProvider>
+              {/* No AuthProvider here: it loads the staff session, and the
+                  client portal must not. Staff route groups add it. */}
+              {children}
+              <SnowEffect />
+              <Toaster />
             </FontProvider>
           </ThemeProvider>
         </NuqsAdapter>

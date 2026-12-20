@@ -13,6 +13,7 @@ import {
   reactivatePortalAccess,
   removePortalAccess,
   resendActivationEmail,
+  revokePortalSessions,
 } from "./access-service";
 
 async function run<T>(
@@ -45,4 +46,7 @@ export async function removePortalAccessAction(input: unknown) {
 }
 export async function resendActivationEmailAction(input: unknown) {
   return run((a) => resendActivationEmail(a, input));
+}
+export async function revokePortalSessionsAction(input: unknown) {
+  return run((a) => revokePortalSessions(a, input));
 }
