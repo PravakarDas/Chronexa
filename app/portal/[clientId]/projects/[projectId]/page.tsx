@@ -30,7 +30,7 @@ export default async function PortalProjectPage({
         ← All projects
         <PortalLinkPending />
       </Link>
-      <PortalProjectDetail p={p} />
+      <PortalProjectDetail p={p} companyPath={`/portal/${company.id}`} />
     </PortalShell>
   );
 }

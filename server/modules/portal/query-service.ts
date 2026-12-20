@@ -25,7 +25,7 @@ import {
   portalTaskMinutes,
 } from "../timesheets/public-api";
 import { enabledModules, readPortalSession } from "./session-service";
-import { portalProjectIdSchema } from "./validation";
+import { portalProjectIdSchema, portalTaskIdSchema } from "./validation";
 
 export const PORTAL_PROJECT_PAGE_SIZE = 24;
 /** Tasks shown on one page; figures always count every visible task. */
@@ -90,6 +90,14 @@ export interface PortalProject extends PortalProjectRow {
   tasks: PortalTask[] | null;
   moreTasks: boolean;
   milestones: PortalMilestone[] | null;
+}
+
+export interface PortalTaskPage {
+  project: Pick<PortalProjectRow, "id" | "name" | "archived">;
+  /** The visible tasks above it, as in the project's tree, highest first. */
+  path: Pick<PortalTask, "id" | "name">[];
+  task: PortalTask;
+  moreTasks: boolean;
 }
 
 async function inCompany<T>(
@@ -206,11 +214,20 @@ export async function listPortalProjects(
 
 const day = (at: Date | null) => at && companyDate(at);
 
+/**
+ * The project's visible tasks as a tree; with `rootId` only that task, with
+ * what is below it and the path to it. No such visible task: no tasks.
+ */
 async function visibleTasks(
   tx: DbExecutor,
   projectId: string,
   withHours: boolean,
-): Promise<Pick<PortalProject, "tasks" | "moreTasks">> {
+  rootId?: string,
+): Promise<{
+  tasks: PortalTask[];
+  path: PortalTaskPage["path"];
+  moreTasks: boolean;
+}> {
   const rows = await tx
     .select({
       id: task.id,
@@ -243,23 +260,23 @@ async function visibleTasks(
     : null;
 
   // A task whose parent is not in the list is top-level.
-  const ids = new Set(rows.map((r) => r.id));
-  const below = Map.groupBy(rows, (r) =>
-    r.parentId && ids.has(r.parentId) ? r.parentId : null,
-  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const parentOf = (r: (typeof rows)[number]) =>
+    r.parentId ? byId.get(r.parentId) : undefined;
+  const below = Map.groupBy(rows, (r) => parentOf(r)?.id ?? null);
   // Same rule as visibleProgress(): a task counts itself only without a
   // visible subtask, so the top-level tasks add up to the project's figure.
-  let shown = 0;
+  let seen = 0;
   const build = (
-    parent: string | null,
+    siblings: typeof rows,
   ): { tasks: PortalTask[]; counts: LeafCounts } => {
     const tasks: PortalTask[] = [];
     const counts: LeafCounts = { leaves: 0, completed: 0, cancelled: 0 };
-    for (const r of below.get(parent) ?? []) {
+    for (const r of siblings) {
       // A parent takes its place before its subtasks; all are counted.
-      const fits = shown < PORTAL_TASK_LIMIT;
-      if (fits) shown += 1;
-      const under = build(r.id);
+      seen += 1;
+      const fits = seen <= PORTAL_TASK_LIMIT;
+      const under = build(below.get(r.id) ?? []);
       const leaf = !below.has(r.id);
       const own = leaf
         ? {
@@ -287,10 +304,13 @@ async function visibleTasks(
     }
     return { tasks, counts };
   };
-  return {
-    tasks: build(null).tasks,
-    moreTasks: rows.length > PORTAL_TASK_LIMIT,
-  };
+  const root = rootId ? byId.get(rootId) : undefined;
+  const top = rootId ? (root ? [root] : []) : (below.get(null) ?? []);
+  const { tasks } = build(top);
+  const path: PortalTaskPage["path"] = [];
+  for (let up = root && parentOf(root); up; up = parentOf(up))
+    path.unshift({ id: up.id, name: up.name });
+  return { tasks, path, moreTasks: seen > PORTAL_TASK_LIMIT };
 }
 
 async function visibleMilestones(
@@ -338,14 +358,47 @@ export async function getPortalProject(
       .where(and(eq(project.id, id.data), visibleProjectsOf(clientId)));
     const [p] = await withFigures(tx, modules, found);
     if (!p) return null;
+    const tree = modules.has("tasks")
+      ? await visibleTasks(tx, p.id, modules.has("timesheets"))
+      : null;
     return {
       ...p,
-      ...(modules.has("tasks")
-        ? await visibleTasks(tx, p.id, modules.has("timesheets"))
-        : { tasks: null, moreTasks: false }),
+      tasks: tree && tree.tasks,
+      moreTasks: tree?.moreTasks ?? false,
       milestones: modules.has("tasks")
         ? await visibleMilestones(tx, p.id)
         : null,
     };
+  });
+}
+
+/** One visible task of a visible project, or null for any other id. */
+export async function getPortalTask(
+  token: string | undefined,
+  clientId: string,
+  projectId: string,
+  taskId: string,
+): Promise<PortalTaskPage | null> {
+  const id = portalProjectIdSchema.safeParse(projectId);
+  const rootId = portalTaskIdSchema.safeParse(taskId);
+  if (!id.success || !rootId.success) return null;
+  return inCompany(token, clientId, async (tx, modules) => {
+    if (!modules.has("tasks")) return null;
+    const [p] = await tx
+      .select({
+        id: PROJECT_COLUMNS.id,
+        name: PROJECT_COLUMNS.name,
+        archived: PROJECT_COLUMNS.archived,
+      })
+      .from(project)
+      .where(and(eq(project.id, id.data), visibleProjectsOf(clientId)));
+    if (!p) return null;
+    const { tasks, path, moreTasks } = await visibleTasks(
+      tx,
+      p.id,
+      modules.has("timesheets"),
+      rootId.data,
+    );
+    return tasks[0] ? { project: p, path, task: tasks[0], moreTasks } : null;
   });
 }

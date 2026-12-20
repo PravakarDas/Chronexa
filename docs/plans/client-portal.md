@@ -2,13 +2,14 @@
 
 Branch `feat/client-portal-meeting-requests`. Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md) "Client portal". Permissions: [PERMISSIONS.md](../PERMISSIONS.md) "Portal and client visibility". Tables and guards: [DATABASE.md](../DATABASE.md) "Client portal foundation".
 
-| Phase | Content                                                                | State                                           |
-| ----- | ---------------------------------------------------------------------- | ----------------------------------------------- |
-| 13.1  | Database, module registry, permissions                                 | Done, verified, committed (`d37eb2b`)           |
-| 13.2  | Staff-side portal management, activation email, visibility permissions | Done, verified, committed (`fd87d49`)           |
-| 13.3  | Magic-link login, sessions, company choice, revocation                 | Done, verified, committed (`a5d3ebc`)           |
-| 13.4  | Client dashboard, project pages, client-safe reads                     | Implemented, awaiting verification by the owner |
-| Later | Security and regression phase (13.5), release (13.6), meeting requests | Not started, not authorised                     |
+| Phase  | Content                                                                | State                                            |
+| ------ | ---------------------------------------------------------------------- | ------------------------------------------------ |
+| 13.1   | Database, module registry, permissions                                 | Done, verified, committed (`d37eb2b`)            |
+| 13.2   | Staff-side portal management, activation email, visibility permissions | Done, verified, committed (`fd87d49`)            |
+| 13.3   | Magic-link login, sessions, company choice, revocation                 | Done, verified, committed (`a5d3ebc`)            |
+| 13.4   | Client dashboard, project pages, client-safe reads                     | Done, verified, committed (`57ef3ec`, `b505a29`) |
+| 13.4.1 | Page of one task                                                       | Implemented, awaiting verification by the owner  |
+| Later  | Security and regression phase (13.5), release (13.6), meeting requests | Not started, not authorised                      |
 
 ## Phase 13.2: where things are
 
@@ -46,12 +47,13 @@ Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md). Security, limits, cookie: [SEC
 
 Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md) "Client portal". Data protection: [SECURITY.md](../SECURITY.md) "Client portal project data". No migration, dependency, environment variable or API endpoint was added: pages read on the server.
 
-| Route                                     | What it is                                        |
-| ----------------------------------------- | ------------------------------------------------- |
-| `/portal/[clientId]?page=`                | Visible projects, 24 per page                     |
-| `/portal/[clientId]/projects/[projectId]` | One project: notes, milestones, tasks (max. 1000) |
+| Route                                                    | What it is                                        |
+| -------------------------------------------------------- | ------------------------------------------------- |
+| `/portal/[clientId]?page=`                               | Visible projects, 24 per page                     |
+| `/portal/[clientId]/projects/[projectId]`                | One project: notes, milestones, tasks (max. 1000) |
+| `/portal/[clientId]/projects/[projectId]/tasks/[taskId]` | One task: details and visible subtasks (13.4.1)   |
 
-- `server/modules/portal/query-service.ts`: `listPortalProjects`, `getPortalProject` and the client-safe types.
+- `server/modules/portal/query-service.ts`: `listPortalProjects`, `getPortalProject`, `getPortalTask` and the client-safe types.
 - `server/modules/timesheets/portal-hours.ts`: billable sums.
 - `features/portal/components/portal-project*.tsx`: screens. `portal-link-pending.tsx` is the loading indicator; `loading.tsx` is not allowed under `app/`, because it would answer 200 before access is checked.
 - `app/portal/error.tsx`, `app/portal/not-found.tsx`: error and 404 pages of the portal.
@@ -76,6 +78,20 @@ Use local data. In one test client, show a project with "Visible to Client", and
 12. Disable the client's portal and click anything: the login page.
 13. As staff: project, task, milestone and time pages look and work as before.
 14. Repeat 1–4 on a phone width, in dark mode and with the keyboard only.
+
+## Manual checks in a browser: task page (13.4.1)
+
+1. In a project, click a task name: its page opens. "Subtasks" still opens and closes without leaving the page; with the keyboard, the name and "Subtasks" are separate stops.
+2. The page shows the status, dates, progress, hours and milestone of the project page, and no description, employee, code or approved hours.
+3. Open a subtask from there. The breadcrumb names the tasks above it; each link and "Back to project" work.
+4. A task without visible subtasks says "No subtasks to show", also when it has internal ones.
+5. Open a visible subtask of an internal task: the breadcrumb goes from the project straight to it.
+6. Put into the URL the id of an internal task, of a task of another project and of another client's task: not found each time.
+7. With a task page open, make the task internal as staff and reload: not found.
+8. Open a task of an archived project: "Archived", and nothing to edit.
+9. Switch company from a task page. Disable the portal and reload: the login page.
+10. Repeat 1–3 on a phone width, with a very long task name, and in dark mode.
+11. As staff, open a project and a task: both look and work as before.
 
 ## Manual checks in a browser: sign-in (13.3)
 

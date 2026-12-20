@@ -1190,11 +1190,19 @@ No schema, migration or dependency change. Committed as `aa50434`.
 
 ### Phase 13.4 — client dashboard and project pages
 
-**Implemented, tested by the owner and committed as `57ef3ec`.**
+**Implemented, tested by the owner and committed as `57ef3ec` and `b505a29`.**
 
-- Enhancement (2026-12-20): expandable task hierarchy with progress per task, same rule as the project (BUSINESS_RULES "Progress of one task for clients"). Tests extended. **NOT RUN — Awaiting manual execution by the user.**
+- Enhancement (2026-12-20): expandable task hierarchy with progress per task, same rule as the project (BUSINESS_RULES "Progress of one task for clients"). Tests extended. Committed as `b505a29`.
 - Dashboard per company and project page, read-only: rules in [BUSINESS_RULES.md](BUSINESS_RULES.md) "Client portal", data protection in [SECURITY.md](SECURITY.md) "Client portal project data", files and manual checks in [plans/client-portal.md](plans/client-portal.md).
 - Client-safe queries in `server/modules/portal/query-service.ts`; billable sums in `server/modules/timesheets/portal-hours.ts`. No migration, dependency, environment variable or endpoint. Staff services and permissions unchanged.
 - The brief's "client-safe description" does not exist as a field. Descriptions stay hidden; the client notes are shown.
 - Tests written: `server/modules/portal/tests/query.test.ts`, new cases in `test/http/portal.test.ts` and `test/portal-separation.test.ts`.
 - Not started: Phase 13.5. Keep the module off in production until the owner approves it.
+
+### Phase 13.4.1 — client task pages
+
+**Implemented, awaiting owner verification. Tests, type check, lint and build NOT RUN — Awaiting manual execution by the user.**
+
+- Task names in the portal open `/portal/[clientId]/projects/[projectId]/tasks/[taskId]`, read by `getPortalTask` in `query-service.ts`. It uses the project page's tree, progress and hours. No migration, dependency or endpoint.
+- **Open decision:** tasks have no client-safe description or client notes field, only the internal description, which stays hidden. Showing text to clients needs a new column, a staff form field and a permission decision.
+- Tests written in `query.test.ts`, `test/http/portal.test.ts` and `test/portal-separation.test.ts`. Manual checks in [plans/client-portal.md](plans/client-portal.md).

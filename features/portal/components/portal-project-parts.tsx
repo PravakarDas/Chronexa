@@ -48,6 +48,19 @@ export function PortalProgress({ progress }: { progress: Progress }) {
 
 export const hoursText = (minutes: number) => `${formatMinutes(minutes)} h`;
 
+export function Facts({ facts, className }: { facts: [string, string][]; className?: string }) {
+  return (
+    <dl className={className}>
+      {facts.map(([label, value]) => (
+        <div key={label} className="min-w-0">
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="text-sm font-medium break-words tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /** Dates and total billable hours of a project. */
 export function PortalProjectFacts({ p, className }: { p: PortalProjectRow; className?: string }) {
   const facts: [string, string][] = [
@@ -56,14 +69,5 @@ export function PortalProjectFacts({ p, className }: { p: PortalProjectRow; clas
     ...(p.completedDate ? [["Completed on", formatDate(p.completedDate)] as [string, string]] : []),
     ...(p.billableMinutes === null ? [] : [["Billable hours", hoursText(p.billableMinutes)] as [string, string]]),
   ];
-  return (
-    <dl className={className}>
-      {facts.map(([label, value]) => (
-        <div key={label}>
-          <dt className="text-xs text-muted-foreground">{label}</dt>
-          <dd className="text-sm font-medium tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+  return <Facts facts={facts} className={className} />;
 }

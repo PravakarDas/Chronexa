@@ -43,6 +43,11 @@ import {
 import { createProject } from "@/server/modules/projects/project-service";
 import { createMilestone } from "@/server/modules/tasks/milestone-service";
 import { createTask } from "@/server/modules/tasks/task-service";
+import {
+  archiveProject,
+  completeProject,
+  completeTask,
+} from "@/server/modules/tasks/tests/helpers";
 import { createEntry } from "@/server/modules/timesheets/entry-service";
 import { addDays, companyToday } from "@/lib/company-time";
 import { actorOf } from "@/test/actors";
@@ -483,6 +488,10 @@ describe("projects", () => {
   let hidden: string;
   let theirs: string;
   let taskId: string;
+  let nestedId: string;
+  let parent: string;
+  let old: string;
+  let oldTask: string;
   let milestoneId: string;
   const secrets: string[] = [];
 
@@ -520,9 +529,13 @@ describe("projects", () => {
           ...over,
         })
       ).taskId;
-    const parent = await task("INTERNAL-7f3a parent");
-    taskId = await task("Shown Subtask", { ...SHOW, parentTaskId: parent });
-    await task("Shown Nested", { ...SHOW, parentTaskId: taskId });
+    parent = await task("INTERNAL-7f3a parent");
+    taskId = await task("Shown Subtask", {
+      ...SHOW,
+      parentTaskId: parent,
+      milestoneId,
+    });
+    nestedId = await task("Shown Nested", { ...SHOW, parentTaskId: taskId });
     await task("INTERNAL-7f3a nested", { parentTaskId: taskId });
     for (const [target, duration, billableMinutes] of [
       [taskId, 61, 61],
@@ -538,6 +551,11 @@ describe("projects", () => {
         billableMinutes,
         description: "INTERNAL-7f3a work note",
       });
+    old = await add(alpha, "Shown Old Project", SHOW);
+    oldTask = await task("Shown Old Task", { ...SHOW, projectId: old });
+    await completeTask(pool, oldTask);
+    await completeProject(pool, old);
+    await archiveProject(pool, old);
     // Distinctive actual time (3:18) next to the billable 3:03.
     secrets.push("INTERNAL-7f3a", "3:18 h", "PRJ-", "TSK-", hidden, parent);
     secrets.push(admin.userId, "HTTP Portal Admin");
@@ -563,7 +581,28 @@ describe("projects", () => {
           "Shown Nested",
           "3:03",
           "1:01",
+          `href="${project}/tasks/${taskId}"`,
         ],
+      ],
+      [
+        `${project}/tasks/${taskId}`,
+        [
+          "Shown Subtask</h1>",
+          'aria-label="Breadcrumb"',
+          "Back to project",
+          "Shown Milestone",
+          "0 of 1 done",
+          "1:01",
+          `href="${project}/tasks/${nestedId}"`,
+        ],
+      ],
+      [
+        `${project}/tasks/${nestedId}`,
+        ["Shown Nested</h1>", "No subtasks to show."],
+      ],
+      [
+        `/portal/${alpha}/projects/${old}/tasks/${oldTask}`,
+        ["Shown Old Task</h1>", "Archived", "This project is archived."],
       ],
     ] as const) {
       const r = await get(path, cookie);
@@ -603,11 +642,38 @@ describe("projects", () => {
     );
   });
 
+  it("answers 404 for every task that is not the project's and visible", async () => {
+    const { cookie } = await portalSignIn(ONE);
+    for (const [project, id] of [
+      [shown, parent],
+      [shown, milestoneId],
+      [shown, randomUUID()],
+      [shown, "not-an-id"],
+      [old, taskId],
+      [theirs, taskId],
+      [hidden, taskId],
+    ]) {
+      const path = `/portal/${alpha}/projects/${project}/tasks/${id}`;
+      const r = await get(path, cookie);
+      expect(r.status, path).toBe(404);
+      const body = await r.text();
+      expect(body).not.toContain("INTERNAL-7f3a");
+      expect(body).not.toContain("Shown Subtask");
+    }
+    expect(
+      await summary(
+        `/portal/${beta}/projects/${shown}/tasks/${taskId}`,
+        cookie,
+      ),
+    ).toBe("404");
+  });
+
   it("needs a portal session: none and a staff session lead to the login", async () => {
     for (const cookie of ["", staffCookie])
       for (const path of [
         `/portal/${alpha}`,
         `/portal/${alpha}/projects/${shown}`,
+        `/portal/${alpha}/projects/${shown}/tasks/${taskId}`,
       ])
         expect(await summary(path, cookie)).toBe("→/portal");
   });

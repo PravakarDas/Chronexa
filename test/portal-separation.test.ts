@@ -53,6 +53,11 @@ describe("client portal separation", () => {
       expect(read(`app/${group}/layout.tsx`)).toContain("<AuthProvider>");
   });
 
+  it("gives clients nothing to change: no server action in their pages", () => {
+    for (const f of PAGES) expect(read(f), f).not.toMatch(/["']use server["']/);
+    expect(importing(PAGES, /actions?$/)).toEqual([]);
+  });
+
   it("never imports Finance", () => {
     expect(
       importing([...PAGES, ...sources("server/modules/portal")], /finance/i),
@@ -67,7 +72,11 @@ describe("client portal separation", () => {
     expect(read("app/portal/companies/page.tsx")).toContain(
       "requirePortalSession(",
     );
-    for (const page of ["", "projects/[projectId]/"])
+    for (const page of [
+      "",
+      "projects/[projectId]/",
+      "projects/[projectId]/tasks/[taskId]/",
+    ])
       expect(read(`app/portal/[clientId]/${page}page.tsx`)).toContain(
         "requirePortalCompany(",
       );

@@ -19,6 +19,7 @@ import {
   PORTAL_PROJECT_PAGE_SIZE,
   type PortalTask,
   getPortalProject,
+  getPortalTask,
   listPortalProjects,
 } from "@/server/modules/portal/query-service";
 import { portalSession } from "@/server/modules/portal/schema";
@@ -123,6 +124,12 @@ const detail = async (projectId: string) => {
   const p = await getPortalProject(token, clientId, projectId);
   if (!p) throw new Error("the project was refused");
   return p;
+};
+/** The page of one task. */
+const opened = async (projectId: string, taskId: string) => {
+  const d = await getPortalTask(token, clientId, projectId, taskId);
+  if (!d) throw new Error("the task was refused");
+  return d;
 };
 /** Every shown task with its level, in page order. */
 const flat = (tasks: PortalTask[], depth = 0): [PortalTask, number][] =>
@@ -334,19 +341,26 @@ describe("project", () => {
 });
 
 describe("access", () => {
-  const refused = async (t: string | undefined, projectId: string) => {
+  const refused = async (
+    t: string | undefined,
+    projectId: string,
+    taskId: string,
+  ) => {
     expect(await listPortalProjects(t, clientId)).toBeNull();
     expect(await getPortalProject(t, clientId, projectId)).toBeNull();
+    expect(await getPortalTask(t, clientId, projectId, taskId)).toBeNull();
   };
 
   it("needs a live session", async () => {
     const id = await addProject("Mine");
+    const taskId = await addTask(id, "A task");
     const expired = await insertExpired(portalSession, await identityId());
     for (const t of [undefined, "", "A".repeat(43), expired])
-      await refused(t, id);
+      await refused(t, id, taskId);
     await detail(id);
+    await opened(id, taskId);
     await db.update(portalSession).set({ revokedAt: sql`now()` });
-    await refused(token, id);
+    await refused(token, id, taskId);
   });
 
   it.each<[string, () => Promise<unknown>]>([
@@ -362,27 +376,31 @@ describe("access", () => {
     ["the module is off", () => setPortalModule(superAdmin, false)],
   ])("ends when %s", async (_name, end) => {
     const id = await addProject("Mine");
+    const taskId = await addTask(id, "A task");
     await detail(id);
+    await opened(id, taskId);
     await end();
-    await refused(token, id);
+    await refused(token, id, taskId);
   });
 
   it("is checked by the queries themselves, not only by revocation", async () => {
     const id = await addProject("Mine");
+    const taskId = await addTask(id, "A task");
     const other = (await portalClient(boss)).clientId;
     // Straight in the table: no service ends the session, which stays good
     // for the other company.
     const set = (values: Partial<typeof client.$inferInsert>) =>
       db.update(client).set(values).where(eq(client.id, clientId));
     await set({ portalEnabled: false });
-    await refused(token, id);
+    await refused(token, id, taskId);
+    await completeTask(pool, taskId);
     await completeProject(pool, id);
     await set({
       status: "inactive",
       deactivatedAt: new Date(),
       archivedAt: new Date(),
     });
-    await refused(token, id);
+    await refused(token, id, taskId);
     expect(await readPortalSession(token)).not.toBeNull();
     expect(await listPortalProjects(token, other)).not.toBeNull();
   });
@@ -437,6 +455,186 @@ describe("tasks", () => {
       });
       expect(await tree(id)).toHaveLength(shown);
     }
+  });
+});
+
+describe("one task", () => {
+  it("returns exactly the client-safe fields, as in the project's tree", async () => {
+    const id = await addProject("Website");
+    const stage = await addMilestone(id, "Stage one");
+    const hiddenStage = await addMilestone(id, "INTERNAL stage", {});
+    const top = await addTask(id, "Top");
+    const taskId = await addTask(id, "Design", {
+      ...SHOW,
+      parentTaskId: top,
+      milestoneId: stage,
+      startDate: "2026-01-05",
+      dueDate: "2026-01-09",
+    });
+    const under = (name: string, over = {}) =>
+      addTask(id, name, { ...SHOW, parentTaskId: taskId, ...over });
+    const done = await under("Done", { milestoneId: hiddenStage });
+    const open = await under("Open");
+    const internal = await under("INTERNAL child", { visibility: "internal" });
+    for (const [target, minutes, billable] of [
+      [taskId, 60, 45],
+      [done, 30, 10],
+      [internal, 90, 77],
+    ] as const)
+      await recordTime(boss, id, {
+        taskId: target,
+        minutes,
+        billable,
+        description: "INTERNAL work note",
+      });
+    await completeTask(pool, done);
+    await setPlannedHours(boss, {
+      projectId: id,
+      expectedVersion: null,
+      approvedMinutes: 98_765,
+    });
+
+    const d = await opened(id, taskId);
+    const leaf = {
+      status: "open",
+      startDate: null,
+      dueDate: null,
+      completedDate: null,
+      milestone: null,
+      billableMinutes: 0,
+      progress: null,
+      subtasks: [],
+    };
+    expect(d).toEqual({
+      project: { id, name: "Website", archived: false },
+      path: [{ id: top, name: "Top" }],
+      task: {
+        id: taskId,
+        name: "Design",
+        status: "open",
+        startDate: "2026-01-05",
+        dueDate: "2026-01-09",
+        completedDate: null,
+        milestone: "Stage one",
+        // Without the internal subtask's 77.
+        billableMinutes: 55,
+        progress: {
+          state: "progress",
+          done: 1,
+          total: 2,
+          cancelled: 0,
+          percent: 50,
+        },
+        subtasks: [
+          {
+            ...leaf,
+            id: done,
+            name: "Done",
+            status: "completed",
+            completedDate: companyToday(),
+            billableMinutes: 10,
+          },
+          { ...leaf, id: open, name: "Open" },
+        ],
+      },
+      moreTasks: false,
+    });
+    const text = JSON.stringify(d);
+    for (const secret of [
+      "INTERNAL",
+      internal,
+      hiddenStage,
+      boss.userId,
+      "98765",
+      "TSK-",
+    ])
+      expect(text).not.toContain(secret);
+
+    // Every task opens with the figures the project page gives it.
+    for (const [t] of flat((await detail(id)).tasks!))
+      expect((await opened(id, t.id)).task).toEqual(t);
+  });
+
+  it("opens below an internal parent, without a trace of it", async () => {
+    const id = await addProject("Gaps");
+    const top = await addTask(id, "Top");
+    const gap = await addTask(id, "INTERNAL gap", { parentTaskId: top });
+    const below = await addTask(id, "Below", { ...SHOW, parentTaskId: gap });
+    const last = await addTask(id, "Last", { ...SHOW, parentTaskId: below });
+    const d = await opened(id, below);
+    expect(d.path).toEqual([]);
+    expect(JSON.stringify(d)).not.toContain("INTERNAL");
+    expect(JSON.stringify(d)).not.toContain(gap);
+    expect((await opened(id, last)).path).toEqual([
+      { id: below, name: "Below" },
+    ]);
+    // Nor does the visible task above it tell that something is below.
+    expect((await opened(id, top)).task).toMatchObject({
+      progress: null,
+      subtasks: [],
+    });
+  });
+
+  it("refuses every other id alike", async () => {
+    // The same person has access to both companies.
+    const other = (await portalClient(boss)).clientId;
+    const theirs = await addProject("Theirs", SHOW, other);
+    const theirTask = await addTask(theirs, "Their task");
+    const { clientId: foreign } = await portalClient(boss, OTHER);
+    const foreignProject = await addProject("Foreign", SHOW, foreign);
+    const foreignTask = await addTask(foreignProject, "Foreign task");
+    const mine = await addProject("Mine");
+    const taskId = await addTask(mine, "A task");
+    const second = await addProject("Second");
+    const hidden = await addProject("INTERNAL project", {});
+    const inHidden = await addTask(hidden, "Visible in a hidden project");
+    const internal = await addTask(mine, "INTERNAL task", {});
+    const internalChild = await addTask(mine, "INTERNAL child", {
+      parentTaskId: taskId,
+    });
+    await opened(mine, taskId);
+    expect(await getPortalTask(token, other, theirs, theirTask)).not.toBeNull();
+
+    for (const [c, p, t] of [
+      [clientId, mine, internal],
+      [clientId, mine, internalChild],
+      [clientId, mine, theirTask],
+      [clientId, mine, foreignTask],
+      [clientId, mine, mine],
+      [clientId, mine, randomUUID()],
+      [clientId, mine, ""],
+      [clientId, mine, "x' or '1'='1"],
+      [clientId, "not-an-id", taskId],
+      [clientId, second, taskId],
+      [clientId, theirs, theirTask],
+      [clientId, hidden, inHidden],
+      [other, mine, taskId],
+      [foreign, foreignProject, foreignTask],
+    ])
+      expect(await getPortalTask(token, c, p, t), `${c} ${p} ${t}`).toBeNull();
+
+    // Hidden again: gone on the next request.
+    await setTaskVisibility(boss, {
+      taskId,
+      expectedVersion: (await taskOf(taskId)).version,
+      visibility: "internal",
+    });
+    expect(await getPortalTask(token, clientId, mine, taskId)).toBeNull();
+  });
+
+  it("stays readable in an archived project, internal tasks stay hidden", async () => {
+    const id = await addProject("Old");
+    const taskId = await addTask(id, "Was done");
+    const internal = await addTask(id, "INTERNAL task", {});
+    await completeTask(pool, taskId);
+    await completeTask(pool, internal);
+    await completeProject(pool, id);
+    await archiveProject(pool, id);
+    expect(await opened(id, taskId)).toMatchObject({
+      project: { archived: true },
+      task: { status: "completed", completedDate: companyToday() },
+    });
+    expect(await getPortalTask(token, clientId, id, internal)).toBeNull();
   });
 });
 
@@ -661,7 +859,7 @@ describe("billable hours", () => {
 describe("module switches", () => {
   it("leaves out what a module that is off would have given", async () => {
     const id = await addProject("Partly");
-    await addTask(id, "A task");
+    const taskId = await addTask(id, "A task");
     await addMilestone(id, "A milestone");
     const turn = (moduleKey: string, enabled: boolean) =>
       setModuleEnabled(superAdmin, { moduleKey, enabled });
@@ -670,12 +868,14 @@ describe("module switches", () => {
     let p = await detail(id);
     expect(p.billableMinutes).toBeNull();
     expect(p.tasks![0].billableMinutes).toBeNull();
+    expect((await opened(id, taskId)).task.billableMinutes).toBeNull();
     expect(p.progress).toMatchObject({ total: 1 });
 
     await turn("timesheets", true);
     await turn("tasks", false);
     p = await detail(id);
     expect([p.progress, p.tasks, p.milestones]).toEqual([null, null, null]);
+    expect(await getPortalTask(token, clientId, id, taskId)).toBeNull();
     expect(p.billableMinutes).toBe(0);
   });
 });
