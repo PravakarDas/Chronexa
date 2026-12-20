@@ -9,9 +9,13 @@ import { portalCookieName } from "./cookie";
 import { PORTAL_PATH } from "./grant-service";
 import { readPortalSession } from "./session-service";
 
+/** For the query service, which checks the session again by itself. */
+export const portalToken = async () =>
+  (await cookies()).get(portalCookieName())?.value;
+
 /** Memoised within one request only. */
 export const getPortalSession = cache(async () =>
-  readPortalSession((await cookies()).get(portalCookieName())?.value),
+  readPortalSession(await portalToken()),
 );
 
 export async function requirePortalSession() {

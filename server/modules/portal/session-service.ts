@@ -38,18 +38,21 @@ export interface PortalSessionView {
   companies: PortalCompany[];
 }
 
-/** On, and so is every module it depends on. */
-export async function portalModuleEnabled(
+/** Modules that are on, with every module they depend on. */
+export async function enabledModules(
   executor: DbExecutor,
-): Promise<boolean> {
+): Promise<Set<string>> {
   const rows = await executor
     .select({ key: moduleSetting.moduleKey, enabled: moduleSetting.enabled })
     .from(moduleSetting);
   return resolveEnabledModules(
     appRegistry,
     new Map(rows.map((r) => [r.key, r.enabled])),
-  ).has("portal");
+  );
 }
+
+export const portalModuleEnabled = async (executor: DbExecutor) =>
+  (await enabledModules(executor)).has("portal");
 
 /**
  * The companies an identity may open now: active access, portal on, not
@@ -84,9 +87,10 @@ export function portalHome(companies: PortalCompany[]): string {
 /** The session behind a raw cookie value, or null for any reason at all. */
 export async function readPortalSession(
   token: string | undefined,
+  executor: DbExecutor = db,
 ): Promise<PortalSessionView | null> {
   if (!token || !PORTAL_TOKEN_RE.test(token)) return null;
-  const [row] = await db
+  const [row] = await executor
     .select({
       identityId: portalSession.identityId,
       email: portalIdentity.email,
@@ -101,8 +105,8 @@ export async function readPortalSession(
         gt(portalSession.expiresAt, sql`now()`),
       ),
     );
-  if (!row || !(await portalModuleEnabled(db))) return null;
-  const companies = await eligibleCompanies(db, row.identityId);
+  if (!row || !(await portalModuleEnabled(executor))) return null;
+  const companies = await eligibleCompanies(executor, row.identityId);
   if (companies.length === 0) return null;
   return { email: row.email, secondsLeft: row.secondsLeft, companies };
 }

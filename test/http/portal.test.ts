@@ -40,6 +40,11 @@ import {
   identityId,
   insertExpired,
 } from "@/server/modules/portal/tests/login-helpers";
+import { createProject } from "@/server/modules/projects/project-service";
+import { createMilestone } from "@/server/modules/tasks/milestone-service";
+import { createTask } from "@/server/modules/tasks/task-service";
+import { createEntry } from "@/server/modules/timesheets/entry-service";
+import { addDays, companyToday } from "@/lib/company-time";
 import { actorOf } from "@/test/actors";
 import { resetDatabase } from "@/test/db";
 import { createUser } from "@/test/fixtures";
@@ -469,6 +474,156 @@ describe("staff and portal sessions", () => {
     await signOut(bothAgain);
     expect(await summary("/dashboard", bothAgain)).toBe("→/sign-in");
     expect(await summary(`/portal/${alpha}`, bothAgain)).toBe("200");
+  });
+});
+
+describe("projects", () => {
+  const SHOW = { visibility: "client_visible" };
+  let shown: string;
+  let hidden: string;
+  let theirs: string;
+  let taskId: string;
+  let milestoneId: string;
+  const secrets: string[] = [];
+
+  beforeAll(async () => {
+    const add = async (clientId: string, name: string, over = {}) =>
+      (
+        await createProject(admin, {
+          clientId,
+          name,
+          description: "INTERNAL-7f3a description",
+          internalNotes: "INTERNAL-7f3a notes",
+          ...over,
+        })
+      ).projectId;
+    shown = await add(alpha, "Shown Synthetic Project", {
+      ...SHOW,
+      clientNotes: "Hello **synthetic** client",
+    });
+    hidden = await add(alpha, "INTERNAL-7f3a project");
+    theirs = await add(beta, "Beta Synthetic Project", SHOW);
+    milestoneId = (
+      await createMilestone(admin, {
+        projectId: shown,
+        name: "Shown Milestone",
+        description: "INTERNAL-7f3a milestone text",
+        ...SHOW,
+      })
+    ).milestoneId;
+    const task = async (name: string, over = {}) =>
+      (
+        await createTask(admin, {
+          projectId: shown,
+          name,
+          description: "INTERNAL-7f3a task text",
+          ...over,
+        })
+      ).taskId;
+    const parent = await task("INTERNAL-7f3a parent");
+    taskId = await task("Shown Subtask", { ...SHOW, parentTaskId: parent });
+    for (const [target, duration, billableMinutes] of [
+      [taskId, 61, 61],
+      [parent, 137, 122],
+    ] as const)
+      await createEntry(admin, {
+        requestId: randomUUID(),
+        projectId: shown,
+        taskId: target,
+        workDate: addDays(companyToday(), -1),
+        mode: "duration",
+        duration,
+        billableMinutes,
+        description: "INTERNAL-7f3a work note",
+      });
+    // Distinctive actual time (3:18) next to the billable 3:03.
+    secrets.push("INTERNAL-7f3a", "3:18 h", "PRJ-", "TSK-", hidden, parent);
+    secrets.push(admin.userId, "HTTP Portal Admin");
+  });
+
+  const clean = (body: string) =>
+    expect(secrets.filter((s) => body.includes(s))).toEqual([]);
+
+  it("shows the dashboard and the project, with nothing internal in HTML or data", async () => {
+    const { cookie } = await portalSignIn(ONE);
+    const project = `/portal/${alpha}/projects/${shown}`;
+    for (const [path, texts] of [
+      [`/portal/${alpha}`, ["Shown Synthetic Project", "3:03", "0 of 1 done"]],
+      [
+        project,
+        [
+          "Shown Synthetic Project",
+          "<strong>synthetic</strong>",
+          "Shown Milestone",
+          "Shown Subtask",
+          "3:03",
+          "1:01",
+        ],
+      ],
+    ] as const) {
+      const r = await get(path, cookie);
+      expect(r.status).toBe(200);
+      expect(r.headers.get("cache-control")).toContain("no-store");
+      expect(r.headers.getSetCookie()).toEqual([]);
+      // The HTML also holds the data sent to client components.
+      const body = await r.text();
+      for (const text of texts) expect(body).toContain(text);
+      clean(body);
+      const data = await fetch(baseUrl() + path, {
+        headers: { cookie, rsc: "1", "x-forwarded-for": nextIp() },
+      });
+      clean(await data.text());
+    }
+  });
+
+  it("answers 404 for every project that is not the company's and visible", async () => {
+    const { cookie } = await portalSignIn(ONE);
+    for (const id of [
+      hidden,
+      theirs,
+      taskId,
+      milestoneId,
+      randomUUID(),
+      "not-an-id",
+    ]) {
+      const r = await get(`/portal/${alpha}/projects/${id}`, cookie);
+      expect(r.status, id).toBe(404);
+      const body = await r.text();
+      expect(body).not.toContain("Beta Synthetic");
+      expect(body).not.toContain("INTERNAL-7f3a");
+    }
+    // Their project under their company, with this person's session.
+    expect(await summary(`/portal/${beta}/projects/${theirs}`, cookie)).toBe(
+      "404",
+    );
+  });
+
+  it("needs a portal session: none and a staff session lead to the login", async () => {
+    for (const cookie of ["", staffCookie])
+      for (const path of [
+        `/portal/${alpha}`,
+        `/portal/${alpha}/projects/${shown}`,
+      ])
+        expect(await summary(path, cookie)).toBe("→/portal");
+  });
+
+  it("switches between companies within one session", async () => {
+    const { cookie } = await portalSignIn(TWO);
+    const sessions = await allSessions();
+    expect(await (await get(`/portal/${beta}`, cookie)).text()).toContain(
+      "Beta Synthetic Project",
+    );
+    const [{ id: gamma }] = await db
+      .select({ id: client.id })
+      .from(client)
+      .where(eq(client.name, "Gamma Synthetic Company"));
+    const other = await (await get(`/portal/${gamma}`, cookie)).text();
+    expect(other).toContain("No projects to show yet");
+    expect(other).not.toContain("Beta Synthetic Project");
+    expect(await summary(`/portal/${gamma}/projects/${theirs}`, cookie)).toBe(
+      "404",
+    );
+    expect(await allSessions()).toEqual(sessions);
   });
 });
 

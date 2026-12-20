@@ -320,9 +320,21 @@ Backend (Batch 1) verified by the user; pages and integrations (Batch 2) written
 
 What the tests cover for authentication: rate limiting persists across a new auth instance, a second server process and a container restart; spoofed `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP` and internal headers do not change the bucket; a request without a resolvable IP behind a proxy gets 403; session IPs come from the trusted chain; Super Admin protection, RBAC and the audit log behave as before (all original tests unchanged).
 
+## Client portal project data
+
+Phase 13.4. Tests written, **NOT RUN — Awaiting manual execution by the user.**
+
+- **One place.** Clients read projects only through `server/modules/portal/query-service.ts`. Each call takes the raw session cookie and checks by itself, in one read-only snapshot with the data: session, module, client portal, archive, access, the project's client and visibility, and the visibility of every task and milestone. Company and project ids from the URL are only compared, never trusted.
+- **Refusals look alike.** An internal project, another company's project, a task or milestone id and an unknown id are all 404. Without a portal session, also with a staff session, the answer is the portal login.
+- **Named columns only.** No whole row is read. Descriptions, internal notes, cancellation reasons, status names, employees and codes are not selected at all, so they cannot reach HTML or the data sent to the browser (checked by tests on both). Screens import types and fixed labels, never a staff service.
+- **Hidden records leave no trace.** Totals and pages count visible projects only; an internal parent or milestone is absent, not marked.
+- **Billable time** comes from `server/modules/timesheets/portal-hours.ts`: sums per project and per visible task, without entries, employees, notes or dates. Clients are not employees, so it checks no staff permission and must be called only by the portal queries. Billing Read for staff is unchanged.
+- **Client notes** use the same Markdown renderer as staff pages: no raw HTML, no images loaded, http, https and mailto links only.
+- **Known inference:** total minus visible task hours shows that other billable work exists (owner decision).
+
 ## Client portal sign-in
 
-Phase 13.3. Tests written, **NOT RUN — awaiting manual execution by the user.**
+Phase 13.3.
 
 - **Separate from staff.** Own identities, tokens, sessions and cookie; no Better Auth user, account or session, no role and no permission. One email may belong to both worlds: nothing joins them, both sessions can exist in one browser, and each signs out alone.
 - **Login link.** 256 random bits, stored only as SHA-256, 60 minutes, single use, one open link per person (a new one cancels the previous, also an expired unused one). The link is built from `BETTER_AUTH_URL`, never from request headers, and carries the token in the fragment (`/portal/verify#token=…`), which never reaches a server. The page removes it from the address bar and keeps it in memory only. Opening the page changes nothing; only the button's `POST` uses the link, so mail scanners cannot.

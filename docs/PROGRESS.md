@@ -1186,4 +1186,14 @@ No schema, migration or dependency change. Committed as `aa50434`.
   - No projects in the portal: not a defect. Project pages are Phase 13.4; the welcome page is all there is until then.
   - `FIELD_FORBIDDEN` on a project page: a Timesheets defect, older than Module 13. The page asked for the billing default history for everyone with `timesheets.view_activity`; the service rightly refuses it without billing Read. The page now asks only with billing Read. The service and all permissions are unchanged.
   - "Disabled portal still works": not reproduced. The local audit log shows that the disabled client and the signed-in person were unrelated. No code change; HTTP tests added for a disabled portal and for a person with two companies.
-- Not started: Phase 13.4 (client dashboard and project pages). Keep the module off in production until the owner approves it.
+- Committed as `a5d3ebc`; the project page fix as `5c0ec5c`. Reported by the owner (2026-12-20): completed and tested.
+
+### Phase 13.4 — client dashboard and project pages
+
+**Implemented; tests, type check, lint and build NOT RUN — Awaiting manual execution by the user.**
+
+- Dashboard per company and project page, read-only: rules in [BUSINESS_RULES.md](BUSINESS_RULES.md) "Client portal", data protection in [SECURITY.md](SECURITY.md) "Client portal project data", files and manual checks in [plans/client-portal.md](plans/client-portal.md).
+- Client-safe queries in `server/modules/portal/query-service.ts`; billable sums in `server/modules/timesheets/portal-hours.ts`. No migration, dependency, environment variable or endpoint. Staff services and permissions unchanged.
+- The brief's "client-safe description" does not exist as a field. Descriptions stay hidden; the client notes are shown.
+- Tests written: `server/modules/portal/tests/query.test.ts`, new cases in `test/http/portal.test.ts` and `test/portal-separation.test.ts`.
+- Not started: Phase 13.5. Keep the module off in production until the owner approves it.

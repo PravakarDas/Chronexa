@@ -7,6 +7,7 @@ const uuid = z.string().uuid();
 const version = z.number().int().min(1);
 
 export const portalClientIdSchema = uuid;
+export const portalProjectIdSchema = uuid;
 
 /** Enabling or disabling: `expectedVersion` is the client's version. */
 export const portalClientSchema = z.object({

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { PortalLinkPending } from "@/features/portal/components/portal-link-pending";
 import { PortalShell } from "@/features/portal/components/portal-shell";
 import { portalHome } from "@/server/modules/portal/session-service";
 import { requirePortalSession } from "@/server/modules/portal/viewer";
@@ -15,7 +16,10 @@ export default async function PortalCompaniesPage() {
         {companies.map((c) => (
           <li key={c.id}>
             <Button asChild variant="outline" className="h-auto w-full justify-start py-3 text-left whitespace-normal">
-              <Link href={`/portal/${c.id}`}>{c.name}</Link>
+              <Link href={`/portal/${c.id}`}>
+                {c.name}
+                <PortalLinkPending />
+              </Link>
             </Button>
           </li>
         ))}

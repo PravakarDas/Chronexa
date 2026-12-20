@@ -1,6 +1,7 @@
 import { Command } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { PortalLinkPending } from "./portal-link-pending";
 import { PortalSignOut } from "./portal-sign-out";
 
 /** Header and frame of every signed-in portal page. */
@@ -34,7 +35,10 @@ export function PortalShell({
             <span className="text-xs break-all text-muted-foreground">{email}</span>
             {canSwitch && (
               <Button asChild size="sm" variant="outline">
-                <Link href="/portal/companies">Switch company</Link>
+                <Link href="/portal/companies">
+                  Switch company
+                  <PortalLinkPending />
+                </Link>
               </Button>
             )}
             <PortalSignOut secondsLeft={secondsLeft} />

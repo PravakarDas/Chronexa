@@ -33,6 +33,7 @@ const SIGN_IN = [
   "cookie",
   "http",
   "viewer",
+  "query-service",
 ].map((f) => `server/modules/portal/${f}.ts`);
 
 describe("client portal separation", () => {
@@ -66,8 +67,26 @@ describe("client portal separation", () => {
     expect(read("app/portal/companies/page.tsx")).toContain(
       "requirePortalSession(",
     );
-    expect(read("app/portal/[clientId]/page.tsx")).toContain(
-      "requirePortalCompany(",
+    for (const page of ["", "projects/[projectId]/"])
+      expect(read(`app/portal/[clientId]/${page}page.tsx`)).toContain(
+        "requirePortalCompany(",
+      );
+  });
+
+  it("reads no internal column and no whole row for clients", () => {
+    const code = read("server/modules/portal/query-service.ts").replace(
+      /^\s*(\/\/|\/?\*).*$/gm,
+      "",
     );
+    expect(code).not.toMatch(
+      /description|internalNotes|cancellationReason|UserId|createdBy|\.code\b|\.select\(\)/,
+    );
+    // Screens get the client-safe types, never a staff service or table.
+    expect(
+      importing(
+        PAGES,
+        /modules\/(projects|tasks|timesheets|clients|access)\/.*(service|repository)|db\/|@\/db/,
+      ),
+    ).toEqual([]);
   });
 });

@@ -6,8 +6,9 @@ Branch `feat/client-portal-meeting-requests`. Rules: [BUSINESS_RULES.md](../BUSI
 | ----- | ---------------------------------------------------------------------- | ----------------------------------------------- |
 | 13.1  | Database, module registry, permissions                                 | Done, verified, committed (`d37eb2b`)           |
 | 13.2  | Staff-side portal management, activation email, visibility permissions | Done, verified, committed (`fd87d49`)           |
-| 13.3  | Magic-link login, sessions, company choice, revocation                 | Implemented, awaiting verification by the owner |
-| Later | Client dashboard, project pages, client-safe reads, meeting requests   | Not started, not authorised                     |
+| 13.3  | Magic-link login, sessions, company choice, revocation                 | Done, verified, committed (`a5d3ebc`)           |
+| 13.4  | Client dashboard, project pages, client-safe reads                     | Implemented, awaiting verification by the owner |
+| Later | Security and regression phase (13.5), release (13.6), meeting requests | Not started, not authorised                     |
 
 ## Phase 13.2: where things are
 
@@ -26,7 +27,7 @@ Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md). Security, limits, cookie: [SEC
 | `/portal`            | Login page; leads on when already signed in                 |
 | `/portal/verify`     | Confirmation page of the emailed link                       |
 | `/portal/companies`  | Choice of company; with one company it leads straight to it |
-| `/portal/[clientId]` | Welcome page only                                           |
+| `/portal/[clientId]` | Dashboard (Phase 13.4; a welcome page before)               |
 | `/portal/api/login`  | `POST { email }`                                            |
 | `/portal/api/verify` | `POST { token }`                                            |
 | `/portal/api/logout` | `POST`                                                      |
@@ -41,7 +42,42 @@ Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md). Security, limits, cookie: [SEC
 
 **Revocation policy:** always, even if the person has other companies. An earlier version of this document suggested sparing people with other usable access; the Phase 13.3 brief (and the approved Phase 13.0 plan) ask for the stricter rule. Sessions stay identity-level; there is no session per company.
 
-## Manual checks in a browser
+## Phase 13.4: where things are
+
+Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md) "Client portal". Data protection: [SECURITY.md](../SECURITY.md) "Client portal project data". No migration, dependency, environment variable or API endpoint was added: pages read on the server.
+
+| Route                                     | What it is                                        |
+| ----------------------------------------- | ------------------------------------------------- |
+| `/portal/[clientId]?page=`                | Visible projects, 24 per page                     |
+| `/portal/[clientId]/projects/[projectId]` | One project: notes, milestones, tasks (max. 1000) |
+
+- `server/modules/portal/query-service.ts`: `listPortalProjects`, `getPortalProject` and the client-safe types.
+- `server/modules/timesheets/portal-hours.ts`: billable sums.
+- `features/portal/components/portal-project*.tsx`: screens. `portal-link-pending.tsx` is the loading indicator; `loading.tsx` is not allowed under `app/`, because it would answer 200 before access is checked.
+- `app/portal/error.tsx`, `app/portal/not-found.tsx`: error and 404 pages of the portal.
+
+Progress, exactly: leaves = visible tasks without a visible direct subtask; total = leaves − cancelled leaves; done = completed leaves; percent = floor(done × 100 / total). No leaves: "No tasks yet". Only cancelled leaves: "All tasks cancelled".
+
+## Manual checks in a browser: projects (13.4)
+
+Use local data. In one test client, show a project with "Visible to Client", and within it some tasks, subtasks and milestones; leave others internal.
+
+1. Sign in: the dashboard shows the company name and only visible projects, with status, dates, progress and billable hours.
+2. A client without visible projects shows "No projects to show yet".
+3. Open a project: client notes, milestones, tasks. No description, employee name, code, price or approved hours.
+4. Make a parent task internal and keep its subtask visible: after a reload the subtask is at the top level, without a trace of the parent.
+5. Complete, cancel and add internal tasks: progress changes only for visible ones.
+6. Record billable time on an internal task: only the project total grows.
+7. Complete, cancel and archive visible projects: they stay listed; the archived one says "Archived" and "Read-only".
+8. Hide the project as staff and reload the portal page: not found. Show it again: it is back.
+9. Put another client's project id, and an internal one, in the URL: not found.
+10. With two companies, switch between them: each shows its own projects, and the session end does not move.
+11. Switch Timesheets off: hours disappear. Switch Tasks off: progress, tasks and milestones disappear. Switch both on again.
+12. Disable the client's portal and click anything: the login page.
+13. As staff: project, task, milestone and time pages look and work as before.
+14. Repeat 1–4 on a phone width, in dark mode and with the keyboard only.
+
+## Manual checks in a browser: sign-in (13.3)
 
 Use local data and Mailpit (`http://127.0.0.1:8025`). Enable the Portal module and the portal of two test clients for one test address, and of a third for another.
 
@@ -62,4 +98,4 @@ Use local data and Mailpit (`http://127.0.0.1:8025`). Enable the Portal module a
 
 ## Before switching the module on in production
 
-Wait for the owner's verification and approval. The welcome page shows no project information until the later phases.
+Wait for the owner's verification and approval. Before that, check which projects, tasks and milestones are marked "Visible to Client": clients see them at once.
