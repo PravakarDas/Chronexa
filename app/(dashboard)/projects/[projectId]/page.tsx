@@ -26,6 +26,7 @@ import { ProjectTimeTab } from "@/features/timesheets/components/time-tabs";
 import { companyToday } from "@/lib/company-time";
 import { can, grantOf } from "@/server/core/authz/authorize";
 import { isAppError } from "@/server/core/authz/errors";
+import { canField } from "@/server/core/authz/fields";
 import { requirePagePermission } from "@/server/core/authz/current-actor";
 import { listFinanceActivity } from "@/server/modules/finance/activity-service";
 import { listTransactions } from "@/server/modules/finance/ledger-service";
@@ -109,8 +110,8 @@ export default async function ProjectPage({
     : [null, null, null];
 
   // Time: timesheets.view inside this (visible) project. Planned-hour and
-  // billing-default history need view_activity; their pagers use their own
-  // query keys (ppage, bpage).
+  // billing-default history need view_activity, the latter also billing Read;
+  // their pagers use their own query keys (ppage, bpage).
   const timeOn = can(actor, "timesheets.view");
   const pageOf = (v: string | undefined) => Math.min(10_000, Math.max(1, Number.parseInt(v ?? "1", 10) || 1));
   const timeActivityOn = timeOn && can(actor, "timesheets.view_activity");
@@ -123,7 +124,7 @@ export default async function ProjectPage({
         timeActivityOn
           ? listPlannedActivity(actor, { projectId: p.id, page: pageOf(first(sp.ppage)) }).catch(orNull)
           : Promise.resolve(null),
-        timeActivityOn
+        timeActivityOn && canField(actor, "timesheets", "billing", "read")
           ? listBillingDefaultActivity(actor, { projectId: p.id, page: pageOf(first(sp.bpage)) }).catch(orNull)
           : Promise.resolve(null),
       ])

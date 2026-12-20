@@ -21,7 +21,10 @@ import { bootstrapProtectedAdmin } from "@/server/modules/access/bootstrap";
 import { setModuleEnabled } from "@/server/modules/access/module-service";
 import { createClient } from "@/server/modules/clients/client-service";
 import { client } from "@/server/modules/clients/schema";
-import { disablePortal } from "@/server/modules/portal/access-service";
+import {
+  disablePortal,
+  enablePortal,
+} from "@/server/modules/portal/access-service";
 import {
   portalAccess,
   portalIdentity,
@@ -376,6 +379,58 @@ describe("ending a session", () => {
     expect(await summary(`/portal/${gone}`, cookie)).toBe("200");
     await disablePortal(admin, await clientRef(gone));
     expect(await summary(`/portal/${gone}`, cookie)).toBe("→/portal");
+  });
+
+  it("a disabled client portal refuses every way in, and enabling revives nothing", async () => {
+    const email = "zeta@client.test";
+    const zeta = await company("Zeta Synthetic Company", email);
+    const bystander = await portalSignIn(ONE);
+    const { cookie } = await portalSignIn(email);
+    const unused = await linkToken(email);
+    await disablePortal(admin, await clientRef(zeta));
+
+    const mails = loginMails(email).length;
+    const refused = async () => {
+      for (const path of ["/portal/companies", `/portal/${zeta}`])
+        expect(await summary(path, cookie)).toBe("→/portal");
+      // The login page itself, not a redirect into the portal.
+      expect(await summary("/portal", cookie)).toBe("200");
+      const r = await post("/portal/api/verify", { token: unused });
+      expect(r.status).toBe(400);
+      expect(r.headers.getSetCookie()).toEqual([]);
+      expect(loginMails(email)).toHaveLength(mails);
+    };
+    await refused();
+    const tokens = await allTokens();
+    for (const address of [email, "nobody@client.test"]) {
+      const r = await requestLogin(address);
+      expect([r.status, await r.text()]).toEqual([200, GENERIC]);
+    }
+    expect(loginMails(email)).toHaveLength(mails);
+    expect(await allTokens()).toEqual(tokens);
+    // Another client's user is not affected.
+    expect(await summary(`/portal/${alpha}`, bystander.cookie)).toBe("200");
+
+    await enablePortal(admin, await clientRef(zeta));
+    await refused();
+    await clearLimits();
+    const again = await portalSignIn(email);
+    expect(await summary(`/portal/${zeta}`, again.cookie)).toBe("200");
+  });
+
+  it("disabling one company keeps the person's access to the other", async () => {
+    const email = "eta-theta@client.test";
+    const eta = await company("Eta Synthetic Company", email);
+    const theta = await company("Theta Synthetic Company", email);
+    const before = await portalSignIn(email);
+    expect(await summary(`/portal/${eta}`, before.cookie)).toBe("200");
+    await disablePortal(admin, await clientRef(eta));
+    // Sessions belong to the person, so this one ends for both companies.
+    expect(await summary(`/portal/${theta}`, before.cookie)).toBe("→/portal");
+    const after = await portalSignIn(email);
+    expect(after.body).toEqual({ redirectTo: `/portal/${theta}` });
+    expect(await summary(`/portal/${theta}`, after.cookie)).toBe("200");
+    expect(await summary(`/portal/${eta}`, after.cookie)).toBe("404");
   });
 });
 

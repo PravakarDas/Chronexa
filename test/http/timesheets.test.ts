@@ -22,6 +22,7 @@ import { createClient } from "@/server/modules/clients/client-service";
 import { addAssignment } from "@/server/modules/projects/assignment-service";
 import { createProject } from "@/server/modules/projects/project-service";
 import { createTask } from "@/server/modules/tasks/task-service";
+import { setBillingDefault } from "@/server/modules/timesheets/budget-service";
 import { createEntry } from "@/server/modules/timesheets/entry-service";
 import { addDays, companyToday } from "@/lib/company-time";
 import { actorOf } from "@/test/actors";
@@ -350,6 +351,38 @@ describe("integrations", () => {
     expect(
       await html(`/projects/${projectId}?tab=time`, cookies.noTime),
     ).not.toContain("Project-level (no task)");
+  });
+
+  it("a project opens for time history without billing Read, and only billing Read shows billing history", async () => {
+    await setBillingDefault(superAdmin, {
+      projectId,
+      expectedVersion: null,
+      billableByDefault: false,
+    });
+    const base = [
+      ["projects.view", "assigned"],
+      ["timesheets.view", "assigned"],
+      ["timesheets.view_activity", "own"],
+    ] as const;
+    for (const [key, billing] of [
+      ["none", []],
+      ["read", [["timesheets.fields.billing.read", null]]],
+      ["edit", [["timesheets.fields.billing.edit", null]]],
+    ] as const) {
+      const role = `http_time_history_${key}`;
+      await createRoleWithGrants(role, [...base, ...billing]);
+      const u = await employee(role, `HTTP Time History ${key}`);
+      await addAssignment(superAdmin, { projectId, userId: u.id });
+      const cookie = await signIn(u.email, password);
+      expect(await html(`/projects/${projectId}`, cookie), key).toContain(
+        "HTTP Time Project",
+      );
+      // The HTML also holds the data sent to client components.
+      const time = await html(`/projects/${projectId}?tab=time`, cookie);
+      expect(time).toContain("Planned hours history");
+      expect(time.includes("Billing default history")).toBe(key !== "none");
+      if (key === "none") expect(time).not.toContain("billableByDefault");
+    }
   });
 
   it("dashboard: my time for every viewer, team time only with reports at a scope wider than Own", async () => {

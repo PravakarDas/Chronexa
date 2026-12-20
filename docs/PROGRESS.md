@@ -1182,4 +1182,8 @@ No schema, migration or dependency change. Committed as `aa50434`.
 - No migration, dependency or environment variable. `docker-compose.yml`: `stop_grace_period: 45s`.
 - Tests written: `server/modules/portal/tests/{login,revocation}.test.ts`, `test/portal-separation.test.ts`, `test/http/portal.test.ts`, and cases in `server/core/tests/trusted-proxy.test.ts`. Manual browser checks: [plans/client-portal.md](plans/client-portal.md).
 - Owner decision (2026-12-20): expired tokens and sessions are deleted 30 days after they expire; audit and access history stay.
+- Findings of the owner's browser test (2026-12-20), tests written for them **NOT RUN — Awaiting manual execution by the user.**:
+  - No projects in the portal: not a defect. Project pages are Phase 13.4; the welcome page is all there is until then.
+  - `FIELD_FORBIDDEN` on a project page: a Timesheets defect, older than Module 13. The page asked for the billing default history for everyone with `timesheets.view_activity`; the service rightly refuses it without billing Read. The page now asks only with billing Read. The service and all permissions are unchanged.
+  - "Disabled portal still works": not reproduced. The local audit log shows that the disabled client and the signed-in person were unrelated. No code change; HTTP tests added for a disabled portal and for a person with two companies.
 - Not started: Phase 13.4 (client dashboard and project pages). Keep the module off in production until the owner approves it.
