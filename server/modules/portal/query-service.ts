@@ -18,7 +18,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { type DbExecutor, db } from "@/db";
 import { companyDate } from "@/lib/company-time";
 import { project, type ProjectStatusCategory } from "../projects/schema";
-import { type Progress, progressOf } from "../tasks/progress";
+import { type LeafCounts, type Progress, progressOf } from "../tasks/progress";
 import { type MilestoneStatus, milestone, task } from "../tasks/schema";
 import {
   portalProjectMinutes,
@@ -63,9 +63,6 @@ export interface PortalProjectPage {
 export interface PortalTask {
   id: string;
   name: string;
-  /** Level below the nearest top-level visible task, from 0. */
-  depth: number;
-  hasSubtasks: boolean;
   status: ProjectStatusCategory;
   startDate: string | null;
   dueDate: string | null;
@@ -74,6 +71,9 @@ export interface PortalTask {
   milestone: string | null;
   /** Its own time and that of its visible subtasks. */
   billableMinutes: number | null;
+  /** Of its visible subtasks, at every level; null = it has none. */
+  progress: Progress | null;
+  subtasks: PortalTask[];
 }
 
 export interface PortalMilestone {
@@ -210,7 +210,7 @@ async function visibleTasks(
   tx: DbExecutor,
   projectId: string,
   withHours: boolean,
-): Promise<PortalTask[]> {
+): Promise<Pick<PortalProject, "tasks" | "moreTasks">> {
   const rows = await tx
     .select({
       id: task.id,
@@ -247,26 +247,50 @@ async function visibleTasks(
   const below = Map.groupBy(rows, (r) =>
     r.parentId && ids.has(r.parentId) ? r.parentId : null,
   );
-  const out: PortalTask[] = [];
-  const add = (parent: string | null, depth: number) => {
+  // Same rule as visibleProgress(): a task counts itself only without a
+  // visible subtask, so the top-level tasks add up to the project's figure.
+  let shown = 0;
+  const build = (
+    parent: string | null,
+  ): { tasks: PortalTask[]; counts: LeafCounts } => {
+    const tasks: PortalTask[] = [];
+    const counts: LeafCounts = { leaves: 0, completed: 0, cancelled: 0 };
     for (const r of below.get(parent) ?? []) {
-      out.push({
+      // A parent takes its place before its subtasks; all are counted.
+      const fits = shown < PORTAL_TASK_LIMIT;
+      if (fits) shown += 1;
+      const under = build(r.id);
+      const leaf = !below.has(r.id);
+      const own = leaf
+        ? {
+            leaves: 1,
+            completed: r.status === "completed" ? 1 : 0,
+            cancelled: r.status === "cancelled" ? 1 : 0,
+          }
+        : under.counts;
+      counts.leaves += own.leaves;
+      counts.completed += own.completed;
+      counts.cancelled += own.cancelled;
+      if (!fits) continue;
+      tasks.push({
         id: r.id,
         name: r.name,
-        depth,
-        hasSubtasks: below.has(r.id),
         status: r.status,
         startDate: r.startDate,
         dueDate: r.dueDate,
         completedDate: day(r.completedAt),
         milestone: r.milestone,
         billableMinutes: minutes && (minutes.get(r.id) ?? 0),
+        progress: leaf ? null : progressOf(own),
+        subtasks: under.tasks,
       });
-      add(r.id, depth + 1);
     }
+    return { tasks, counts };
   };
-  add(null, 0);
-  return out;
+  return {
+    tasks: build(null).tasks,
+    moreTasks: rows.length > PORTAL_TASK_LIMIT,
+  };
 }
 
 async function visibleMilestones(
@@ -314,13 +338,11 @@ export async function getPortalProject(
       .where(and(eq(project.id, id.data), visibleProjectsOf(clientId)));
     const [p] = await withFigures(tx, modules, found);
     if (!p) return null;
-    const tasks = modules.has("tasks")
-      ? await visibleTasks(tx, p.id, modules.has("timesheets"))
-      : null;
     return {
       ...p,
-      tasks: tasks && tasks.slice(0, PORTAL_TASK_LIMIT),
-      moreTasks: (tasks?.length ?? 0) > PORTAL_TASK_LIMIT,
+      ...(modules.has("tasks")
+        ? await visibleTasks(tx, p.id, modules.has("timesheets"))
+        : { tasks: null, moreTasks: false }),
       milestones: modules.has("tasks")
         ? await visibleMilestones(tx, p.id)
         : null,

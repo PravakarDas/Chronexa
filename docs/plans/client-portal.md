@@ -56,7 +56,7 @@ Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md) "Client portal". Data protectio
 - `features/portal/components/portal-project*.tsx`: screens. `portal-link-pending.tsx` is the loading indicator; `loading.tsx` is not allowed under `app/`, because it would answer 200 before access is checked.
 - `app/portal/error.tsx`, `app/portal/not-found.tsx`: error and 404 pages of the portal.
 
-Progress, exactly: leaves = visible tasks without a visible direct subtask; total = leaves − cancelled leaves; done = completed leaves; percent = floor(done × 100 / total). No leaves: "No tasks yet". Only cancelled leaves: "All tasks cancelled".
+Progress, exactly: leaves = visible tasks without a visible direct subtask; total = leaves − cancelled leaves; done = completed leaves; percent = floor(done × 100 / total). No leaves: "No tasks yet". Only cancelled leaves: "All tasks cancelled". A task with visible subtasks uses the same formula over the leaves below it; a leaf has no percentage, only its status.
 
 ## Manual checks in a browser: projects (13.4)
 
@@ -65,7 +65,7 @@ Use local data. In one test client, show a project with "Visible to Client", and
 1. Sign in: the dashboard shows the company name and only visible projects, with status, dates, progress and billable hours.
 2. A client without visible projects shows "No projects to show yet".
 3. Open a project: client notes, milestones, tasks. No description, employee name, code, price or approved hours.
-4. Make a parent task internal and keep its subtask visible: after a reload the subtask is at the top level, without a trace of the parent.
+4. Open and close "Subtasks" under a task, also by keyboard: each subtask shows its status and dates, and the task's progress matches them. Make a parent task internal and keep its subtask visible: after a reload the subtask is at the top level, without a trace of the parent.
 5. Complete, cancel and add internal tasks: progress changes only for visible ones.
 6. Record billable time on an internal task: only the project total grows.
 7. Complete, cancel and archive visible projects: they stay listed; the archived one says "Archived" and "Read-only".

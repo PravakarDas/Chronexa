@@ -522,6 +522,8 @@ describe("projects", () => {
       ).taskId;
     const parent = await task("INTERNAL-7f3a parent");
     taskId = await task("Shown Subtask", { ...SHOW, parentTaskId: parent });
+    await task("Shown Nested", { ...SHOW, parentTaskId: taskId });
+    await task("INTERNAL-7f3a nested", { parentTaskId: taskId });
     for (const [target, duration, billableMinutes] of [
       [taskId, 61, 61],
       [parent, 137, 122],
@@ -556,6 +558,9 @@ describe("projects", () => {
           "<strong>synthetic</strong>",
           "Shown Milestone",
           "Shown Subtask",
+          "Subtasks",
+          // Closed at first, so only in the data of the page.
+          "Shown Nested",
           "3:03",
           "1:01",
         ],

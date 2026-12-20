@@ -17,6 +17,7 @@ import {
 } from "@/server/modules/portal/access-service";
 import {
   PORTAL_PROJECT_PAGE_SIZE,
+  type PortalTask,
   getPortalProject,
   listPortalProjects,
 } from "@/server/modules/portal/query-service";
@@ -123,8 +124,11 @@ const detail = async (projectId: string) => {
   if (!p) throw new Error("the project was refused");
   return p;
 };
+/** Every shown task with its level, in page order. */
+const flat = (tasks: PortalTask[], depth = 0): [PortalTask, number][] =>
+  tasks.flatMap((t) => [[t, depth], ...flat(t.subtasks, depth + 1)]);
 const tree = async (projectId: string) =>
-  (await detail(projectId)).tasks!.map((t) => [t.name, t.depth]);
+  flat((await detail(projectId)).tasks!).map(([t, depth]) => [t.name, depth]);
 
 describe("dashboard", () => {
   it("lists visible projects of every status, and nothing else", async () => {
@@ -267,14 +271,14 @@ describe("project", () => {
         {
           id: taskId,
           name: "Design",
-          depth: 0,
-          hasSubtasks: false,
           status: "open",
           startDate: "2026-01-05",
           dueDate: "2026-01-09",
           completedDate: null,
           milestone: null,
           billableMinutes: 45,
+          progress: null,
+          subtasks: [],
         },
       ],
       moreTasks: false,
@@ -521,6 +525,97 @@ describe("progress", () => {
     await addTask(id, "Open 2");
     expect(await progress(id)).toEqual(of(1, 3, 1));
   });
+
+  /** Progress of every shown task by name; null = no visible subtask. */
+  const byTask = async (projectId: string) =>
+    Object.fromEntries(
+      flat((await detail(projectId)).tasks!).map(([t]) => [t.name, t.progress]),
+    );
+
+  it("of a task counts its visible subtasks at every level, once", async () => {
+    const id = await addProject("Levels");
+    const under = (name: string, parentTaskId: string, over = {}) =>
+      addTask(id, name, { ...SHOW, parentTaskId, ...over });
+    const a = await addTask(id, "A");
+    await completeTask(pool, await under("A done", a));
+    const open = await under("A open", a);
+    await cancelTask(pool, await under("A dropped", a));
+    const group = await under("A group", a);
+    await completeTask(pool, await under("G done", group));
+    const last = await under("G open", group);
+    const hidden = await under("INTERNAL child", a, { visibility: "internal" });
+    // Below an internal task: on its own at the top, not part of A.
+    await under("Orphan", hidden);
+
+    const names = await byTask(id);
+    expect(names).toEqual({
+      A: of(2, 4, 1),
+      "A done": null,
+      "A open": null,
+      "A dropped": null,
+      "A group": of(1, 2),
+      "G done": null,
+      "G open": null,
+      Orphan: null,
+    });
+    // A (5 leaves, one cancelled) and Orphan: nothing is counted twice.
+    expect(await progress(id)).toEqual(of(2, 5, 1));
+
+    const subtasks = (await detail(id)).tasks!.find(
+      (t) => t.name === "A",
+    )!.subtasks;
+    expect(subtasks.map((t) => [t.name, t.status, t.completedDate])).toEqual([
+      ["A done", "completed", companyToday()],
+      ["A open", "open", null],
+      ["A dropped", "cancelled", null],
+      ["A group", "open", null],
+    ]);
+
+    // All visible subtasks done: 100%, although an internal one is open.
+    await completeTask(pool, open);
+    await completeTask(pool, last);
+    expect((await byTask(id)).A).toEqual(of(4, 4, 1));
+  });
+
+  it("of a task says nothing about internal subtasks", async () => {
+    const id = await addProject("Quiet");
+    const parent = await addTask(id, "Parent");
+    const before = await detail(id);
+    await addTask(id, "INTERNAL child", { parentTaskId: parent });
+    expect(await detail(id)).toEqual(before);
+    expect(before.tasks![0]).toMatchObject({ progress: null, subtasks: [] });
+  });
+
+  it("of a cancelled task still follows its subtasks, like the project", async () => {
+    const id = await addProject("Stopped");
+    const parent = await addTask(id, "Parent");
+    const child = await addTask(id, "Child", {
+      ...SHOW,
+      parentTaskId: parent,
+    });
+    await cancelTask(pool, parent);
+    expect((await byTask(id)).Parent).toEqual(of(0, 1));
+    expect(await progress(id)).toEqual(of(0, 1));
+    await cancelTask(pool, child);
+    const all = { state: "all_cancelled", cancelled: 1 };
+    expect((await byTask(id)).Parent).toEqual(all);
+    expect(await progress(id)).toEqual(all);
+  });
+
+  it("stays readable in an archived project", async () => {
+    const id = await addProject("Old");
+    const parent = await addTask(id, "Parent");
+    await completeTask(
+      pool,
+      await addTask(id, "Child", { ...SHOW, parentTaskId: parent }),
+    );
+    await completeTask(pool, parent);
+    await completeProject(pool, id);
+    await archiveProject(pool, id);
+    expect((await detail(id)).archived).toBe(true);
+    expect(await byTask(id)).toEqual({ Parent: of(1, 1), Child: null });
+    expect(await progress(id)).toEqual(of(1, 1));
+  });
 });
 
 describe("billable hours", () => {
@@ -555,10 +650,10 @@ describe("billable hours", () => {
     expect((await list()).rows[0].billableMinutes).toBe(145);
     // The internal subtask's time is in the project total only.
     expect(
-      p.tasks!.map((t) => [t.name, t.billableMinutes, t.hasSubtasks]),
+      flat(p.tasks!).map(([t, depth]) => [t.name, t.billableMinutes, depth]),
     ).toEqual([
-      ["Parent", 50, true],
-      ["Child", 10, false],
+      ["Parent", 50, 0],
+      ["Child", 10, 1],
     ]);
   });
 });

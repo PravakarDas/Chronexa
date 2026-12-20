@@ -1,6 +1,9 @@
+import { ChevronRight, Circle, CircleCheck, CirclePause, CircleX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { MarkdownView } from "@/features/projects/components/markdown";
 import { formatDate } from "@/features/projects/lib/format";
+import { cn } from "@/lib/utils";
 import type { PortalMilestone, PortalProject, PortalTask } from "@/server/modules/portal/query-service";
 import { MILESTONE_STATUS_LABELS } from "@/server/modules/tasks/constants";
 import { PortalProgress, PortalProjectBadges, PortalProjectFacts, PortalStatus, hoursText } from "./portal-project-parts";
@@ -42,32 +45,51 @@ function MilestoneItem({ m }: { m: PortalMilestone }) {
   );
 }
 
-function TaskItem({ t }: { t: PortalTask }) {
+// Decoration only: the status badge says the same in words.
+const STATUS_ICONS = { open: Circle, on_hold: CirclePause, completed: CircleCheck, cancelled: CircleX };
+
+function TaskItem({ t, depth = 0 }: { t: PortalTask; depth?: number }) {
+  const Icon = STATUS_ICONS[t.status];
+  const details = [t.milestone && `Milestone: ${t.milestone}`, dates(t)].filter(Boolean).join(" · ");
   return (
-    <li className="p-3">
-      {/* Indented up to four levels, so deep tasks stay readable on a phone. */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-2"
-        style={{ paddingInlineStart: `${Math.min(t.depth, 4) * 1.25}rem` }}
-      >
-        <div className="min-w-0">
-          <p className="font-medium break-words">
-            {t.depth > 0 && <span className="sr-only">Subtask, level {t.depth}: </span>}
-            {t.name}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {[t.milestone && `Milestone: ${t.milestone}`, dates(t)].filter(Boolean).join(" · ")}
-          </p>
+    <li className={cn("space-y-2 py-3", depth === 0 && "px-3", depth > 0 && depth <= 4 && "pl-3")}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex min-w-0 gap-2">
+          <Icon
+            aria-hidden
+            className={cn("mt-1 size-4 shrink-0 text-muted-foreground", t.status === "completed" && "text-green-600")}
+          />
+          <div className="min-w-0">
+            <p className="font-medium break-words">{t.name}</p>
+            {details && <p className="text-sm text-muted-foreground">{details}</p>}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {t.billableMinutes !== null && (
             <span className="text-sm tabular-nums">
-              {hoursText(t.billableMinutes)} billable{t.hasSubtasks && " with subtasks"}
+              {hoursText(t.billableMinutes)} billable{t.progress && " with subtasks"}
             </span>
           )}
           <PortalStatus status={t.status} />
         </div>
       </div>
+      {t.progress && <PortalProgress progress={t.progress} />}
+      {t.subtasks.length > 0 && (
+        <Collapsible>
+          <CollapsibleTrigger className="group inline-flex items-center gap-1 rounded-sm py-1 text-sm font-medium underline-offset-4 hover:underline">
+            <ChevronRight aria-hidden className="size-4 transition-transform group-data-[state=open]:rotate-90" />
+            Subtasks<span className="sr-only"> of {t.name}</span>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {/* Indented up to four levels, so deep tasks stay readable on a phone. */}
+            <ul className={cn("divide-y", depth < 4 && "ml-2 border-l")}>
+              {t.subtasks.map((s) => (
+                <TaskItem key={s.id} t={s} depth={depth + 1} />
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </li>
   );
 }
@@ -120,7 +142,7 @@ export function PortalProjectDetail({ p }: { p: PortalProject }) {
           )}
           {p.moreTasks && (
             <p className="text-sm text-muted-foreground">
-              Only the first {p.tasks.length} tasks are listed. Progress counts all of them.
+              Not all tasks fit on this page. Progress and hours count all of them.
             </p>
           )}
         </Section>
