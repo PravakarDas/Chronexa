@@ -616,6 +616,9 @@ describe("projects", () => {
       const r = await get(path, cookie);
       expect(r.status).toBe(200);
       expect(r.headers.get("cache-control")).toContain("no-store");
+      expect(r.headers.get("content-security-policy")).toContain(
+        "frame-ancestors 'none'",
+      );
       expect(r.headers.getSetCookie()).toEqual([]);
       // The HTML also holds the data sent to client components.
       const body = await r.text();
@@ -645,6 +648,7 @@ describe("projects", () => {
     ]) {
       const r = await get(`/portal/${alpha}/projects/${id}`, cookie);
       expect(r.status, id).toBe(404);
+      expect(r.headers.get("cache-control")).toContain("no-store");
       const body = await r.text();
       expect(body).not.toContain("Beta Synthetic");
       expect(body).not.toContain("INTERNAL-7f3a");

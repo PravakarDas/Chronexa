@@ -16,7 +16,9 @@ import {
   disablePortal,
 } from "@/server/modules/portal/access-service";
 import {
+  PORTAL_NOTES_PREVIEW,
   PORTAL_PROJECT_PAGE_SIZE,
+  PORTAL_TASK_LIMIT,
   type PortalTask,
   getPortalProject,
   getPortalTask,
@@ -442,6 +444,35 @@ describe("tasks", () => {
       expect(text).not.toContain(secret);
   });
 
+  it("lists a limited number and still counts every task", async () => {
+    const id = await addProject("Very large");
+    const first = await addTask(id, "Task 0");
+    await pool.query(
+      `insert into task (project_id, name, status_id, status_category,
+         owner_user_id, visibility, sort_order)
+       select t.project_id, 'Task ' || n, t.status_id, t.status_category,
+         t.owner_user_id, 'client_visible', t.sort_order + n
+       from task t, generate_series(1, $2::int) n where t.id = $1`,
+      [first, PORTAL_TASK_LIMIT],
+    );
+    const p = await detail(id);
+    expect(p.moreTasks).toBe(true);
+    expect(p.tasks).toHaveLength(PORTAL_TASK_LIMIT);
+    expect(p.progress).toMatchObject({ total: PORTAL_TASK_LIMIT + 1 });
+    expect((await list()).rows[0].progress).toEqual(p.progress);
+
+    // The one that did not fit has its page all the same.
+    const { rows } = await pool.query<{ id: string }>(
+      "select id from task where project_id = $1 order by sort_order desc limit 1",
+      [id],
+    );
+    expect(p.tasks!.some((t) => t.id === rows[0].id)).toBe(false);
+    expect(await opened(id, rows[0].id)).toMatchObject({
+      task: { name: `Task ${PORTAL_TASK_LIMIT}` },
+      moreTasks: false,
+    });
+  });
+
   it("follows a change of visibility on the next request", async () => {
     const id = await addProject("Changes");
     const taskId = await addTask(id, "Sometimes", {});
@@ -659,6 +690,38 @@ describe("one task", () => {
     expect(await both()).toEqual([null, null]);
     // Notes alone do not show a task.
     expect(await getPortalTask(token, clientId, id, hidden)).toBeNull();
+  });
+
+  it("shortens long client notes in lists and keeps them whole on the task's page", async () => {
+    const id = await addProject("Long notes");
+    const exact = "x".repeat(PORTAL_NOTES_PREVIEW);
+    const words = "a ".repeat(PORTAL_NOTES_PREVIEW / 2 - 10);
+    const long = `${words}https://example.test/${"y".repeat(9_000 - words.length)}`;
+    const parent = await addTask(id, "Parent", {
+      ...SHOW,
+      clientNotes: long,
+    });
+    const child = await addTask(id, "Child", {
+      ...SHOW,
+      parentTaskId: parent,
+      clientNotes: long,
+    });
+    await addTask(id, "Exact", { ...SHOW, clientNotes: exact });
+
+    // The address at the cut is left out, not shortened.
+    const short = `${words.trim()} …`;
+    expect(
+      flat((await detail(id)).tasks!).map(([t]) => [t.name, t.clientNotes]),
+    ).toEqual([
+      ["Parent", short],
+      ["Child", short],
+      ["Exact", exact],
+    ]);
+    const { task } = await opened(id, parent);
+    expect(task.clientNotes).toBe(long);
+    expect(task.subtasks[0].clientNotes).toBe(short);
+    expect((await opened(id, child)).task.clientNotes).toBe(long);
+    expect((await taskOf(parent)).clientNotes).toBe(long);
   });
 
   it("stays readable in an archived project, internal tasks stay hidden", async () => {

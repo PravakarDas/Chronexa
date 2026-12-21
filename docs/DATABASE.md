@@ -589,11 +589,35 @@ After each login request the application deletes ended `portal_rate_limit` windo
 
 ## Client notes of tasks (migration 0017)
 
-Phase 13.4.2. **Written by hand, not applied** (`db/migrations/0017_task_client_notes.sql`, journal idx 17, `meta/0017_snapshot.json` equals 0016 plus this column and check). It adds `task.client_notes` (text, nullable, no default) and `task_client_notes_length_ck` (at most 10,000 characters). Subtasks are rows of the same table, so they have it too. Same design as `project.client_notes`.
+Phase 13.4.2. Written by hand; **application to the development database not confirmed, not deployed** (`db/migrations/0017_task_client_notes.sql`, journal idx 17, `meta/0017_snapshot.json` equals 0016 plus this column and check). It adds `task.client_notes` (text, nullable, no default) and `task_client_notes_length_ck` (at most 10,000 characters). Subtasks are rows of the same table, so they have it too. Same design as `project.client_notes`.
 
 - No existing row, description, visibility, role or permission is changed, and no function is replaced. `chronexa_task_guard` already covers the column: `chronexa_visibility_only_change` compares every column, so notes cannot change in a completed or cancelled project, and archived ones refuse everything.
 - Table-level runtime privileges cover the new column.
 - **Apply it before starting the new code**, which selects the column on every task page. To undo it, write a new migration.
+
+### Deploying migrations 0016 and 0017
+
+The rules under "Deploying migrations 0014 and 0015" apply. `pnpm db:migrate` runs every pending migration in one transaction, so a server that has none of the four gets all of them at once. The current `runtime-privileges.sql` names the portal tables: run it once, after 0017.
+
+1. Back up the database and check that the backup can be restored. Stop the application.
+2. As `chronexa_owner`: `pnpm db:migrate`, then `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f db/provisioning/runtime-privileges.sql`.
+3. Connect with the production `DATABASE_URL` (`chronexa_app`) and check the portal privileges. Must return no rows:
+
+   ```sql
+   SELECT t FROM unnest(ARRAY['portal_identity', 'portal_access', 'portal_login_token',
+     'portal_session', 'portal_rate_limit']) AS t
+    WHERE NOT has_table_privilege(t, 'SELECT')
+       OR NOT has_table_privilege(t, 'INSERT')
+       OR NOT has_table_privilege(t, 'UPDATE')
+       OR has_table_privilege(t, 'DELETE') = (t IN ('portal_identity', 'portal_access'))
+       OR has_table_privilege(t, 'TRUNCATE');
+   ```
+
+   Then the role check (step 5a) and the Finance checks above.
+
+4. Start the new application. The portal is off until someone switches the module on.
+
+**Going back:** switch the Portal module off first; that signs every client out and stops new links, and needs no deployment. The earlier application also runs on the new schema, because 0016 and 0017 only add columns and tables and relax guards. Do not remove the migrations; restore the backup only when the data itself is damaged, because it loses everything since.
 
 ## Limits
 

@@ -30,6 +30,8 @@ import { portalProjectIdSchema, portalTaskIdSchema } from "./validation";
 export const PORTAL_PROJECT_PAGE_SIZE = 24;
 /** Tasks shown on one page; figures always count every visible task. */
 export const PORTAL_TASK_LIMIT = 1000;
+/** Characters of client notes in a list, which shows three lines of them. */
+export const PORTAL_NOTES_PREVIEW = 1000;
 
 const NO_TASKS = progressOf({ leaves: 0, completed: 0, cancelled: 0 });
 
@@ -71,6 +73,7 @@ export interface PortalTask {
   milestone: string | null;
   /** Its own time and that of its visible subtasks. */
   billableMinutes: number | null;
+  /** Complete only for the task whose page is open; shortened in lists. */
   clientNotes: string | null;
   /** Of its visible subtasks, at every level; null = it has none. */
   progress: Progress | null;
@@ -239,7 +242,12 @@ async function visibleTasks(
       dueDate: task.dueDate,
       completedAt: task.completedAt,
       milestone: milestone.name,
-      clientNotes: task.clientNotes,
+      // Cut at a space, so that no link ends up with a shortened address.
+      clientNotes: sql<string | null>`case
+        when length(${task.clientNotes}) > ${PORTAL_NOTES_PREVIEW}::int
+          and ${task.id} is distinct from ${rootId ?? null}::uuid
+        then regexp_replace(left(${task.clientNotes}, ${PORTAL_NOTES_PREVIEW}::int), '\\s+\\S*$', '') || ' …'
+        else ${task.clientNotes} end`,
     })
     .from(task)
     .leftJoin(

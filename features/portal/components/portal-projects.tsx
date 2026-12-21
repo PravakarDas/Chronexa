@@ -25,7 +25,7 @@ export function PortalProjects({ basePath, list }: { basePath: string; list: Por
                 <CardTitle className="text-base">
                   <Link
                     href={`${basePath}/projects/${p.id}`}
-                    className="inline-flex items-center gap-2 break-words underline-offset-4 hover:underline"
+                    className="inline-flex items-center gap-2 wrap-anywhere underline-offset-4 hover:underline"
                   >
                     {p.name}
                     <PortalLinkPending />

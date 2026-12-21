@@ -327,9 +327,9 @@ Pages (Batch 2, tests NOT RUN). Hiding a button is never the check: every servic
 | Dashboard "Pending tags"                              | `view`; counts only tags in scope                                          |
 | Status history; commission records; activity on a tag | `view`; Commissions Read (shares also Developers Read); `view_activity`    |
 
-### Portal and client visibility (Phases 13.1 and 13.2)
+### Portal and client visibility (Module 13)
 
-Module `portal` ("Portal"), optional, **disabled by default**, depends on `projects`. Tasks and Timesheets are optional. While it is off, the Portal tab, the client-creation option and every portal service are unavailable. It does not control the three visibility permissions, which belong to Projects and Tasks.
+Module `portal` ("Portal"), optional, **disabled by default**, depends on `projects`. Tasks and Timesheets are optional. While it is off, the Portal tab, the client-creation option and every portal service are unavailable. It does not control the visibility and client notes permissions, which belong to Projects and Tasks.
 
 | Permission                          | Allows                                                                         | Requires                  |
 | ----------------------------------- | ------------------------------------------------------------------------------ | ------------------------- |

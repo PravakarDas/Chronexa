@@ -142,10 +142,11 @@ export function ClientPortalTab({ clientId, portal: p }: { clientId: string; por
                 onClick={() =>
                   setConfirming({
                     title: "Enable the client portal?",
-                    description:
+                    description: `${
                       active > 0
-                        ? `${active} active email address${active === 1 ? "" : "es"} below will have access again.`
-                        : "The primary contact gets access and an email with the portal address.",
+                        ? `${active} active email address${active === 1 ? "" : "es"} below will have access again. `
+                        : ""
+                    }The primary contact gets access and an email with the portal address, unless their address is already listed below.`,
                     action: "Enable portal",
                     success: "Client portal enabled.",
                     run: async () => {

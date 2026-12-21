@@ -1209,9 +1209,23 @@ No schema, migration or dependency change. Committed as `aa50434`.
 
 ### Phase 13.4.2 — client notes of tasks and subtasks
 
-**Implemented, awaiting owner verification. Tests, type check, lint and build NOT RUN — Awaiting manual execution by the user. Migration 0017 written, NOT applied.**
+**Implemented and committed by the owner as `c198c03`. Included in the final verification below. Application of migration 0017 not confirmed.**
 
 - Field `task.client_notes`, permission `tasks.manage_client_notes` (granted to no role), service `client-notes-service.ts`, section in the task form and on the task page, "Client Update" in the portal, audit action `task.client_notes_changed` without the text.
 - Owner's first run (2026-12-21) found two failures, corrected and **NOT RUN again**: a type error in the notes-only schema (`nullableMultiline` is now the required form, `optionalMultiline` wraps it), and a test that expected `FORBIDDEN` where a missing `tasks.view` rightly gives `MISSING_PREREQUISITE`. No permission rule changed.
 - Tests: new `server/modules/tasks/tests/client-notes.test.ts`; extended `query.test.ts`, `permissions.test.ts`, `registry.test.ts` and `test/http/portal.test.ts`.
-- Not started: Phase 13.5.
+
+### Phases 13.5 and 13.6 — security review, final review, release preparation (2026-12-21)
+
+**Implemented, awaiting the owner's final verification. All checks: NOT RUN — Awaiting manual execution by the user. Not committed, not deployed.**
+
+Source review of the whole module: authentication, sessions, revocation, company isolation, visibility, privacy, permissions, audit, limits, migrations and privileges. No Critical or High finding. Fixed:
+
+- **Client notes in lists** were sent in full, although three lines are shown: up to 10,000 characters for each of up to 1,000 tasks. The query now cuts them to 1,000 characters at a space; the page of a task gives them in full. Stored notes are unchanged.
+- **Server log:** an unexpected database error in a Server Action was logged with the values of the query (possibly emails or notes). It now logs only the database's message (`server/core/action-result.ts`, all staff modules).
+- **"Enable the client portal?"** did not say that the primary contact may get access besides the listed addresses, or that a deactivated one does not.
+- **Long names without spaces** could run out of project cards and company buttons.
+
+Tests written: shortened notes, more than 1,000 tasks, `server/core/tests/action-result.test.ts`, framing and caching headers of protected and "not found" pages (HTTP). No migration, dependency, environment variable or permission.
+
+Open: the final verification, the check of the production runtime role, and the owner's approval to release. Limits: [plans/client-portal.md](plans/client-portal.md) "Known limits". Module 14 (meeting requests) is not started.

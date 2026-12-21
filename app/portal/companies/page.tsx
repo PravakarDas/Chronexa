@@ -15,7 +15,11 @@ export default async function PortalCompaniesPage() {
       <ul className="space-y-2">
         {companies.map((c) => (
           <li key={c.id}>
-            <Button asChild variant="outline" className="h-auto w-full justify-start py-3 text-left whitespace-normal">
+            <Button
+              asChild
+              variant="outline"
+              className="h-auto w-full justify-start py-3 text-left wrap-anywhere whitespace-normal"
+            >
               <Link href={`/portal/${c.id}`}>
                 {c.name}
                 <PortalLinkPending />

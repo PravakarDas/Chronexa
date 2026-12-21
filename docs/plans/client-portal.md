@@ -2,15 +2,18 @@
 
 Branch `feat/client-portal-meeting-requests`. Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md) "Client portal". Permissions: [PERMISSIONS.md](../PERMISSIONS.md) "Portal and client visibility". Tables and guards: [DATABASE.md](../DATABASE.md) "Client portal foundation".
 
-| Phase  | Content                                                                | State                                            |
-| ------ | ---------------------------------------------------------------------- | ------------------------------------------------ |
-| 13.1   | Database, module registry, permissions                                 | Done, verified, committed (`d37eb2b`)            |
-| 13.2   | Staff-side portal management, activation email, visibility permissions | Done, verified, committed (`fd87d49`)            |
-| 13.3   | Magic-link login, sessions, company choice, revocation                 | Done, verified, committed (`a5d3ebc`)            |
-| 13.4   | Client dashboard, project pages, client-safe reads                     | Done, verified, committed (`57ef3ec`, `b505a29`) |
-| 13.4.1 | Page of one task                                                       | Committed (`cb87dd1`)                            |
-| 13.4.2 | Client notes of tasks and subtasks                                     | Implemented, awaiting verification by the owner  |
-| Later  | Security and regression phase (13.5), release (13.6), meeting requests | Not started, not authorised                      |
+| Phase  | Content                                                                | State                                                 |
+| ------ | ---------------------------------------------------------------------- | ----------------------------------------------------- |
+| 13.1   | Database, module registry, permissions                                 | Done, verified, committed (`d37eb2b`)                 |
+| 13.2   | Staff-side portal management, activation email, visibility permissions | Done, verified, committed (`fd87d49`)                 |
+| 13.3   | Magic-link login, sessions, company choice, revocation                 | Done, verified, committed (`a5d3ebc`)                 |
+| 13.4   | Client dashboard, project pages, client-safe reads                     | Done, verified, committed (`57ef3ec`, `b505a29`)      |
+| 13.4.1 | Page of one task                                                       | Committed (`cb87dd1`), in the final verification      |
+| 13.4.2 | Client notes of tasks and subtasks                                     | Committed (`c198c03`), in the final verification      |
+| 13.5   | Security review and hardening                                          | Implemented 2026-12-21, in the final verification     |
+| 13.6   | Final functional review and release preparation                        | Prepared; release needs the owner's explicit approval |
+
+Module 13 is implemented and awaits the owner's final verification. Meeting requests are Module 14 and not started.
 
 ## Phase 13.2: where things are
 
@@ -130,6 +133,36 @@ Use local data and Mailpit (`http://127.0.0.1:8025`). Enable the Portal module a
 13. Staff regression after the `AuthProvider` move: sign in, sidebar name and picture, profile menu, sign out, invitation, password reset, the no-access page.
 14. Repeat 1–5 on a phone width, in dark mode, and with the keyboard only.
 
-## Before switching the module on in production
+## Manual checks in a browser: final review (13.5, 13.6)
 
-Wait for the owner's verification and approval. Before that, check which projects, tasks and milestones are marked "Visible to Client": clients see them at once.
+1. Give a task client notes of several thousand characters: the project page shows three lines, the task page all of them. A link in the visible part works in both.
+2. Give a project and a company a 100-character name without spaces: nothing runs out of its card or button on a phone width.
+3. As staff, disable a portal, deactivate its primary contact's address and enable the portal again: the question says who gets access, and the deactivated address stays deactivated.
+
+## Known limits
+
+- **1,000 tasks per page.** A project page lists the first 1,000 visible tasks and says so when there are more; progress and hours always count all. Subtasks beyond the limit are listed on the page of their parent. Top-level tasks beyond it have a page but no link to it. Add pages of tasks if a real project gets near this size.
+- Every project and task page reads all visible tasks of the project, because progress and hours need them.
+- No browser test framework: layout, keyboard use and dark mode are checked by hand with the lists above.
+- Security limits: [SECURITY.md](../SECURITY.md), "Known limits" under "Client portal sign-in".
+
+## Release checklist
+
+The module stays **off** in production until the owner approves the release.
+
+1. The final verification is complete: all commands and all lists above.
+2. Migrations and privileges: [DATABASE.md](../DATABASE.md), "Deploying migrations 0016 and 0017".
+3. Configuration ([.env.example](../../.env.example)); the portal has no variables of its own:
+   - `BETTER_AUTH_URL`: the public https address. Links, the allowed origin and the Secure cookie follow it.
+   - `BETTER_AUTH_SECRET`: at least 32 characters.
+   - `TRUSTED_PROXY_IPS`, and a proxy that replaces `X-Forwarded-For`: [SECURITY.md](../SECURITY.md).
+   - `SMTP_*` and `MAIL_FROM`: a real sender. Send a test email to an own address, and check the sender domain's SPF, DKIM and DMARC.
+   - A stop period of at least 45 seconds for the container.
+4. Permissions: no role has the portal, visibility or client notes permissions. Grant them on purpose.
+5. Read what is "Visible to Client" before switching the module on: clients see it at once.
+6. First enable one test client with an own address, and walk through sign-in, project, task and sign-out.
+7. Finance finding M1 ([finance.md](finance.md)) must be fixed before any balance is ever shown to clients. The portal shows none.
+
+Attachments are not part of Module 13; they come with the shared attachment system.
+
+**Going back:** switch the Portal module off (Administration → Modules). Everyone is signed out, no link works, and access records stay.

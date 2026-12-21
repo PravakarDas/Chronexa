@@ -289,7 +289,7 @@ Final read-only review (2026-12-16): no critical or high findings; one medium an
 - **Task completion guard (migration 0012):** completion is refused in the database while any descendant at any depth is open or on hold, for every caller including direct SQL by the runtime role; completing in SERIALIZABLE is refused as well (READ COMMITTED only). Not SECURITY DEFINER; no privilege change. Owner and superuser limits below still apply.
 - **Comments** are internal, Markdown rendered without raw HTML (as for projects), never deleted; removed text is never returned (it stays in the database for history, readable only with direct database access). The 15-minute edit window is enforced by the database clock.
 - **Bulk operations** are capped at 100 tasks, all or nothing, with per-task authorisation under lock, a deadlock-free lock order and the selected version of every task checked under lock (stale selections are refused whole).
-- **Deferred (not implemented):** notifications and reminders, client portal views, estimates and time, task prices, recurrence, templates, attachments, calendar and Gantt, task duplication, task data exports. The only CSV is the existing audit-log export.
+- **Deferred (not implemented):** notifications and reminders, task prices, recurrence, templates, attachments, calendar and Gantt, task duplication, task data exports. The only CSV is the existing audit-log export.
 
 ## Time data (migration 0013, Timesheets Batches 1 and 2)
 
@@ -304,7 +304,7 @@ Backend (Batch 1) verified by the user; pages and integrations (Batch 2) written
 - **Database last line of defence** (after 0013 is applied): no delete or truncate, immutable identity, voided entries frozen, archived parents read-only, eligibility and future dates re-checked, session consistency at commit, READ COMMITTED only, runtime role without DELETE. Owner and superuser limits (DATABASE.md "Limits") still apply.
 - **Finance interface** (`timeQuantitiesForFinance`): minutes only, never money; needs `view_reports` and `view` at All; billable and non-billable minutes are `null` without billing Read (changed 2026-12-19 for Finance); visible projects only (no own-entry exception); keyset paging capped at 500 rows; reads inside the caller's transaction when one is passed.
 - **Pages (Batch 2, TS6–TS7; tests NOT RUN).** The `timesheets` segment authorises in its layout before streaming (no `loading.tsx` anywhere under `app/`, kept by a test); Server Components never call client-module exports (kept by `test/server-client-boundary.test.ts`). Browser payloads carry only what the services returned for the viewer: rows are copied into plain objects (`features/timesheets/lib/rows.ts`) without hidden ids; a hidden task in the edit form is a placeholder, never its id. URL filter ids are applied only when `timeFilterLabels` confirms the viewer could pick them; others are dropped without a message, so typed ids reveal nothing. Pickers return pages of 20 with `hasMore` and no totals. Differences between actual and planned are shown only when both figures are complete, and hidden-task time is one unnamed amount. The client filter matches visible projects only. `test/http/timesheets.test.ts` checks HTML and RSC payloads for hidden clients, projects, notes and billing figures, including through URL filters, refusals before streaming, module switches and revocation.
-- **Deferred:** exports, client portal views.
+- **Deferred:** exports.
 
 ## Verification results (2026-12-15)
 
@@ -322,7 +322,7 @@ What the tests cover for authentication: rate limiting persists across a new aut
 
 ## Client portal project data
 
-Phase 13.4. Tests written, **NOT RUN — Awaiting manual execution by the user.**
+Phase 13.4, reviewed in Phase 13.5 (2026-12-21). The final test run is pending ([PROGRESS.md](PROGRESS.md)).
 
 - **One place.** Clients read projects only through `server/modules/portal/query-service.ts`. Each call takes the raw session cookie and checks by itself, in one read-only snapshot with the data: session, module, client portal, archive, access, the project's client and visibility, and the visibility of every task and milestone. Company and project ids from the URL are only compared, never trusted.
 - **Task pages (13.4.1).** `getPortalTask` makes the same checks, then looks the task up only among the visible tasks of that project. An internal task, a task of another project or company and an unknown id are all 404, and with the Tasks module off every task is. Above the task only visible tasks are named, up to the first internal one; nothing tells that one is there.
@@ -332,7 +332,8 @@ Phase 13.4. Tests written, **NOT RUN — Awaiting manual execution by the user.*
 - **Billable time** comes from `server/modules/timesheets/portal-hours.ts`: sums per project and per visible task, without entries, employees, notes or dates. Clients are not employees, so it checks no staff permission and must be called only by the portal queries. Billing Read for staff is unchanged.
 - **Client notes** use the same Markdown renderer as staff pages: no raw HTML, no images loaded, http, https and mailto links only.
 - **Client notes of tasks (13.4.2)** are selected only together with a visible task and use the same renderer; markup in them is never output as HTML. Staff write them with `tasks.manage_client_notes`, checked again under lock; bulk changes ignore the field. The audit log (`task.client_notes_changed`) holds that notes exist and changed, never the text, and the redaction drops the text if an entry ever carried it. Clients have no endpoint or action to change anything.
-- **Known inference:** total minus visible task hours shows that other billable work exists (owner decision).
+- **Payload size.** Lists carry at most 1,000 tasks and the first 1,000 characters of each task's client notes; only the page of a task carries its notes in full.
+- **Known inference (accepted by the owner):** the project total holds all billable time, so total minus the visible tasks shows how much other billable time there is. By reloading, a client can also see when it grows. It never shows what the work is, who did it or that a given task exists.
 
 ## Client portal sign-in
 
@@ -364,6 +365,9 @@ Known limits:
 - A crash right after the response loses that login email; the person asks for another. Containers need a stop period longer than the SMTP timeouts (`stop_grace_period: 45s` in `docker-compose.yml`).
 - Staff and clients share one origin, so a script flaw on one side could act on the other. A separate subdomain would remove this if clients are ever allowed to write content.
 - There is no strict `script-src` policy: the theme and font scripts are inline.
+- The 5 activation emails per hour count resends only. Removing and adding the same address again also sends one; that needs `portal.manage_access` and each step is audited.
+- An endpoint checks its 4 KiB body limit after the body has arrived. Next.js passes on at most 10 MB, and the IP limit counts first. Set a small body limit for `/portal/api/` at the reverse proxy.
+- An unexpected database failure on a page is logged by Next.js with the values of the query. In the portal queries these are record ids and the hash of the session token, never the token or an email address. Server Actions and the portal endpoints log no values.
 
 ## Accepted limitations
 
