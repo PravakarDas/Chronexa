@@ -37,6 +37,7 @@ import {
   setMilestoneStatus,
 } from "@/server/modules/tasks/tests/helpers";
 import { taskOf } from "@/server/modules/tasks/tests/service-helpers";
+import { setTaskClientNotes } from "@/server/modules/tasks/client-notes-service";
 import { setTaskVisibility } from "@/server/modules/tasks/visibility-service";
 import { setPlannedHours } from "@/server/modules/timesheets/budget-service";
 import { voidEntry } from "@/server/modules/timesheets/entry-service";
@@ -283,6 +284,7 @@ describe("project", () => {
           dueDate: "2026-01-09",
           completedDate: null,
           milestone: null,
+          clientNotes: null,
           billableMinutes: 45,
           progress: null,
           subtasks: [],
@@ -468,6 +470,7 @@ describe("one task", () => {
       ...SHOW,
       parentTaskId: top,
       milestoneId: stage,
+      clientNotes: "Hello **task**",
       startDate: "2026-01-05",
       dueDate: "2026-01-09",
     });
@@ -475,7 +478,10 @@ describe("one task", () => {
       addTask(id, name, { ...SHOW, parentTaskId: taskId, ...over });
     const done = await under("Done", { milestoneId: hiddenStage });
     const open = await under("Open");
-    const internal = await under("INTERNAL child", { visibility: "internal" });
+    const internal = await under("INTERNAL child", {
+      visibility: "internal",
+      clientNotes: "INTERNAL, not shown yet",
+    });
     for (const [target, minutes, billable] of [
       [taskId, 60, 45],
       [done, 30, 10],
@@ -501,6 +507,7 @@ describe("one task", () => {
       dueDate: null,
       completedDate: null,
       milestone: null,
+      clientNotes: null,
       billableMinutes: 0,
       progress: null,
       subtasks: [],
@@ -516,6 +523,7 @@ describe("one task", () => {
         dueDate: "2026-01-09",
         completedDate: null,
         milestone: "Stage one",
+        clientNotes: "Hello **task**",
         // Without the internal subtask's 77.
         billableMinutes: 55,
         progress: {
@@ -622,9 +630,43 @@ describe("one task", () => {
     expect(await getPortalTask(token, clientId, mine, taskId)).toBeNull();
   });
 
+  it("gives client notes of visible tasks only, as they are now", async () => {
+    const id = await addProject("Notes");
+    const hidden = await addTask(id, "INTERNAL parent", {
+      clientNotes: "INTERNAL notes",
+    });
+    const taskId = await addTask(id, "Below", {
+      ...SHOW,
+      parentTaskId: hidden,
+      clientNotes: "First",
+    });
+    const both = async () => {
+      const p = await detail(id);
+      const d = await opened(id, taskId);
+      expect(JSON.stringify([p, d])).not.toContain("INTERNAL");
+      return [p.tasks![0].clientNotes, d.task.clientNotes];
+    };
+    expect(await both()).toEqual(["First", "First"]);
+    const write = async (clientNotes: string | null) =>
+      setTaskClientNotes(boss, {
+        taskId,
+        expectedVersion: (await taskOf(taskId)).version,
+        clientNotes,
+      });
+    await write("Second");
+    expect(await both()).toEqual(["Second", "Second"]);
+    await write(null);
+    expect(await both()).toEqual([null, null]);
+    // Notes alone do not show a task.
+    expect(await getPortalTask(token, clientId, id, hidden)).toBeNull();
+  });
+
   it("stays readable in an archived project, internal tasks stay hidden", async () => {
     const id = await addProject("Old");
-    const taskId = await addTask(id, "Was done");
+    const taskId = await addTask(id, "Was done", {
+      ...SHOW,
+      clientNotes: "Kept",
+    });
     const internal = await addTask(id, "INTERNAL task", {});
     await completeTask(pool, taskId);
     await completeTask(pool, internal);
@@ -632,7 +674,11 @@ describe("one task", () => {
     await archiveProject(pool, id);
     expect(await opened(id, taskId)).toMatchObject({
       project: { archived: true },
-      task: { status: "completed", completedDate: companyToday() },
+      task: {
+        status: "completed",
+        completedDate: companyToday(),
+        clientNotes: "Kept",
+      },
     });
     expect(await getPortalTask(token, clientId, id, internal)).toBeNull();
   });

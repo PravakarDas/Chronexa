@@ -8,7 +8,8 @@ Branch `feat/client-portal-meeting-requests`. Rules: [BUSINESS_RULES.md](../BUSI
 | 13.2   | Staff-side portal management, activation email, visibility permissions | Done, verified, committed (`fd87d49`)            |
 | 13.3   | Magic-link login, sessions, company choice, revocation                 | Done, verified, committed (`a5d3ebc`)            |
 | 13.4   | Client dashboard, project pages, client-safe reads                     | Done, verified, committed (`57ef3ec`, `b505a29`) |
-| 13.4.1 | Page of one task                                                       | Implemented, awaiting verification by the owner  |
+| 13.4.1 | Page of one task                                                       | Committed (`cb87dd1`)                            |
+| 13.4.2 | Client notes of tasks and subtasks                                     | Implemented, awaiting verification by the owner  |
 | Later  | Security and regression phase (13.5), release (13.6), meeting requests | Not started, not authorised                      |
 
 ## Phase 13.2: where things are
@@ -92,6 +93,23 @@ Use local data. In one test client, show a project with "Visible to Client", and
 9. Switch company from a task page. Disable the portal and reload: the login page.
 10. Repeat 1–3 on a phone width, with a very long task name, and in dark mode.
 11. As staff, open a project and a task: both look and work as before.
+
+## Phase 13.4.2: client notes of tasks
+
+Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md) "Client notes of tasks". Migration 0017: [DATABASE.md](../DATABASE.md). `server/modules/tasks/client-notes-service.ts` changes only the notes; the task form sends them through `createTask` and `updateTask`. The project page shortens long notes to three lines; the task page shows all.
+
+Manual checks, after applying the migration:
+
+1. Administration → Roles: "Manage client notes" is under Tasks and no role has it. Grant it to one test role.
+2. With it, create a task and a subtask with client notes, and edit them in the form and with "Edit" under "Client Notes" on the task page. The description and the visibility stay as they were.
+3. Without it, but with Edit: the form has no Client Notes, and the task page shows them without "Edit".
+4. In the portal the notes appear as "Client Update" for visible tasks and subtasks, in the project and on the task page. A task without notes has no such section.
+5. Change the notes and reload the portal: the new text. Clear them: the section is gone.
+6. Make the task internal: task and notes are gone.
+7. Write `<script>alert(1)</script>` and a link: no alert, the link opens in a new tab.
+8. The Activity tab says who changed the notes, without the text.
+9. Archive a project: its notes can be read in the portal and cannot be edited by staff.
+10. Project notes still save, and a task form without notes works as before.
 
 ## Manual checks in a browser: sign-in (13.3)
 

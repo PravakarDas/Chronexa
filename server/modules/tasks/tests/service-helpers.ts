@@ -23,6 +23,7 @@ export const TASKS_ALL: Grants = [
   ["tasks.manage_milestones", null],
   ["tasks.manage_visibility", null],
   ["tasks.manage_milestone_visibility", null],
+  ["tasks.manage_client_notes", null],
 ];
 
 /** Task actions with tasks.view / view_activity at the given scope. */

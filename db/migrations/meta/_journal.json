@@ -120,6 +120,13 @@
       "when": 1797699964448,
       "tag": "0016_client_portal_foundation",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797828663032,
+      "tag": "0017_task_client_notes",
+      "breakpoints": true
     }
   ]
 }

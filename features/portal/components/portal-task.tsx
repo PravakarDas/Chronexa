@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArchivedBadge } from "@/features/projects/components/project-badges";
+import { MarkdownView } from "@/features/projects/components/markdown";
 import { formatDate } from "@/features/projects/lib/format";
 import type { PortalTaskPage } from "@/server/modules/portal/query-service";
 import { PortalLinkPending } from "./portal-link-pending";
@@ -56,6 +57,12 @@ export function PortalTaskDetail({ d, companyPath }: { d: PortalTaskPage; compan
         {t.progress && <PortalProgress progress={t.progress} />}
         <Facts facts={facts} className="grid grid-cols-2 gap-4 sm:grid-cols-4" />
       </div>
+
+      {t.clientNotes && (
+        <Section id="portal-update" title="Client Update">
+          <MarkdownView source={t.clientNotes} />
+        </Section>
+      )}
 
       <Section id="portal-subtasks" title="Subtasks">
         {t.subtasks.length === 0 ? (

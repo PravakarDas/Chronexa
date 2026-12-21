@@ -587,6 +587,14 @@ Module settings → client → `portal_access` → `portal_identity` (id order, 
 
 After each login request the application deletes ended `portal_rate_limit` windows, and tokens and sessions that expired more than 30 days ago (at most 500 rows per table, skipping locked rows). The 30 days are an owner decision of 2026-12-20 (`RETENTION_DAYS` in `server/modules/portal/login-service.ts`). They count from the expiry, also for used or revoked rows, and nothing unexpired is deleted. Cleanup runs only with a login request, so rows may stay longer while nobody signs in. Identities, access records and the audit log are never deleted.
 
+## Client notes of tasks (migration 0017)
+
+Phase 13.4.2. **Written by hand, not applied** (`db/migrations/0017_task_client_notes.sql`, journal idx 17, `meta/0017_snapshot.json` equals 0016 plus this column and check). It adds `task.client_notes` (text, nullable, no default) and `task_client_notes_length_ck` (at most 10,000 characters). Subtasks are rows of the same table, so they have it too. Same design as `project.client_notes`.
+
+- No existing row, description, visibility, role or permission is changed, and no function is replaced. `chronexa_task_guard` already covers the column: `chronexa_visibility_only_change` compares every column, so notes cannot change in a completed or cancelled project, and archived ones refuse everything.
+- Table-level runtime privileges cover the new column.
+- **Apply it before starting the new code**, which selects the column on every task page. To undo it, write a new migration.
+
 ## Limits
 
 Triggers do not give complete protection against everyone:

@@ -87,6 +87,13 @@ function TaskItem({ t, projectPath, depth = 0 }: { t: PortalTask; projectPath: s
         </div>
       </div>
       {t.progress && <PortalProgress progress={t.progress} />}
+      {t.clientNotes && (
+        <div className="rounded-md bg-muted/50 p-3">
+          <p className="text-xs font-medium text-muted-foreground">Client Update</p>
+          {/* Shortened; the task page has all of it. Opens when a link inside gets the focus. */}
+          <MarkdownView source={t.clientNotes} className="line-clamp-3 focus-within:line-clamp-none" />
+        </div>
+      )}
       {t.subtasks.length > 0 && (
         <Collapsible>
           <CollapsibleTrigger className="group inline-flex items-center gap-1 rounded-sm py-1 text-sm font-medium underline-offset-4 hover:underline">

@@ -331,6 +331,7 @@ Phase 13.4. Tests written, **NOT RUN — Awaiting manual execution by the user.*
 - **Hidden records leave no trace.** Totals and pages count visible projects only; an internal parent or milestone is absent, not marked.
 - **Billable time** comes from `server/modules/timesheets/portal-hours.ts`: sums per project and per visible task, without entries, employees, notes or dates. Clients are not employees, so it checks no staff permission and must be called only by the portal queries. Billing Read for staff is unchanged.
 - **Client notes** use the same Markdown renderer as staff pages: no raw HTML, no images loaded, http, https and mailto links only.
+- **Client notes of tasks (13.4.2)** are selected only together with a visible task and use the same renderer; markup in them is never output as HTML. Staff write them with `tasks.manage_client_notes`, checked again under lock; bulk changes ignore the field. The audit log (`task.client_notes_changed`) holds that notes exist and changed, never the text, and the redaction drops the text if an entry ever carried it. Clients have no endpoint or action to change anything.
 - **Known inference:** total minus visible task hours shows that other billable work exists (owner decision).
 
 ## Client portal sign-in

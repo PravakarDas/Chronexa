@@ -105,6 +105,7 @@ const ACTION_LABELS: Record<string, string> = {
   "task.created": "Task created",
   "task.updated": "Task details changed",
   "task.visibility_changed": "Task client visibility changed",
+  "task.client_notes_changed": "Task client notes changed",
   "task.moved": "Task moved",
   "task.owner_changed": "Task owner changed",
   "task.owner_transferred": "Task owner transferred",

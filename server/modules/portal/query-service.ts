@@ -71,6 +71,7 @@ export interface PortalTask {
   milestone: string | null;
   /** Its own time and that of its visible subtasks. */
   billableMinutes: number | null;
+  clientNotes: string | null;
   /** Of its visible subtasks, at every level; null = it has none. */
   progress: Progress | null;
   subtasks: PortalTask[];
@@ -238,6 +239,7 @@ async function visibleTasks(
       dueDate: task.dueDate,
       completedAt: task.completedAt,
       milestone: milestone.name,
+      clientNotes: task.clientNotes,
     })
     .from(task)
     .leftJoin(
@@ -297,6 +299,7 @@ async function visibleTasks(
         dueDate: r.dueDate,
         completedDate: day(r.completedAt),
         milestone: r.milestone,
+        clientNotes: r.clientNotes,
         billableMinutes: minutes && (minutes.get(r.id) ?? 0),
         progress: leaf ? null : progressOf(own),
         subtasks: under.tasks,

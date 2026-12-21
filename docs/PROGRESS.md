@@ -1201,8 +1201,17 @@ No schema, migration or dependency change. Committed as `aa50434`.
 
 ### Phase 13.4.1 — client task pages
 
-**Implemented, awaiting owner verification. Tests, type check, lint and build NOT RUN — Awaiting manual execution by the user.**
+**Implemented and committed by the owner as `cb87dd1`.**
 
 - Task names in the portal open `/portal/[clientId]/projects/[projectId]/tasks/[taskId]`, read by `getPortalTask` in `query-service.ts`. It uses the project page's tree, progress and hours. No migration, dependency or endpoint.
-- **Open decision:** tasks have no client-safe description or client notes field, only the internal description, which stays hidden. Showing text to clients needs a new column, a staff form field and a permission decision.
+- Open decision then: tasks had no text for clients. Settled by Phase 13.4.2.
 - Tests written in `query.test.ts`, `test/http/portal.test.ts` and `test/portal-separation.test.ts`. Manual checks in [plans/client-portal.md](plans/client-portal.md).
+
+### Phase 13.4.2 — client notes of tasks and subtasks
+
+**Implemented, awaiting owner verification. Tests, type check, lint and build NOT RUN — Awaiting manual execution by the user. Migration 0017 written, NOT applied.**
+
+- Field `task.client_notes`, permission `tasks.manage_client_notes` (granted to no role), service `client-notes-service.ts`, section in the task form and on the task page, "Client Update" in the portal, audit action `task.client_notes_changed` without the text.
+- Owner's first run (2026-12-21) found two failures, corrected and **NOT RUN again**: a type error in the notes-only schema (`nullableMultiline` is now the required form, `optionalMultiline` wraps it), and a test that expected `FORBIDDEN` where a missing `tasks.view` rightly gives `MISSING_PREREQUISITE`. No permission rule changed.
+- Tests: new `server/modules/tasks/tests/client-notes.test.ts`; extended `query.test.ts`, `permissions.test.ts`, `registry.test.ts` and `test/http/portal.test.ts`.
+- Not started: Phase 13.5.

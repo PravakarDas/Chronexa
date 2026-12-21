@@ -529,11 +529,15 @@ describe("projects", () => {
           ...over,
         })
       ).taskId;
-    parent = await task("INTERNAL-7f3a parent");
+    parent = await task("INTERNAL-7f3a parent", {
+      clientNotes: "INTERNAL-7f3a unpublished notes",
+    });
     taskId = await task("Shown Subtask", {
       ...SHOW,
       parentTaskId: parent,
       milestoneId,
+      clientNotes:
+        "Shown **task update**\n\n<script>alert('x')</script>\n\n[bad](javascript:alert(1))",
     });
     nestedId = await task("Shown Nested", { ...SHOW, parentTaskId: taskId });
     await task("INTERNAL-7f3a nested", { parentTaskId: taskId });
@@ -582,12 +586,16 @@ describe("projects", () => {
           "3:03",
           "1:01",
           `href="${project}/tasks/${taskId}"`,
+          "Client Update",
+          "<strong>task update</strong>",
         ],
       ],
       [
         `${project}/tasks/${taskId}`,
         [
           "Shown Subtask</h1>",
+          "Client Update",
+          "<strong>task update</strong>",
           'aria-label="Breadcrumb"',
           "Back to project",
           "Shown Milestone",
@@ -612,6 +620,11 @@ describe("projects", () => {
       // The HTML also holds the data sent to client components.
       const body = await r.text();
       for (const text of texts) expect(body).toContain(text);
+      // A task without notes has no section for them.
+      if (path.endsWith(nestedId)) expect(body).not.toContain("Client Update");
+      // Markup in notes is never output as HTML.
+      expect(body).not.toContain("<script>alert(");
+      expect(body).not.toContain('href="javascript:');
       clean(body);
       const data = await fetch(baseUrl() + path, {
         headers: { cookie, rsc: "1", "x-forwarded-for": nextIp() },

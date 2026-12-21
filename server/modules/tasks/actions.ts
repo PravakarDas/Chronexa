@@ -19,6 +19,7 @@ import {
   bulkChangePriority,
   bulkChangeStatus,
 } from "./bulk-service";
+import { setTaskClientNotes } from "./client-notes-service";
 import {
   addComment,
   editComment,
@@ -125,6 +126,9 @@ export async function updateTaskAction(input: unknown) {
 }
 export async function setTaskVisibilityAction(input: unknown) {
   return run((a) => setTaskVisibility(a, input));
+}
+export async function setTaskClientNotesAction(input: unknown) {
+  return run((a) => setTaskClientNotes(a, input));
 }
 /** Reads (no revalidation). */
 export async function getTaskAction(taskId: unknown) {

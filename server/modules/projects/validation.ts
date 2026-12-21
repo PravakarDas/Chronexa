@@ -38,15 +38,15 @@ export const projectNameSchema = z
   .regex(NAME_RE, "Name contains characters that are not allowed.");
 
 /**
- * Optional multi-line text (plain or Markdown). Markdown is stored as typed
- * and rendered without raw HTML, images or unsafe links (see
+ * Multi-line text (plain or Markdown) that must be sent; null or blank text
+ * means none. Markdown is stored as typed and rendered without raw HTML,
+ * images or unsafe links (see
  * features/projects/components/markdown.tsx); nothing here is executed.
  */
-export function optionalMultiline(max: number, label: string) {
+export function nullableMultiline(max: number, label: string) {
   return z
     .union([z.string(), z.null()])
-    .optional()
-    .transform((v) => (v == null ? null : v.replace(/\r\n?/g, "\n").trim()))
+    .transform((v) => (v === null ? null : v.replace(/\r\n?/g, "\n").trim()))
     .transform((v) => (v === "" ? null : v))
     .pipe(
       z
@@ -58,6 +58,15 @@ export function optionalMultiline(max: number, label: string) {
         )
         .nullable(),
     );
+}
+
+/** The same, and absent counts as none (see presentKeys() for updates). */
+export function optionalMultiline(max: number, label: string) {
+  return z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((v) => v ?? null)
+    .pipe(nullableMultiline(max, label));
 }
 
 const optionalId = z

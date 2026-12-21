@@ -17,6 +17,7 @@ const PUBLISHING = [
   "projects.manage_visibility",
   "tasks.manage_visibility",
   "tasks.manage_milestone_visibility",
+  "tasks.manage_client_notes",
 ];
 
 let ctx: Awaited<ReturnType<typeof setupAccess>>;

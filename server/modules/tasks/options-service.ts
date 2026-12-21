@@ -13,6 +13,7 @@ import { appRegistry, type Registry } from "@/server/core/registry";
 import { parseInput } from "@/server/core/service-utils";
 import { employee } from "../access/schema";
 import { project, projectAssignment } from "../projects/schema";
+import { CLIENT_NOTES_KEY } from "./client-notes-service";
 import { MAX_TASK_DEPTH, OPEN_TASK_CATEGORIES } from "./constants";
 import { findTaskInScope, findVisibleProject } from "./repository";
 import { milestone, task, taskAssignment } from "./schema";
@@ -38,6 +39,8 @@ export interface TaskFormOptions {
   canChooseOwner: boolean;
   /** tasks.manage_visibility: without it the visibility is read-only. */
   canManageVisibility: boolean;
+  /** tasks.manage_client_notes: without it the form has no client notes. */
+  canManageClientNotes: boolean;
 }
 
 /** Ids of the task and every descendant (a task cannot move under them). */
@@ -138,6 +141,7 @@ export async function taskFormOptions(
     owners: owners.map((o) => ({ value: o.id, label: o.name, active: true })),
     canChooseOwner,
     canManageVisibility: can(actor, "tasks.manage_visibility", registry),
+    canManageClientNotes: can(actor, CLIENT_NOTES_KEY, registry),
   };
 }
 

@@ -221,6 +221,8 @@ export const task = pgTable(
     name: varchar("name", { length: 200 }).notNull(),
     // Markdown (rendered without raw HTML). Never written to the audit log.
     description: text("description"),
+    // Markdown for the client; shown in the portal while the task is visible.
+    clientNotes: text("client_notes"),
     statusId: uuid("status_id").notNull(),
     // Copy of the status category, kept right by the composite foreign key.
     statusCategory: projectStatusCategory("status_category").notNull(),
@@ -305,6 +307,10 @@ export const task = pgTable(
     check(
       "task_description_length_ck",
       sql`${t.description} is null or length(${t.description}) <= 20000`,
+    ),
+    check(
+      "task_client_notes_length_ck",
+      sql`${t.clientNotes} is null or length(${t.clientNotes}) <= 10000`,
     ),
     check("task_sort_order_ck", sql`${t.sortOrder} between -100000 and 100000`),
     check("task_version_ck", sql`${t.version} >= 1`),

@@ -173,6 +173,7 @@ describe("registry validation", () => {
       "manage_dependencies",
       "manage_milestones",
       "manage_visibility",
+      "manage_client_notes",
       "manage_milestone_visibility",
       "manage_statuses",
       "comment",
@@ -190,6 +191,8 @@ describe("registry validation", () => {
       "manage_dependencies",
       "manage_milestones",
       "manage_statuses",
+      // 13.4.2: writing for clients, never implied by editing.
+      "manage_client_notes",
       // T13 (approved 2026-12-17): internal comments.
       "comment",
     ]) {
@@ -208,7 +211,7 @@ describe("registry validation", () => {
       "milestone",
     ]);
     expect(m.auditRedaction?.task).toEqual({
-      omit: ["description", "body"],
+      omit: ["description", "clientNotes", "body"],
       references: {
         projectId: "project",
         clientId: "client",
@@ -383,6 +386,7 @@ describe("registry validation", () => {
       ["portal.revoke_sessions", ["view"]],
       ["projects.manage_visibility", ["view"]],
       ["tasks.manage_visibility", ["view"]],
+      ["tasks.manage_client_notes", ["view"]],
       ["tasks.manage_milestone_visibility", ["manage_milestones"]],
     ] as const) {
       expect(view.get(key), key).toMatchObject({ scopes: null, requires });

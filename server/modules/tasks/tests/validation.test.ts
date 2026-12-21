@@ -6,6 +6,7 @@ import {
   createMilestoneSchema,
   createTaskSchema,
   listTasksSchema,
+  setTaskClientNotesSchema,
   updateMilestoneSchema,
   updateTaskSchema,
 } from "@/server/modules/tasks/validation";
@@ -27,6 +28,7 @@ describe("createTaskSchema", () => {
       projectId: ID,
       name: "Write the brief",
       description: null,
+      clientNotes: null,
       parentTaskId: null,
       milestoneId: null,
       ownerUserId: null,
@@ -115,6 +117,39 @@ describe("listTasksSchema", () => {
     );
     expect(listTasksSchema.safeParse({ due: "yesterday" }).success).toBe(false);
     expect(listTasksSchema.safeParse({ category: "done" }).success).toBe(false);
+  });
+});
+
+describe("client notes", () => {
+  const create = { projectId: ID, name: "Ok" };
+  const update = { taskId: ID, expectedVersion: 1 };
+  const schemas = [
+    ["create", createTaskSchema, create],
+    ["update", updateTaskSchema, update],
+    ["notes only", setTaskClientNotesSchema, update],
+  ] as const;
+
+  it.each(schemas)("follow one rule: %s", (_name, schema, base) => {
+    const parse = (clientNotes: unknown) =>
+      schema.safeParse({ ...base, clientNotes });
+    for (const [sent, stored] of [
+      [" a\r\nb\t**c** ", "a\nb\t**c**"],
+      ["x".repeat(10_000), "x".repeat(10_000)],
+      ["", null],
+      [" \n ", null],
+      [null, null],
+    ])
+      expect(parse(sent).data?.clientNotes).toBe(stored);
+    for (const bad of ["x".repeat(10_001), "a\u0000b", 5, {}])
+      expect(parse(bad).success).toBe(false);
+  });
+
+  it("may be left out of the forms, but not of the notes-only change", () => {
+    expect(createTaskSchema.parse(create).clientNotes).toBeNull();
+    // updateTask ignores fields that were not sent (presentKeys).
+    expect(updateTaskSchema.safeParse(update).success).toBe(true);
+    for (const input of [update, { ...update, clientNotes: undefined }])
+      expect(setTaskClientNotesSchema.safeParse(input).success).toBe(false);
   });
 });
 

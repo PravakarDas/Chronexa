@@ -30,7 +30,7 @@ import { defineModule } from "../registry";
 // tasks (and milestones) the actor can see (out-of-scope = not found).
 //
 // No field groups: task and milestone records hold no protected fields.
-// Description text is never written to the audit log.
+// Description and client note text is never written to the audit log.
 export const tasksModule = defineModule({
   key: "tasks",
   label: "Tasks & milestones",
@@ -84,6 +84,12 @@ export const tasksModule = defineModule({
     manage_visibility: {
       label: "Manage task client visibility",
       description: "Show tasks in the client portal or hide them.",
+      requires: ["view"],
+    },
+    manage_client_notes: {
+      label: "Manage client notes",
+      description:
+        "Write, change and clear the notes clients read on tasks in the client portal. This does not show the task.",
       requires: ["view"],
     },
     manage_milestone_visibility: {
@@ -150,12 +156,12 @@ export const tasksModule = defineModule({
   //   that client;
   // - parent, predecessor and successor task ids and milestone ids only to
   //   readers who can see that task or milestone;
-  // - description text is never returned (it is never written either).
+  // - description and client note text is never returned (it is never written either).
   auditRedaction: {
     task: {
       // Comment text (T13) is never written either; "body" is dropped in
       // case an entry ever carried it.
-      omit: ["description", "body"],
+      omit: ["description", "clientNotes", "body"],
       references: {
         projectId: "project",
         clientId: "client",

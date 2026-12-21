@@ -1,7 +1,7 @@
 import { ActivityTable, type ActivityRow } from "@/features/shared/components/activity-table";
 
 // Labels of the audit payload properties written by the Tasks module.
-// Description and comment text are never in the log (change markers only),
+// Description, client note and comment text are never in the log (change markers only),
 // and references the reader cannot see are removed by the server.
 const FIELD_LABELS: Record<string, string> = {
   code: "Code",
@@ -18,6 +18,8 @@ const FIELD_LABELS: Record<string, string> = {
   cause: "Cause",
   cancelledSubtasks: "Subtasks cancelled",
   descriptionChanged: "Description changed",
+  hasClientNotes: "Has client notes",
+  clientNotesChanged: "Client notes changed",
   bodyChanged: "Text changed",
   removed: "Removed",
   byAuthor: "Removed by the author",
