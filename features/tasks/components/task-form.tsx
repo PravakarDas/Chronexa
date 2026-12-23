@@ -24,12 +24,15 @@ import {
 import { useServerAction } from "@/features/access/lib/use-server-action";
 import { OptionCombobox } from "@/features/clients/components/option-combobox";
 import { MarkdownEditor } from "@/features/projects/components/markdown-editor";
-import { PRIORITIES, PRIORITY_LABELS, VISIBILITY_LABELS } from "@/server/modules/projects/constants";
+import { CLIENT_NOTES_MAX, PRIORITIES, PRIORITY_LABELS, VISIBILITY_LABELS } from "@/server/modules/projects/constants";
 import type { ProjectPriority, RecordVisibility } from "@/server/modules/projects/schema";
 import { createTaskAction, taskFormOptionsAction, updateTaskAction } from "@/server/modules/tasks/actions";
 import { TASK_DESCRIPTION_MAX } from "@/server/modules/tasks/constants";
 import type { TaskFormOptions } from "@/server/modules/tasks/options-service";
 import { dateProblem } from "../lib/task-tree";
+
+export const CLIENT_NOTES_HELP =
+  "Information entered here is visible to authorised clients when this task is published to the Client Portal.";
 
 /** The task being edited, as the form needs it (null: a new task). */
 export interface TaskFormTask {
@@ -37,6 +40,7 @@ export interface TaskFormTask {
   version: number;
   name: string;
   description: string | null;
+  clientNotes: string | null;
   parentTaskId: string | null;
   milestoneId: string | null;
   ownerUserId: string;
@@ -49,6 +53,7 @@ export interface TaskFormTask {
 interface Draft {
   name: string;
   description: string;
+  clientNotes: string;
   parentTaskId: string;
   milestoneId: string;
   ownerUserId: string;
@@ -62,6 +67,7 @@ function draftOf(t: TaskFormTask | null, defaults: { parentTaskId?: string; mile
   return {
     name: t?.name ?? "",
     description: t?.description ?? "",
+    clientNotes: t?.clientNotes ?? "",
     parentTaskId: t?.parentTaskId ?? defaults.parentTaskId ?? "",
     milestoneId: t?.milestoneId ?? defaults.milestoneId ?? "",
     ownerUserId: t?.ownerUserId ?? "",
@@ -178,6 +184,7 @@ function TaskFormBody({
       startDate: draft.startDate,
       dueDate: draft.dueDate,
       visibility: draft.visibility,
+      ...(options?.canManageClientNotes ? { clientNotes: draft.clientNotes } : {}),
       ...(options?.canChooseOwner && draft.ownerUserId ? { ownerUserId: draft.ownerUserId } : {}),
     };
     if (task) {
@@ -208,7 +215,7 @@ function TaskFormBody({
       <DialogHeader>
         <DialogTitle>{task ? "Edit task" : "New task"}</DialogTitle>
         <DialogDescription>
-          Tasks are internal. Dates are calendar dates in company time; a due date after the milestone or project
+          Tasks are internal unless marked client-visible. Dates are calendar dates in company time; a due date after the milestone or project
           deadline is allowed but flagged.
         </DialogDescription>
       </DialogHeader>
@@ -320,7 +327,7 @@ function TaskFormBody({
         </div>
         <div className="space-y-2">
           <Label htmlFor="task-visibility">Visibility</Label>
-          <Select value={draft.visibility} onValueChange={(v) => set("visibility", v as RecordVisibility)}>
+          <Select value={draft.visibility} onValueChange={(v) => set("visibility", v as RecordVisibility)} disabled={!options?.canManageVisibility}>
             <SelectTrigger id="task-visibility">
               <SelectValue />
             </SelectTrigger>
@@ -332,8 +339,27 @@ function TaskFormBody({
               ))}
             </SelectContent>
           </Select>
+          {options && !options.canManageVisibility && (
+            <p className="text-xs text-muted-foreground">You do not have permission to change client visibility.</p>
+          )}
         </div>
       </div>
+      {options?.canManageClientNotes && (
+        <div className="space-y-2 border-t pt-4">
+          <Label htmlFor="task-form-client-notes">Client Notes</Label>
+          <p id="task-form-client-notes-help" className="text-xs text-muted-foreground">
+            {CLIENT_NOTES_HELP}
+          </p>
+          <MarkdownEditor
+            id="task-form-client-notes"
+            value={draft.clientNotes}
+            onChange={(v) => set("clientNotes", v)}
+            maxLength={CLIENT_NOTES_MAX}
+            rows={4}
+            ariaDescribedBy="task-form-client-notes-help"
+          />
+        </div>
+      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

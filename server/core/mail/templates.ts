@@ -76,6 +76,58 @@ export function staffInvitationEmail(input: {
   return { to: input.to, subject, text, html };
 }
 
+/**
+ * Tells a client contact that their portal is available. An announcement
+ * only: it never holds a token, a password or project information.
+ */
+export function portalActivationEmail(input: {
+  to: string;
+  clientName: string;
+  portalUrl: string;
+}): MailMessage {
+  const subject = "Your Chronexa Client Portal is now available";
+  const how =
+    "To sign in, open the portal and enter this email address. We will email you a login link; there is no password.";
+  const text = [
+    "Hello,",
+    "",
+    `Client portal access has been enabled for ${input.clientName}.`,
+    "",
+    input.portalUrl,
+    "",
+    how,
+    "If you were not expecting this email, you can ignore it.",
+  ].join("\n");
+  const html = layout(
+    subject,
+    [
+      "Hello,",
+      `Client portal access has been enabled for <strong>${escapeHtml(input.clientName)}</strong>.`,
+      `${how} If you were not expecting this email, you can ignore it.`,
+    ],
+    input.portalUrl,
+    "Open the client portal",
+  );
+  return { to: input.to, subject, text, html };
+}
+
+/** The portal magic link. Names no client, project or staff member. */
+export function portalLoginEmail(input: {
+  to: string;
+  link: string;
+  expiresInMinutes: number;
+}): MailMessage {
+  const subject = "Your Chronexa Client Portal login link";
+  const intro = "Use the link below to sign in to the Chronexa Client Portal.";
+  const rules = `The link works once and expires in ${input.expiresInMinutes} minutes. If you did not ask for it, you can ignore this email; nobody can sign in without the link.`;
+  return {
+    to: input.to,
+    subject,
+    text: ["Hello,", "", intro, "", input.link, "", rules].join("\n"),
+    html: layout(subject, ["Hello,", intro, rules], input.link, "Sign in"),
+  };
+}
+
 export function passwordResetEmail(input: {
   to: string;
   name: string;

@@ -235,7 +235,8 @@ Applied:
 - **Protected fields** (`internal_notes`, `contact_details`) are removed on the server before anything is sent to the browser, are not searched or counted for users who cannot read them, and are refused on write without Edit, even when unchanged. Internal-note text never reaches the audit log.
 - **Global audit log** shows client entries only for clients the viewer can see with `clients.view`, and masks protected fields there and in the CSV export.
 - **Database:** no deletes or truncation of clients, contacts, countries or reference items; immutable client codes; archived clients read-only; one primary contact enforced by an index and a deferred trigger; category-pinned foreign keys for reference data. The runtime role gets no `DELETE`, no `TRUNCATE` and no `setval` on the code sequence.
-- **No email** is sent when a client is created (welcome email deferred to the portal phase).
+- **Email on creation:** none, unless the employee enables the client portal.
+- **Client portal, staff side (Phase 13.2):** client login is described in "Client portal sign-in" below. The activation email holds the configured portal address and no token or password, and is never built from request headers. Managing access needs Read access to contact details, so hidden emails cannot be tested there; the Portal tab and its activity mask emails like the contacts.
 
 ## Project data (migrations 0006 and 0007)
 
@@ -288,7 +289,7 @@ Final read-only review (2026-12-16): no critical or high findings; one medium an
 - **Task completion guard (migration 0012):** completion is refused in the database while any descendant at any depth is open or on hold, for every caller including direct SQL by the runtime role; completing in SERIALIZABLE is refused as well (READ COMMITTED only). Not SECURITY DEFINER; no privilege change. Owner and superuser limits below still apply.
 - **Comments** are internal, Markdown rendered without raw HTML (as for projects), never deleted; removed text is never returned (it stays in the database for history, readable only with direct database access). The 15-minute edit window is enforced by the database clock.
 - **Bulk operations** are capped at 100 tasks, all or nothing, with per-task authorisation under lock, a deadlock-free lock order and the selected version of every task checked under lock (stale selections are refused whole).
-- **Deferred (not implemented):** notifications and reminders, client portal views, estimates and time, task prices, recurrence, templates, attachments, calendar and Gantt, task duplication, task data exports. The only CSV is the existing audit-log export.
+- **Deferred (not implemented):** notifications and reminders, task prices, recurrence, templates, attachments, calendar and Gantt, task duplication, task data exports. The only CSV is the existing audit-log export.
 
 ## Time data (migration 0013, Timesheets Batches 1 and 2)
 
@@ -303,7 +304,7 @@ Backend (Batch 1) verified by the user; pages and integrations (Batch 2) written
 - **Database last line of defence** (after 0013 is applied): no delete or truncate, immutable identity, voided entries frozen, archived parents read-only, eligibility and future dates re-checked, session consistency at commit, READ COMMITTED only, runtime role without DELETE. Owner and superuser limits (DATABASE.md "Limits") still apply.
 - **Finance interface** (`timeQuantitiesForFinance`): minutes only, never money; needs `view_reports` and `view` at All; billable and non-billable minutes are `null` without billing Read (changed 2026-12-19 for Finance); visible projects only (no own-entry exception); keyset paging capped at 500 rows; reads inside the caller's transaction when one is passed.
 - **Pages (Batch 2, TS6–TS7; tests NOT RUN).** The `timesheets` segment authorises in its layout before streaming (no `loading.tsx` anywhere under `app/`, kept by a test); Server Components never call client-module exports (kept by `test/server-client-boundary.test.ts`). Browser payloads carry only what the services returned for the viewer: rows are copied into plain objects (`features/timesheets/lib/rows.ts`) without hidden ids; a hidden task in the edit form is a placeholder, never its id. URL filter ids are applied only when `timeFilterLabels` confirms the viewer could pick them; others are dropped without a message, so typed ids reveal nothing. Pickers return pages of 20 with `hasMore` and no totals. Differences between actual and planned are shown only when both figures are complete, and hidden-task time is one unnamed amount. The client filter matches visible projects only. `test/http/timesheets.test.ts` checks HTML and RSC payloads for hidden clients, projects, notes and billing figures, including through URL filters, refusals before streaming, module switches and revocation.
-- **Deferred:** exports, client portal views.
+- **Deferred:** exports.
 
 ## Verification results (2026-12-15)
 
@@ -318,6 +319,55 @@ Backend (Batch 1) verified by the user; pages and integrations (Batch 2) written
 | Local development (`pnpm dev`, dev database, headless Chrome and HTTP) | Super Admin sign-in through the form, dashboard, roles list, role detail, new-role form (not submitted), employees, audit log, logout; sign-up rejected (400); 401 × 5 then 429, also for the correct password and with spoofed headers; counter stored in `rate_limit`; sign-in works again after the window; no console errors |
 
 What the tests cover for authentication: rate limiting persists across a new auth instance, a second server process and a container restart; spoofed `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP` and internal headers do not change the bucket; a request without a resolvable IP behind a proxy gets 403; session IPs come from the trusted chain; Super Admin protection, RBAC and the audit log behave as before (all original tests unchanged).
+
+## Client portal project data
+
+Phase 13.4, reviewed in Phase 13.5 (2026-12-21). The final test run is pending ([PROGRESS.md](PROGRESS.md)).
+
+- **One place.** Clients read projects only through `server/modules/portal/query-service.ts`. Each call takes the raw session cookie and checks by itself, in one read-only snapshot with the data: session, module, client portal, archive, access, the project's client and visibility, and the visibility of every task and milestone. Company and project ids from the URL are only compared, never trusted.
+- **Task pages (13.4.1).** `getPortalTask` makes the same checks, then looks the task up only among the visible tasks of that project. An internal task, a task of another project or company and an unknown id are all 404, and with the Tasks module off every task is. Above the task only visible tasks are named, up to the first internal one; nothing tells that one is there.
+- **Refusals look alike.** An internal project, another company's project, a task or milestone id and an unknown id are all 404. Without a portal session, also with a staff session, the answer is the portal login.
+- **Named columns only.** No whole row is read. Descriptions, internal notes, cancellation reasons, status names, employees and codes are not selected at all, so they cannot reach HTML or the data sent to the browser (checked by tests on both). Screens import types and fixed labels, never a staff service.
+- **Hidden records leave no trace.** Totals and pages count visible projects only; an internal parent or milestone is absent, not marked.
+- **Billable time** comes from `server/modules/timesheets/portal-hours.ts`: sums per project and per visible task, without entries, employees, notes or dates. Clients are not employees, so it checks no staff permission and must be called only by the portal queries. Billing Read for staff is unchanged.
+- **Client notes** use the same Markdown renderer as staff pages: no raw HTML, no images loaded, http, https and mailto links only.
+- **Client notes of tasks (13.4.2)** are selected only together with a visible task and use the same renderer; markup in them is never output as HTML. Staff write them with `tasks.manage_client_notes`, checked again under lock; bulk changes ignore the field. The audit log (`task.client_notes_changed`) holds that notes exist and changed, never the text, and the redaction drops the text if an entry ever carried it. Clients have no endpoint or action to change anything.
+- **Payload size.** A page carries at most 1,000 tasks and the first 1,000 characters of each task's client notes; only the page of a task carries its notes in full. Page numbers come from visible tasks only and reveal nothing about internal ones; every page checks session, company, project and tasks again like any other request.
+- **Known inference (accepted by the owner):** the project total holds all billable time, so total minus the visible tasks shows how much other billable time there is. By reloading, a client can also see when it grows. It never shows what the work is, who did it or that a given task exists.
+
+## Client portal sign-in
+
+Phase 13.3.
+
+- **Separate from staff.** Own identities, tokens, sessions and cookie; no Better Auth user, account or session, no role and no permission. One email may belong to both worlds: nothing joins them, both sessions can exist in one browser, and each signs out alone.
+- **Login link.** 256 random bits, stored only as SHA-256, 60 minutes, single use, one open link per person (a new one cancels the previous, also an expired unused one). The link is built from `BETTER_AUTH_URL`, never from request headers, and carries the token in the fragment (`/portal/verify#token=…`), which never reaches a server. The page removes it from the address bar and keeps it in memory only. Opening the page changes nothing; only the button's `POST` uses the link, so mail scanners cannot.
+- **Using a link** is one transaction: locks, eligibility, token, session, login time, audit. Any failure rolls all of it back. The cookie is set after the commit. If the email could not be sent, only that link is cancelled.
+- **Session.** A separate 256-bit token, stored only as SHA-256, absolute 60 minutes, never extended. Session, module switch, client and access are read from the database on every request and cached only within it.
+- **Cookie.** `chronexa_portal_session`; over https `Secure` and named `__Secure-chronexa_portal_session`, following `BETTER_AUTH_URL` like the staff cookie. `HttpOnly`, `SameSite=Lax`, host-only, `Path=/portal`, 60 minutes.
+- **Nothing is revealed.** The login endpoint gives the same answer for every address and does the lookup and the email after the response, so timing shows nothing either. Every unusable link gets one message. Another company and a company that does not exist are both 404.
+- **Requests.** All three endpoints accept `POST` with this site's `Origin` only; `login` and `verify` also need a JSON body. Redirect targets are chosen by the server. All of `/portal` is sent with `no-store`, `no-referrer`, `noindex`, `nosniff` and a policy that forbids framing.
+- **Revocation.** Disabling a client's portal, archiving, deactivating, removing and the staff "Sign out" end every session and unused link of the people concerned in the same transaction; a failed revocation rolls the change back. Sessions belong to a person, so this also signs them out of other companies, where their access stays. Switching the module (or one it needs) off ends everyone's. Each login locks the same rows, so it cannot slip past.
+- **Audit.** `portal.login` and `portal.logout` (actor type `portal`), `portal.login_link_issued` and `portal.login_email_failed` (`system`), `client.portal_sessions_revoked` (the employee). Switching the module off records the numbers in `module.disabled`. No token, hash, link or cookie, and no email in the `portal.*` entries. Refused anonymous requests are not audited.
+
+| Limit (PostgreSQL, `portal_rate_limit`) | Value                                       | When exceeded                         |
+| --------------------------------------- | ------------------------------------------- | ------------------------------------- |
+| Login links per email address           | 3 per 15 minutes and 5 per hour             | Same answer, no email, old link stays |
+| Login requests per client IP            | 20 per 15 minutes                           | 429                                   |
+| Link uses per client IP                 | 10 per 15 minutes, valid or not             | 429                                   |
+| Activation emails (staff)               | 5 per hour per access record, counted apart | Message to the employee               |
+
+Unknown addresses are counted too. Emails and IPs are stored only as an HMAC whose key is derived from `BETTER_AUTH_SECRET` with its own label (HKDF), so rotating that secret also resets the portal counters. IPs follow the trusted-proxy rules; an IPv6 address counts as its /64 network.
+
+Known limits:
+
+- Anyone who knows an address can request links for it, which cancels that person's unused link and can use up their hourly number. The IP limit slows this down.
+- People behind one office address share its IP limits (10 link uses per 15 minutes).
+- A crash right after the response loses that login email; the person asks for another. Containers need a stop period longer than the SMTP timeouts (`stop_grace_period: 45s` in `docker-compose.yml`).
+- Staff and clients share one origin, so a script flaw on one side could act on the other. A separate subdomain would remove this if clients are ever allowed to write content.
+- There is no strict `script-src` policy: the theme and font scripts are inline.
+- The 5 activation emails per hour count resends only. Removing and adding the same address again also sends one; that needs `portal.manage_access` and each step is audited.
+- An endpoint checks its 4 KiB body limit after the body has arrived. Next.js passes on at most 10 MB, and the IP limit counts first. Set a small body limit for `/portal/api/` at the reverse proxy.
+- An unexpected database failure on a page is logged by Next.js with the values of the query. In the portal queries these are record ids and the hash of the session token, never the token or an email address. Server Actions and the portal endpoints log no values.
 
 ## Accepted limitations
 

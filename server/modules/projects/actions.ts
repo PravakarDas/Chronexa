@@ -25,6 +25,7 @@ import {
   setDefaultStatus,
   updateStatus,
 } from "./status-service";
+import { setProjectVisibility } from "./visibility-service";
 
 function refresh() {
   revalidatePath("/projects", "layout");
@@ -48,6 +49,9 @@ export async function createProjectAction(input: unknown) {
 }
 export async function updateProjectAction(input: unknown) {
   return run((a) => updateProject(a, input));
+}
+export async function setProjectVisibilityAction(input: unknown) {
+  return run((a) => setProjectVisibility(a, input));
 }
 export async function changeProjectStatusAction(input: unknown) {
   return run((a) => changeProjectStatus(a, input));

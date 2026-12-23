@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -25,7 +26,7 @@ import {
   PRIORITIES,
   PRIORITY_LABELS,
 } from "@/server/modules/projects/constants";
-import type { ProjectPriority } from "@/server/modules/projects/schema";
+import type { ProjectPriority, RecordVisibility } from "@/server/modules/projects/schema";
 import { MarkdownEditor } from "./markdown-editor";
 import { MultiCombobox } from "./multi-combobox";
 
@@ -51,6 +52,7 @@ export interface ProjectFormValues {
   description: string;
   clientNotes: string;
   internalNotes: string;
+  visibility: RecordVisibility;
 }
 
 type Duplicate = { id: string; code: string; name: string; archived: boolean };
@@ -66,7 +68,10 @@ function fieldErrorsOf(res: Extract<ActionResult<unknown>, { ok: false }>): Fiel
   return out;
 }
 
-type Props =
+type Props = {
+  /** projects.manage_visibility: without it the portal setting is read-only. */
+  canManageVisibility: boolean;
+} & (
   | {
       mode: "create";
       options: ProjectFormOptions;
@@ -83,7 +88,8 @@ type Props =
       initial: Omit<ProjectFormValues, "clientId" | "clientNotes" | "internalNotes">;
       options: ProjectFormOptions;
       onDone: () => void;
-    };
+    }
+);
 
 /**
  * Create and edit form. On edit only changed fields are sent; notes are
@@ -110,6 +116,7 @@ export function ProjectForm(props: Props) {
           description: "",
           clientNotes: "",
           internalNotes: "",
+          visibility: "internal",
         },
   );
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -147,6 +154,7 @@ export function ProjectForm(props: Props) {
         description: values.description,
         clientNotes: values.clientNotes,
         ...(props.notesEdit ? { internalNotes: values.internalNotes } : {}),
+        visibility: values.visibility,
         confirmDuplicate,
       };
     }
@@ -156,7 +164,7 @@ export function ProjectForm(props: Props) {
       expectedVersion: props.version,
       confirmDuplicate,
     };
-    const keys = ["name", "priority", "marketplaceId", "plannedStartDate", "deadline", "description"] as const;
+    const keys = ["name", "priority", "marketplaceId", "plannedStartDate", "deadline", "description", "visibility"] as const;
     for (const k of keys) if (values[k] !== init[k]) out[k] = values[k];
     if (options.owners && values.ownerUserId !== init.ownerUserId) out.ownerUserId = values.ownerUserId;
     const a = [...values.zohoApplicationIds].sort().join();
@@ -394,6 +402,27 @@ export function ProjectForm(props: Props) {
           invalid={!!errors.description}
         />
         {err("description")}
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="project-visibility"
+            checked={values.visibility === "client_visible"}
+            onCheckedChange={(v) => set("visibility", v === true ? "client_visible" : "internal")}
+            disabled={pending || !props.canManageVisibility}
+            aria-describedby="project-visibility-hint"
+          />
+          <Label htmlFor="project-visibility" className="font-normal">
+            Visible to Client
+          </Label>
+        </div>
+        <p id="project-visibility-hint" className="text-xs text-muted-foreground">
+          {props.canManageVisibility
+            ? "Shows this project in the client portal. Tasks and milestones stay internal until each is made client-visible."
+            : "You do not have permission to change client visibility."}
+        </p>
+        {err("visibility")}
       </div>
 
       {props.mode === "create" && (

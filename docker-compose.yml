@@ -23,6 +23,8 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped
+    # Portal login emails are sent just after the response; let them finish.
+    stop_grace_period: 45s
     read_only: true
     tmpfs:
       - /tmp

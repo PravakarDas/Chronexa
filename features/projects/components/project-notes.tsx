@@ -4,18 +4,18 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useServerAction } from "@/features/access/lib/use-server-action";
+import type { ActionResult } from "@/server/core/action-result";
 import { updateProjectAction } from "@/server/modules/projects/actions";
 import { CLIENT_NOTES_MAX, INTERNAL_NOTES_MAX } from "@/server/modules/projects/constants";
 import { MarkdownView } from "./markdown";
 import { MarkdownEditor } from "./markdown-editor";
 
-function NotesCard({
+/** One Markdown note with its editor; `save` sends the new text. */
+export function NotesCard({
   id,
   title,
   help,
-  field,
-  projectId,
-  version,
+  save,
   value,
   max,
   canEdit,
@@ -23,9 +23,7 @@ function NotesCard({
   id: string;
   title: string;
   help: string;
-  field: "clientNotes" | "internalNotes";
-  projectId: string;
-  version: number;
+  save: (text: string) => Promise<ActionResult<unknown>>;
   value: string | null;
   max: number;
   canEdit: boolean;
@@ -58,11 +56,7 @@ function NotesCard({
             className="space-y-3"
             onSubmit={async (e) => {
               e.preventDefault();
-              // Only this field is sent, so nothing else is touched.
-              const res = await run(
-                () => updateProjectAction({ projectId, expectedVersion: version, [field]: text }),
-                { success: "Notes saved." },
-              );
+              const res = await run(() => save(text), { success: "Notes saved." });
               if (res.ok) setEditing(false);
             }}
           >
@@ -114,15 +108,16 @@ export function ProjectNotes({
   notesRead: boolean;
   notesEdit: boolean;
 }) {
+  // Only the one field is sent, so nothing else is touched.
+  const save = (field: "clientNotes" | "internalNotes") => (text: string) =>
+    updateProjectAction({ projectId, expectedVersion: version, [field]: text });
   return (
     <div className="space-y-4">
       <NotesCard
         id="project-client-notes"
         title="Client-visible notes"
         help="Notes that may be shared with the client. Do not write anything here that the client must not see."
-        field="clientNotes"
-        projectId={projectId}
-        version={version}
+        save={save("clientNotes")}
         value={clientNotes}
         max={CLIENT_NOTES_MAX}
         canEdit={canUpdate}
@@ -132,9 +127,7 @@ export function ProjectNotes({
           id="project-internal-notes"
           title="Internal notes"
           help="Staff only; never shown to clients."
-          field="internalNotes"
-          projectId={projectId}
-          version={version}
+          save={save("internalNotes")}
           value={internalNotes ?? null}
           max={INTERNAL_NOTES_MAX}
           canEdit={canUpdate && notesEdit}

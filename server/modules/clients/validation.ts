@@ -166,13 +166,20 @@ export const newContactSchema = z
   .object(contactFieldShape)
   .refine(reachable, REACHABLE_MESSAGE);
 
-export const createClientSchema = z.object({
-  ...clientFieldShape,
-  /** Optional first contact; becomes the primary contact. */
-  primaryContact: newContactSchema.nullable().optional(),
-  /** Set after the user confirmed a possible-duplicate warning. */
-  confirmDuplicate: z.boolean().optional().default(false),
-});
+export const createClientSchema = z
+  .object({
+    ...clientFieldShape,
+    /** Optional first contact; becomes the primary contact. */
+    primaryContact: newContactSchema.nullable().optional(),
+    /** Opt-in: grants the primary contact's email portal access. */
+    enablePortal: z.boolean().optional().default(false),
+    /** Set after the user confirmed a possible-duplicate warning. */
+    confirmDuplicate: z.boolean().optional().default(false),
+  })
+  .refine((d) => !d.enablePortal || !!d.primaryContact?.email, {
+    message: "The client portal needs a primary contact with an email address.",
+    path: ["primaryContact", "email"],
+  });
 
 export const updateClientSchema = z.object({
   clientId: uuid,
@@ -259,6 +266,8 @@ export type ListClientsInput = z.input<typeof listClientsSchema>;
 export const activityListSchema = z.object({
   clientId: uuid,
   page: z.number().int().min(1).max(10_000).default(1),
+  /** Only portal events (the Portal tab). */
+  portalOnly: z.boolean().optional().default(false),
 });
 
 export const duplicateCheckSchema = z.object({

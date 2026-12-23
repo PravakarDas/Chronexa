@@ -47,6 +47,7 @@ export const taskColumns = {
   milestoneId: task.milestoneId,
   name: task.name,
   description: task.description,
+  clientNotes: task.clientNotes,
   statusId: task.statusId,
   statusCategory: task.statusCategory,
   priority: task.priority,

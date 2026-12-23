@@ -1143,3 +1143,98 @@ No schema, migration or dependency change. Committed as `aa50434`.
 **Known limitations:** tagging again after an undo needs developers who are eligible now; a pending tag can still be tagged after its application was deactivated; with Tasks disabled, task-linked tags are hidden; a duplicate refusal tells that a record exists, not where; corrections change earlier months; equal shares allow inference; `change_status` can earn its user a commission; Finance profit excludes commissions; deadlocks are rolled back and can be retried, not excluded.
 
 **Earlier state, before 0014 and 0015 were applied (read by the user, 2026-12-19):** 14 records, 0000–0013. 0011, 0012 and 0013 are applied with matching SHA-256; the 0008 mismatch is unchanged. **0014 is not recorded as applied**, which contradicts the Finance Batch 1 entry above; that entry is kept as it was reported. The outdated notes about 0011 and 0012 are corrected. No record is inserted by hand and 0014 is not edited.
+
+## Client Portal (Module 13, branch `feat/client-portal-meeting-requests`, 2026-12-19)
+
+### Phase 13.1 — database, registry, permissions
+
+- Migration 0016 (`0016_client_portal_foundation`): five portal tables, `client.portal_enabled`, `project.visibility`, portal guards, and narrow visibility-only exceptions in four existing guards. Details: [DATABASE.md](DATABASE.md), "Client portal foundation".
+- Optional module `portal` (off by default) and three publishing permissions; no role receives them. Details: [PERMISSIONS.md](PERMISSIONS.md), "Portal and client visibility".
+- Audit actor type `portal` (type only; the column is text). Runtime grants for the new tables.
+- Owner decision: task and milestone visibility may change in completed and cancelled projects (not archived ones); restoring a client never restores its portal.
+- Tests: `server/modules/portal/tests/{database,permissions}.test.ts`, `server/core/registry/tests/registry.test.ts`.
+- Committed as `d37eb2b`.
+- Verification (run by Claude at the user's request, 2026-12-19): type check and lint passed; full suite 1492/1492 in 109 files; production build passed; HTTP suite 219/219 in 9 files. Migration 0016 applied to the local development database with a matching SHA-256 (`63ab9da0…`), so the file must not be edited; backup `chronexa-before-client-portal-20261219-231020.dump` (restore not tested). Not deployed.
+
+### Phase 13.2 — staff-side portal management
+
+**Done.** Reported by the owner: 595 directly affected tests, full suite 1,530, HTTP suite 219, type check, lint, Drizzle schema check and production build passed; manual UI checks confirmed. Committed as `fd87d49`.
+
+- Client creation: "Enable Client Portal" (off by default) creates the client, the portal identity and the access in one transaction, then sends the activation email.
+- Client page, Portal tab: status, address, authorised emails, activation email, last login, portal activity; enable, disable, add, deactivate, reactivate, remove, resend.
+- Visibility: "Visible to Client" in the project form and quick controls for projects, tasks and milestones; enforced with `projects.manage_visibility`, `tasks.manage_visibility` and `tasks.manage_milestone_visibility`.
+- Audit: nine `client.portal_*` actions, `project.visibility_changed`, `task.visibility_changed`, `milestone.visibility_changed`; archiving records that the portal was switched off.
+- No migration and no dependency change.
+- Tests written: `server/modules/portal/tests/{access-service,visibility}.test.ts`. The shared test grants "every project action" and "every task action" now include the visibility permissions.
+- Behaviour change: employees who published tasks or milestones need the new permissions.
+
+### Phase 13.3 — magic-link sign-in, sessions, revocation
+
+**Implemented; one HTTP test corrected and awaiting a re-run.** Reported by the owner: type check, lint, Drizzle schema check, 144 portal tests, full suite 1,607 and production build passed; HTTP suite 236 passed, 1 failed (`test/http/portal.test.ts`, module switch).
+
+- Cause: the test switched the module back on while the server was still handling the login request made with the module off, so that request could find it on and send a link. The test now waits for the request to finish and checks that no email or token was created. No application behaviour changed.
+- The corrected HTTP test and the extended cleanup test (29 and 31 days): **NOT RUN — Awaiting manual execution by the user.**
+
+- Login page, emailed single-use link, confirmation page, 60-minute session with its own cookie, company choice and switching, welcome page, sign-out.
+- Sessions and unused links end with disabling a portal, archiving, deactivating, removing, switching the module (or Projects or Clients) off, and the new staff action "Sign out" (`portal.revoke_sessions`).
+- `AuthProvider` moved from the root layout to the staff layouts; `proxy.ts` passes `/portal` through. The invitation endpoints share their guards with the portal (`server/core/public-endpoint.ts`, code moved unchanged).
+- The Portal tab labels the last login "any company". Deactivating now asks for confirmation, because it signs the person out.
+- No migration, dependency or environment variable. `docker-compose.yml`: `stop_grace_period: 45s`.
+- Tests written: `server/modules/portal/tests/{login,revocation}.test.ts`, `test/portal-separation.test.ts`, `test/http/portal.test.ts`, and cases in `server/core/tests/trusted-proxy.test.ts`. Manual browser checks: [plans/client-portal.md](plans/client-portal.md).
+- Owner decision (2026-12-20): expired tokens and sessions are deleted 30 days after they expire; audit and access history stay.
+- Findings of the owner's browser test (2026-12-20), tests written for them **NOT RUN — Awaiting manual execution by the user.**:
+  - No projects in the portal: not a defect. Project pages are Phase 13.4; the welcome page is all there is until then.
+  - `FIELD_FORBIDDEN` on a project page: a Timesheets defect, older than Module 13. The page asked for the billing default history for everyone with `timesheets.view_activity`; the service rightly refuses it without billing Read. The page now asks only with billing Read. The service and all permissions are unchanged.
+  - "Disabled portal still works": not reproduced. The local audit log shows that the disabled client and the signed-in person were unrelated. No code change; HTTP tests added for a disabled portal and for a person with two companies.
+- Committed as `a5d3ebc`; the project page fix as `5c0ec5c`. Reported by the owner (2026-12-20): completed and tested.
+
+### Phase 13.4 — client dashboard and project pages
+
+**Implemented, tested by the owner and committed as `57ef3ec` and `b505a29`.**
+
+- Enhancement (2026-12-20): expandable task hierarchy with progress per task, same rule as the project (BUSINESS_RULES "Progress of one task for clients"). Tests extended. Committed as `b505a29`.
+- Dashboard per company and project page, read-only: rules in [BUSINESS_RULES.md](BUSINESS_RULES.md) "Client portal", data protection in [SECURITY.md](SECURITY.md) "Client portal project data", files and manual checks in [plans/client-portal.md](plans/client-portal.md).
+- Client-safe queries in `server/modules/portal/query-service.ts`; billable sums in `server/modules/timesheets/portal-hours.ts`. No migration, dependency, environment variable or endpoint. Staff services and permissions unchanged.
+- The brief's "client-safe description" does not exist as a field. Descriptions stay hidden; the client notes are shown.
+- Tests written: `server/modules/portal/tests/query.test.ts`, new cases in `test/http/portal.test.ts` and `test/portal-separation.test.ts`.
+- Not started: Phase 13.5. Keep the module off in production until the owner approves it.
+
+### Phase 13.4.1 — client task pages
+
+**Implemented and committed by the owner as `cb87dd1`.**
+
+- Task names in the portal open `/portal/[clientId]/projects/[projectId]/tasks/[taskId]`, read by `getPortalTask` in `query-service.ts`. It uses the project page's tree, progress and hours. No migration, dependency or endpoint.
+- Open decision then: tasks had no text for clients. Settled by Phase 13.4.2.
+- Tests written in `query.test.ts`, `test/http/portal.test.ts` and `test/portal-separation.test.ts`. Manual checks in [plans/client-portal.md](plans/client-portal.md).
+
+### Phase 13.4.2 — client notes of tasks and subtasks
+
+**Implemented and committed by the owner as `c198c03`. Included in the final verification below. Application of migration 0017 not confirmed.**
+
+- Field `task.client_notes`, permission `tasks.manage_client_notes` (granted to no role), service `client-notes-service.ts`, section in the task form and on the task page, "Client Update" in the portal, audit action `task.client_notes_changed` without the text.
+- Owner's first run (2026-12-21) found two failures, corrected and **NOT RUN again**: a type error in the notes-only schema (`nullableMultiline` is now the required form, `optionalMultiline` wraps it), and a test that expected `FORBIDDEN` where a missing `tasks.view` rightly gives `MISSING_PREREQUISITE`. No permission rule changed.
+- Tests: new `server/modules/tasks/tests/client-notes.test.ts`; extended `query.test.ts`, `permissions.test.ts`, `registry.test.ts` and `test/http/portal.test.ts`.
+
+### Phases 13.5 and 13.6 — security review, final review, release preparation (2026-12-21)
+
+**Implemented, awaiting the owner's final verification. All checks: NOT RUN — Awaiting manual execution by the user. Not committed, not deployed.**
+
+Source review of the whole module: authentication, sessions, revocation, company isolation, visibility, privacy, permissions, audit, limits, migrations and privileges. No Critical or High finding. Fixed:
+
+- **Client notes in lists** were sent in full, although three lines are shown: up to 10,000 characters for each of up to 1,000 tasks. The query now cuts them to 1,000 characters at a space; the page of a task gives them in full. Stored notes are unchanged.
+- **Server log:** an unexpected database error in a Server Action was logged with the values of the query (possibly emails or notes). It now logs only the database's message (`server/core/action-result.ts`, all staff modules).
+- **"Enable the client portal?"** did not say that the primary contact may get access besides the listed addresses, or that a deactivated one does not.
+- **Long names without spaces** could run out of project cards and company buttons.
+
+Tests written: shortened notes, more than 1,000 tasks, `server/core/tests/action-result.test.ts`, framing and caching headers of protected and "not found" pages (HTTP). No migration, dependency, environment variable or permission.
+
+Open: the final verification, the check of the production runtime role, and the owner's approval to release. Limits: [plans/client-portal.md](plans/client-portal.md) "Known limits". Module 14 (meeting requests) is not started.
+
+### Phase 13.6.1 — task pages above 1,000 tasks (2026-12-23, approved by the owner)
+
+**Implemented, awaiting the owner's verification. All checks: NOT RUN — Awaiting manual execution by the user. Not committed.**
+
+- Top-level tasks past the first 1,000 had no link. Project and task pages now list their tasks in pages of whole tasks (`?page=`), at most 1,000 tasks a page with subtasks; rules in [BUSINESS_RULES.md](BUSINESS_RULES.md), design in [plans/client-portal.md](plans/client-portal.md) "Task pages".
+- `server/modules/portal/query-service.ts`: one read of the visible tasks per request (without notes), the subtree figures computed once, notes read only for the tasks on the page. `getPortalProject` and `getPortalTask` take a page and return it with the number of pages. No migration, dependency, permission or endpoint.
+- Screens: `Pager` in `portal-project-parts.tsx`, used by the dashboard, the project page and the task page.
+- Tests: "task pages" in `server/modules/portal/tests/query.test.ts` (exactly 1,000, more, first and last page, invalid numbers, internal tasks, subtasks kept together, a task larger than a page, archived, other companies, progress and hours on every page); invalid page numbers in `test/http/portal.test.ts`.

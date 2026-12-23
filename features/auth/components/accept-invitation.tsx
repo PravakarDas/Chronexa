@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordRequirements } from "@/components/shared/password-requirements";
 import { NEW_PASSWORD_MIN_LENGTH, newPasswordSchema } from "@/lib/password-policy";
+import { postJson } from "@/lib/post-json";
 import { forgetFragmentToken, useFragmentToken } from "../lib/use-fragment-token";
 import { blockDisallowedPasswordChars } from "../schemas/password-validation";
 import { AuthCard } from "./auth-card";
@@ -19,24 +20,6 @@ type State =
 
 const INVALID =
   "This invitation link is invalid or has expired. Ask your administrator to send a new invitation.";
-
-async function post(path: string, body: unknown) {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    credentials: "same-origin",
-    cache: "no-store",
-    referrerPolicy: "no-referrer",
-  });
-  let data: Record<string, unknown> = {};
-  try {
-    data = await res.json();
-  } catch {
-    // Non-JSON error page.
-  }
-  return { status: res.status, data };
-}
 
 export function AcceptInvitation() {
   const token = useFragmentToken();
@@ -54,7 +37,7 @@ export function AcceptInvitation() {
         if (!cancelled) setState({ kind: "invalid" });
         return;
       }
-      const { status, data } = await post("/api/invitations/preview", { token });
+      const { status, data } = await postJson("/api/invitations/preview", { token });
       if (cancelled) return;
       if (status === 200 && data.valid === true) {
         setState({ kind: "ready", name: String(data.name), email: String(data.email) });
@@ -85,7 +68,7 @@ export function AcceptInvitation() {
     if (!token) return;
     setSubmitting(true);
     try {
-      const { status, data } = await post("/api/invitations/accept", { token, password });
+      const { status, data } = await postJson("/api/invitations/accept", { token, password });
       if (status === 200) {
         forgetFragmentToken();
         setPassword("");

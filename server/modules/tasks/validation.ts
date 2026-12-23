@@ -6,10 +6,15 @@
 // undefined) is left unchanged (presentKeys()).
 import { z } from "zod";
 import { optionalDateSchema } from "@/lib/validation/common";
-import { PRIORITIES, STATUS_CATEGORIES } from "../projects/constants";
+import {
+  CLIENT_NOTES_MAX,
+  PRIORITIES,
+  STATUS_CATEGORIES,
+} from "../projects/constants";
 import {
   VISIBILITIES,
   createStatusSchema,
+  nullableMultiline,
   optionalMultiline,
   reorderStatusesSchema,
   statusRefSchema,
@@ -106,6 +111,26 @@ export const reorderMilestonesSchema = z.object({
   orderedIds: z.array(uuid).min(1).max(500),
 });
 
+/** Client visibility of one milestone or task (nothing else changes). */
+export const setMilestoneVisibilitySchema = z.object({
+  milestoneId: uuid,
+  expectedVersion: version,
+  visibility: visibilitySchema,
+});
+export const setTaskVisibilitySchema = z.object({
+  taskId: uuid,
+  expectedVersion: version,
+  visibility: visibilitySchema,
+});
+
+/** Client notes of one task (nothing else changes). Empty clears them. */
+export const setTaskClientNotesSchema = z.object({
+  taskId: uuid,
+  expectedVersion: version,
+  // Required: a call without the field must not clear the notes.
+  clientNotes: nullableMultiline(CLIENT_NOTES_MAX, "Client notes"),
+});
+
 export const milestoneIdSchema = uuid;
 export const projectIdSchema = uuid;
 
@@ -131,6 +156,7 @@ const DATES_MESSAGE = {
 export const taskFieldShape = {
   name: taskNameSchema,
   description: optionalMultiline(TASK_DESCRIPTION_MAX, "Description"),
+  clientNotes: optionalMultiline(CLIENT_NOTES_MAX, "Client notes"),
   parentTaskId: optionalId,
   milestoneId: optionalId,
   ownerUserId: optionalId,
@@ -143,6 +169,7 @@ export type TaskField = keyof typeof taskFieldShape;
 export const TASK_FIELDS = [
   "name",
   "description",
+  "clientNotes",
   "parentTaskId",
   "milestoneId",
   "ownerUserId",
@@ -157,6 +184,8 @@ export const createTaskSchema = z
     projectId: uuid,
     name: taskFieldShape.name,
     description: taskFieldShape.description,
+    /** Anything but empty needs tasks.manage_client_notes. */
+    clientNotes: taskFieldShape.clientNotes,
     parentTaskId: taskFieldShape.parentTaskId,
     milestoneId: taskFieldShape.milestoneId,
     /** Empty: the creator. Anyone else needs tasks.view at All. */
@@ -173,6 +202,7 @@ export const updateTaskSchema = z.object({
   expectedVersion: version,
   name: taskFieldShape.name.optional(),
   description: taskFieldShape.description,
+  clientNotes: taskFieldShape.clientNotes,
   parentTaskId: taskFieldShape.parentTaskId,
   milestoneId: taskFieldShape.milestoneId,
   ownerUserId: taskFieldShape.ownerUserId,

@@ -43,6 +43,7 @@ export const projectColumns = {
   cancelledAt: project.cancelledAt,
   cancellationReason: project.cancellationReason,
   archivedAt: project.archivedAt,
+  visibility: project.visibility,
   version: project.version,
   createdBy: project.createdBy,
   createdAt: project.createdAt,

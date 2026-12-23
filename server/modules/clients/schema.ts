@@ -1,8 +1,8 @@
 // Clients (individuals or companies) and their contacts. Separate from staff
 // accounts: creating a client or a contact never creates a `user` or an
-// `employee`, and contacts are not login identities. Future portal access
-// will live in its own tables (identity + per-client access grant), linked
-// to contacts only optionally; an email address on a contact grants nothing.
+// `employee`, and contacts are not login identities. Portal access lives in
+// its own tables (server/modules/portal/schema.ts), linked to contacts only
+// optionally; an email address on a contact grants nothing.
 //
 // Database rules (migration 0005, docs/DATABASE.md):
 // - `client.code` comes from the sequence `client_code_seq` through
@@ -33,6 +33,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   varchar,
@@ -117,6 +118,9 @@ export const client = pgTable(
     archivedBy: uuid("archived_by").references(() => user.id, {
       onDelete: "set null",
     }),
+    // Off by default. Archiving switches it off and restoring leaves it off
+    // (guard trigger, migration 0016).
+    portalEnabled: boolean("portal_enabled").default(false).notNull(),
     version: integer("version").default(1).notNull(),
     createdBy: uuid("created_by").references(() => user.id, {
       onDelete: "set null",
@@ -182,6 +186,10 @@ export const client = pgTable(
       "client_archived_inactive_ck",
       sql`${t.archivedAt} is null or ${t.status} = 'inactive'`,
     ),
+    check(
+      "client_portal_archived_ck",
+      sql`${t.archivedAt} is null or not ${t.portalEnabled}`,
+    ),
     check("client_version_ck", sql`${t.version} >= 1`),
   ],
 );
@@ -218,6 +226,8 @@ export const clientContact = pgTable(
     ...timestamps,
   },
   (t) => [
+    // Target of portal_access (client_id, client_contact_id).
+    unique("client_contact_client_id_uq").on(t.clientId, t.id),
     index("client_contact_client_idx").on(t.clientId, t.status),
     uniqueIndex("client_contact_primary_uq")
       .on(t.clientId)

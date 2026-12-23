@@ -12,7 +12,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-export type AuditActorType = "employee" | "system";
+export type AuditActorType = "employee" | "system" | "portal";
 
 export interface AuditContext {
   via?: string;

@@ -19,7 +19,8 @@ export async function resetDatabase(): Promise<void> {
     // has; the production runtime role cannot do this (docs/DATABASE.md).
     await client.query("SET LOCAL session_replication_role = replica");
     await client.query(`
-      TRUNCATE TABLE "audit_log", "employee_invitation", "employee", "role_permission", "role",
+      TRUNCATE TABLE "portal_rate_limit", "portal_session", "portal_login_token", "portal_access",
+        "portal_identity", "audit_log", "employee_invitation", "employee", "role_permission", "role",
         "module_setting", "session", "account", "verification", "user",
         "rate_limit", "tag_commission_share", "tag_commission", "tag_commission_rule",
         "tag_developer", "tag_status_change", "tag", "time_entry_cost", "finance_cost_recalculation", "employee_cost_rate",

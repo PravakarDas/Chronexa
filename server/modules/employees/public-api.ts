@@ -5,11 +5,11 @@
 // no-store. Errors never include the token, its hash or database details.
 import "server-only";
 import { isAppError } from "@/server/core/authz/errors";
+import { checkCaller, json, readJson } from "@/server/core/public-endpoint";
 import {
   consumeRateLimit,
   type FixedWindowRule,
 } from "@/server/core/rate-limit";
-import { clientIpFrom, trustedProxies } from "@/server/core/request-ip";
 import {
   acceptInvitation,
   INVALID_INVITATION_MESSAGE,
@@ -18,49 +18,6 @@ import {
 
 export const PREVIEW_RULE: FixedWindowRule = { window: 60, max: 20 };
 export const ACCEPT_RULE: FixedWindowRule = { window: 60, max: 5 };
-const MAX_BODY_BYTES = 4096;
-
-const NO_STORE = {
-  "Cache-Control": "no-store",
-  "Referrer-Policy": "no-referrer",
-};
-
-function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
-  return Response.json(body, { status, headers: { ...NO_STORE, ...extra } });
-}
-
-/** Same-origin JSON only: blocks cross-site form posts and other origins. */
-function sameOrigin(request: Request): boolean {
-  const base = process.env.BETTER_AUTH_URL;
-  const origin = request.headers.get("origin");
-  if (!base || !origin) return false;
-  try {
-    return new URL(base).origin === new URL(origin).origin;
-  } catch {
-    return false;
-  }
-}
-
-async function readJson(
-  request: Request,
-): Promise<Record<string, unknown> | null> {
-  if (
-    !request.headers
-      .get("content-type")
-      ?.toLowerCase()
-      .startsWith("application/json")
-  ) {
-    return null;
-  }
-  const text = await request.text();
-  if (text.length > MAX_BODY_BYTES) return null;
-  try {
-    const v = JSON.parse(text);
-    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
-  } catch {
-    return null;
-  }
-}
 
 type Guarded =
   | { ok: true; body: Record<string, unknown>; ip: string | null }
@@ -71,27 +28,9 @@ async function guard(
   endpoint: string,
   rule: FixedWindowRule,
 ): Promise<Guarded> {
-  if (!sameOrigin(request)) {
-    return {
-      ok: false,
-      response: json({ code: "FORBIDDEN", message: "Forbidden." }, 403),
-    };
-  }
-  const proxies = trustedProxies();
-  const ip = clientIpFrom(request.headers, proxies);
-  // Same rule as the auth route: behind a proxy every real request has an IP.
-  if (proxies.length > 0 && !ip) {
-    return {
-      ok: false,
-      response: json(
-        {
-          code: "CLIENT_IP_UNAVAILABLE",
-          message: "The request did not arrive through a trusted proxy.",
-        },
-        403,
-      ),
-    };
-  }
+  const caller = checkCaller(request);
+  if (!caller.ok) return caller;
+  const { ip } = caller;
   const limit = await consumeRateLimit(`${ip ?? "local"}|${endpoint}`, rule);
   if (!limit.allowed) {
     return {

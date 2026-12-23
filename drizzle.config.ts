@@ -14,6 +14,7 @@ export default defineConfig({
     "./server/modules/timesheets/schema.ts",
     "./server/modules/finance/schema.ts",
     "./server/modules/tags/schema.ts",
+    "./server/modules/portal/schema.ts",
     "./server/core/audit/schema.ts",
   ],
   dialect: "postgresql",

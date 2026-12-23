@@ -107,7 +107,7 @@ export function ClientLifecycleActions({ c }: { c: ClientDetailData }) {
     },
     archive: {
       title: "Archive client",
-      body: `${c.name} becomes read-only and is hidden from lists and selection fields. Nothing is deleted; history and relationships are kept. It can be restored later.`,
+      body: `${c.name} becomes read-only and is hidden from lists and selection fields. Nothing is deleted; history and relationships are kept. Its client portal is switched off and stays off after a restore. It can be restored later.`,
       cta: "Archive",
       success: "Client archived.",
     },

@@ -16,6 +16,13 @@ const PUBLIC_API_PREFIXES = ["/api/auth/", "/api/invitations/"];
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
+  // The client portal has its own sessions (server/modules/portal): the staff
+  // session is neither read nor required here, and nothing is checked. Every
+  // protected portal page and endpoint checks the portal session itself.
+  if (pathname === "/portal" || pathname.startsWith("/portal/")) {
+    return NextResponse.next();
+  }
+
   if (
     PUBLIC_API_PREFIXES.some((p) => pathname.startsWith(p)) ||
     LINK_PAGES.has(pathname)

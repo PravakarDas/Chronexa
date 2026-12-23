@@ -37,12 +37,14 @@ import { useServerAction } from "@/features/access/lib/use-server-action";
 import { MarkdownView } from "@/features/projects/components/markdown";
 import { MarkdownEditor } from "@/features/projects/components/markdown-editor";
 import { OverdueBadge } from "@/features/projects/components/project-badges";
+import { VisibilityToggle } from "@/features/projects/components/visibility-toggle";
 import { VISIBILITY_LABELS } from "@/server/modules/projects/constants";
 import type { RecordVisibility } from "@/server/modules/projects/schema";
 import {
   changeMilestoneStatusAction,
   createMilestoneAction,
   reorderMilestonesAction,
+  setMilestoneVisibilityAction,
   updateMilestoneAction,
 } from "@/server/modules/tasks/actions";
 import {
@@ -105,12 +107,15 @@ export function MilestoneList({
   projectId,
   rows,
   canManage,
+  canManageVisibility,
   readOnlyReason,
   canViewActivity = false,
 }: {
   projectId: string;
   rows: MilestoneRowData[];
   canManage: boolean;
+  /** Also in a completed or cancelled project, where canManage is false. */
+  canManageVisibility: boolean;
   readOnlyReason: string | null;
   /** tasks.view_activity: each milestone offers its Activity. */
   canViewActivity?: boolean;
@@ -219,9 +224,18 @@ export function MilestoneList({
                     )}
                   </div>
                   <ProgressLine p={r.progress} />
-                  {(canManage || canViewActivity) && (
+                  {(canManage || canManageVisibility || canViewActivity) && (
                     <div className="flex flex-wrap justify-end gap-2">
                       {canViewActivity && <MilestoneActivityButton milestoneId={r.id} name={r.name} />}
+                      {canManageVisibility && (
+                        <VisibilityToggle
+                          name={r.name}
+                          visibility={r.visibility}
+                          onChange={(visibility) =>
+                            setMilestoneVisibilityAction({ milestoneId: r.id, expectedVersion: r.version, visibility })
+                          }
+                        />
+                      )}
                       {canManage && (
                       <>
                       <Button
@@ -296,7 +310,7 @@ export function MilestoneList({
                   <Label htmlFor="milestone-visibility">Visibility</Label>
                   <Select
                     value={editing.draft.visibility}
-                    disabled={isPending}
+                    disabled={isPending || !canManageVisibility}
                     onValueChange={(v) => setEditing({ ...editing, draft: { ...editing.draft, visibility: v as RecordVisibility } })}
                   >
                     <SelectTrigger id="milestone-visibility" className="w-full">
@@ -310,6 +324,9 @@ export function MilestoneList({
                       ))}
                     </SelectContent>
                   </Select>
+                  {!canManageVisibility && (
+                    <p className="text-xs text-muted-foreground">You do not have permission to change client visibility.</p>
+                  )}
                 </div>
               </div>
               <div className="space-y-2">

@@ -38,15 +38,15 @@ export const projectNameSchema = z
   .regex(NAME_RE, "Name contains characters that are not allowed.");
 
 /**
- * Optional multi-line text (plain or Markdown). Markdown is stored as typed
- * and rendered without raw HTML, images or unsafe links (see
+ * Multi-line text (plain or Markdown) that must be sent; null or blank text
+ * means none. Markdown is stored as typed and rendered without raw HTML,
+ * images or unsafe links (see
  * features/projects/components/markdown.tsx); nothing here is executed.
  */
-export function optionalMultiline(max: number, label: string) {
+export function nullableMultiline(max: number, label: string) {
   return z
     .union([z.string(), z.null()])
-    .optional()
-    .transform((v) => (v == null ? null : v.replace(/\r\n?/g, "\n").trim()))
+    .transform((v) => (v === null ? null : v.replace(/\r\n?/g, "\n").trim()))
     .transform((v) => (v === "" ? null : v))
     .pipe(
       z
@@ -58,6 +58,15 @@ export function optionalMultiline(max: number, label: string) {
         )
         .nullable(),
     );
+}
+
+/** The same, and absent counts as none (see presentKeys() for updates). */
+export function optionalMultiline(max: number, label: string) {
+  return z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((v) => v ?? null)
+    .pipe(nullableMultiline(max, label));
 }
 
 const optionalId = z
@@ -79,6 +88,8 @@ const DATES_MESSAGE = {
   path: ["deadline"],
 };
 
+export const VISIBILITIES = ["internal", "client_visible"] as const;
+
 /** Project properties a form may send (in form order). */
 export const projectFieldShape = {
   name: projectNameSchema,
@@ -93,6 +104,7 @@ export const projectFieldShape = {
   plannedStartDate: optionalDateSchema,
   deadline: optionalDateSchema,
   zohoApplicationIds: idList,
+  visibility: z.enum(VISIBILITIES, { message: "Choose a visibility." }),
 };
 export type ProjectField = keyof typeof projectFieldShape;
 
@@ -107,6 +119,7 @@ export const PROJECT_FIELDS = [
   "plannedStartDate",
   "deadline",
   "zohoApplicationIds",
+  "visibility",
 ] as const satisfies readonly ProjectField[];
 
 export const createProjectSchema = z
@@ -122,6 +135,8 @@ export const createProjectSchema = z
     plannedStartDate: projectFieldShape.plannedStartDate,
     deadline: projectFieldShape.deadline,
     zohoApplicationIds: idList.optional().default([]),
+    /** client_visible needs projects.manage_visibility. */
+    visibility: projectFieldShape.visibility.optional().default("internal"),
     /** Set after the user confirmed a possible-duplicate warning. */
     confirmDuplicate: z.boolean().optional().default(false),
   })
@@ -140,6 +155,7 @@ export const updateProjectSchema = z.object({
   plannedStartDate: projectFieldShape.plannedStartDate,
   deadline: projectFieldShape.deadline,
   zohoApplicationIds: idList.optional(),
+  visibility: projectFieldShape.visibility.optional(),
   confirmDuplicate: z.boolean().optional().default(false),
 });
 
@@ -148,6 +164,11 @@ export const projectIdSchema = uuid;
 export const projectRefSchema = z.object({
   projectId: uuid,
   expectedVersion: version,
+});
+
+/** Showing a project in the client portal or hiding it (nothing else). */
+export const setProjectVisibilitySchema = projectRefSchema.extend({
+  visibility: projectFieldShape.visibility,
 });
 
 export const changeStatusSchema = z.object({
@@ -263,8 +284,6 @@ export const linkTitleSchema = z
   .min(1, "Enter a title.")
   .max(200, "Title must be at most 200 characters.")
   .regex(NAME_RE, "Title contains characters that are not allowed.");
-
-export const VISIBILITIES = ["internal", "client_visible"] as const;
 
 export const addLinkSchema = z.object({
   projectId: uuid,

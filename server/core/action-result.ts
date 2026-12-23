@@ -2,6 +2,7 @@
 // message; anything else is logged server-side and returned as a generic
 // failure so internals are not exposed to the browser.
 import "server-only";
+import { DrizzleQueryError } from "drizzle-orm";
 import type { Actor } from "./authz/actor";
 import { getActor } from "./authz/current-actor";
 import { isAppError, unauthenticated } from "./authz/errors";
@@ -31,9 +32,12 @@ export async function runAction<T>(
         details: e.details,
       };
     }
+    // Drizzle's own message lists the query's values (emails, notes): log
+    // the database's message instead.
+    const cause = e instanceof DrizzleQueryError ? e.cause : e;
     console.error(
       "[action] Unexpected error:",
-      e instanceof Error ? e.message : e,
+      cause instanceof Error ? cause.message : cause,
     );
     return {
       ok: false,

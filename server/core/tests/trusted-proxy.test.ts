@@ -3,6 +3,7 @@ import {
   TrustedProxyConfigError,
   checkDeploymentConfig,
   clientIpFromForwarded,
+  ipNetwork,
   isLoopbackUrl,
   parseTrustedProxies,
 } from "../trusted-proxy";
@@ -53,6 +54,16 @@ describe("CIDR matching", () => {
   it("an IPv4 address never matches an IPv6 range and vice versa", () => {
     const v6only = parseTrustedProxies("2001:db8::/32");
     expect(clientIpFromForwarded(xff("172.18.0.1"), v6only)).toBe("172.18.0.1");
+  });
+});
+
+describe("ipNetwork", () => {
+  it.each([
+    ["203.0.113.7", "203.0.113.7"],
+    ["2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"],
+    ["2001:db8::1", "2001:db8::/64"],
+  ])("%s counts as %s", (ip, network) => {
+    expect(ipNetwork(ip)).toBe(network);
   });
 });
 

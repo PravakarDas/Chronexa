@@ -21,6 +21,9 @@ export const TASKS_ALL: Grants = [
   ["tasks.cancel", null],
   ["tasks.manage_dependencies", null],
   ["tasks.manage_milestones", null],
+  ["tasks.manage_visibility", null],
+  ["tasks.manage_milestone_visibility", null],
+  ["tasks.manage_client_notes", null],
 ];
 
 /** Task actions with tasks.view / view_activity at the given scope. */
@@ -30,6 +33,11 @@ export function tasksAt(scope: Scope): Grants {
 
 /** Projects and clients at All, plus every task action at All. */
 export const EVERYTHING: Grants = [...FULL, ...TASKS_ALL];
+
+/** The same grants without some permissions. */
+export function withoutKeys(grants: Grants, keys: readonly string[]): Grants {
+  return grants.filter(([k]) => !keys.includes(k));
+}
 
 export { employeeWith, makeClient, makeProject };
 

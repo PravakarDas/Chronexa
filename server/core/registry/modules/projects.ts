@@ -80,6 +80,12 @@ export const projectsModule = defineModule({
       description: "Restore an archived project.",
       requires: ["view"],
     },
+    manage_visibility: {
+      label: "Manage client visibility",
+      description:
+        "Show a project in the client portal or hide it, including hiding an archived project.",
+      requires: ["view"],
+    },
     manage_links: {
       label: "Manage links",
       description: "Add, edit and remove external links.",

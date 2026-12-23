@@ -65,6 +65,12 @@ import {
   clientHasOpenProjects,
 } from "../projects/public-api";
 import {
+  type PendingActivation,
+  deliverActivationEmail,
+  grantPortalAccess,
+  revokeClientPortal,
+} from "../portal/public-api";
+import {
   type Option,
   activeCountryOptions,
   allCountryOptions,
@@ -350,6 +356,8 @@ export async function createClient(
   clientId: string;
   code: string;
   primaryContactId: string | null;
+  /** Only when the portal was enabled: whether the activation email left. */
+  portalEmailSent?: boolean;
 }> {
   authorize(actor, "clients.create", registry);
   const data = parseInput(createClientSchema, input);
@@ -370,11 +378,12 @@ export async function createClient(
         registry,
       );
     }
+    if (data.enablePortal) authorize(me, "portal.manage_access", registry);
   };
   checkFields(actor);
 
   try {
-    return await db.transaction(async (tx) => {
+    const { created, activation } = await db.transaction(async (tx) => {
       const me = await lockActor(tx, actor, registry);
       authorize(me, "clients.create", registry);
       const viewGrant = authorize(me, "clients.view", registry);
@@ -386,6 +395,13 @@ export async function createClient(
         await assertValidOwner(tx, ownerUserId);
       }
       await assertSelectableReferences(tx, data);
+      if (data.enablePortal) {
+        // A double submission waits here, then meets the duplicate-name check
+        // below instead of creating a second client and a second email.
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`portal-client:${data.name.toLowerCase()}`}, 0))`,
+        );
+      }
       if (!data.confirmDuplicate) {
         await assertNoDuplicateName(tx, me, viewGrant, data.name, registry);
       }
@@ -406,7 +422,12 @@ export async function createClient(
       };
       const [row] = await tx
         .insert(client)
-        .values({ ...values, createdBy: me.userId, updatedBy: me.userId })
+        .values({
+          ...values,
+          portalEnabled: data.enablePortal,
+          createdBy: me.userId,
+          updatedBy: me.userId,
+        })
         .returning({ id: client.id, code: client.code });
 
       let primaryContactId: string | null = null;
@@ -461,8 +482,35 @@ export async function createClient(
           context: auditContext(me),
         });
       }
-      return { clientId: row.id, code: row.code, primaryContactId };
+      let activation: PendingActivation | null = null;
+      if (data.enablePortal && data.primaryContact?.email) {
+        await writeAudit(tx, {
+          actorUserId: me.userId,
+          actorType: "employee",
+          action: "client.portal_enabled",
+          entityType: "client",
+          entityId: row.id,
+          before: { portalEnabled: false },
+          after: { portalEnabled: true },
+          context: auditContext(me),
+        });
+        activation = await grantPortalAccess(tx, me, {
+          clientId: row.id,
+          clientName: data.name,
+          email: data.primaryContact.email,
+          contactId: primaryContactId,
+        });
+      }
+      return {
+        created: { clientId: row.id, code: row.code, primaryContactId },
+        activation,
+      };
     });
+    if (!activation) return created;
+    return {
+      ...created,
+      portalEmailSent: await deliverActivationEmail(activation),
+    };
   } catch (e) {
     rethrowClientError(e);
   }
@@ -649,9 +697,15 @@ async function changeLifecycle(
             deactivatedBy: target.deactivatedAt ? undefined : me.userId,
             archivedAt: now,
             archivedBy: me.userId,
+            // The database does this too; restoring never turns it back on.
+            portalEnabled: false,
           };
           before = { status: target.status, archived: false };
           after = { status: "inactive", archived: true };
+          if (target.portalEnabled) {
+            before.portalEnabled = true;
+            after.portalEnabled = false;
+          }
           break;
         case "restore":
           if (!target.archivedAt)
@@ -667,6 +721,9 @@ async function changeLifecycle(
         .update(client)
         .set({ ...set, version, updatedBy: me.userId, updatedAt: now })
         .where(eq(client.id, target.id));
+      if (kind === "archive" && target.portalEnabled) {
+        await revokeClientPortal(tx, me, target.id, "Client archived");
+      }
       const action = {
         activate: "client.activated",
         deactivate: "client.deactivated",

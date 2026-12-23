@@ -8,10 +8,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pool } from "@/db";
 import { listAuditEntries } from "@/server/modules/audit/service";
 import {
+  listBillingDefaultActivity,
   listEntryActivity,
   listPlannedActivity,
 } from "@/server/modules/timesheets/activity-service";
-import { setPlannedHours } from "@/server/modules/timesheets/budget-service";
+import {
+  setBillingDefault,
+  setPlannedHours,
+} from "@/server/modules/timesheets/budget-service";
 import {
   createEntry,
   moveEntry,
@@ -23,6 +27,8 @@ import { resetDatabase } from "@/test/db";
 import { releaseConnections } from "@/test/locks";
 import { blob } from "../../tasks/tests/service-helpers";
 import {
+  BILLING_EDIT,
+  BILLING_READ,
   SELF_SERVICE,
   daysAgo,
   employeeWith,
@@ -176,6 +182,37 @@ describe("planned activity and the global audit log", () => {
     expect(
       await errorCode(listPlannedActivity(estimator.actor, { projectId: p2 })),
     ).toBe("NOT_FOUND");
+  });
+
+  it("billing default history needs billing Read, and the project visible", async () => {
+    await setBillingDefault(w.boss.actor, {
+      projectId: w.projectId,
+      expectedVersion: null,
+      billableByDefault: false,
+    });
+    const ref = { projectId: w.projectId };
+    // The worker has view_activity and the project, but no billing field.
+    expect(await errorCode(listBillingDefaultActivity(worker.actor, ref))).toBe(
+      "FIELD_FORBIDDEN",
+    );
+    expect((await listPlannedActivity(worker.actor, ref)).rows).toEqual([]);
+    const { projectId: hidden } = await makeProject(w.boss.actor);
+    for (const billing of [BILLING_READ, BILLING_EDIT]) {
+      const reader = await teamMember(w.projectId, [
+        ...SELF_SERVICE,
+        ["timesheets.view_activity", "own"],
+        ...billing,
+      ]);
+      const page = await listBillingDefaultActivity(reader.actor, ref);
+      expect(page.rows.map((r) => r.after)).toEqual([
+        expect.objectContaining({ billableByDefault: false }),
+      ]);
+      expect(
+        await errorCode(
+          listBillingDefaultActivity(reader.actor, { projectId: hidden }),
+        ),
+      ).toBe("NOT_FOUND");
+    }
   });
 
   it("the global audit log shows time events only for visible entries", async () => {

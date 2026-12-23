@@ -4,6 +4,9 @@
 // tasks.view); reads need tasks.view inside a project visible through
 // projects.view (C2). Out-of-scope and missing milestones are NOT_FOUND.
 //
+// Making a milestone client-visible or hiding it also needs
+// tasks.manage_milestone_visibility (visibility-service.ts changes only that).
+//
 // Completion and cancellation are manual. When open tasks (open or on-hold)
 // are still linked, they need the user's confirmation of that number (the
 // request carries it; a different number means something changed meanwhile:
@@ -68,6 +71,7 @@ import {
 } from "./validation";
 
 const MANAGE = "tasks.manage_milestones";
+const MANAGE_VISIBILITY = "tasks.manage_milestone_visibility";
 
 export interface MilestoneView {
   id: string;
@@ -100,7 +104,11 @@ export interface ProjectMilestones {
   rows: MilestoneView[];
   /** Why milestones cannot be changed right now, or null. */
   readOnlyReason: string | null;
-  allowed: { manage: boolean };
+  allowed: {
+    manage: boolean;
+    /** Also in a completed or cancelled project (not an archived one). */
+    manageVisibility: boolean;
+  };
 }
 
 function readOnlyReason(
@@ -233,7 +241,13 @@ export async function listProjectMilestones(
       ),
     ),
     readOnlyReason: reason,
-    allowed: { manage: manage && reason === null },
+    allowed: {
+      manage: manage && reason === null,
+      manageVisibility:
+        !clientArchived &&
+        !p.archivedAt &&
+        can(actor, MANAGE_VISIBILITY, registry),
+    },
   };
 }
 
@@ -284,6 +298,8 @@ export async function createMilestone(
         data.projectId,
         registry,
       );
+      if (data.visibility !== "internal")
+        authorize(me, MANAGE_VISIBILITY, registry);
       const [{ top }] = await tx
         .select({ top: max(milestone.sortOrder) })
         .from(milestone)
@@ -364,6 +380,9 @@ export async function updateMilestone(
       if (Object.keys(set).length === 0) {
         return { changed: false, version: target.version };
       }
+      // Forms may send the current value; only a change needs the permission.
+      if (Object.hasOwn(set, "visibility"))
+        authorize(me, MANAGE_VISIBILITY, registry);
       const version = target.version + 1;
       await tx
         .update(milestone)
@@ -372,7 +391,10 @@ export async function updateMilestone(
       await writeAudit(tx, {
         actorUserId: me.userId,
         actorType: "employee",
-        action: "milestone.updated",
+        action:
+          Object.hasOwn(set, "visibility") && Object.keys(set).length === 1
+            ? "milestone.visibility_changed"
+            : "milestone.updated",
         entityType: "milestone",
         entityId: target.id,
         before,

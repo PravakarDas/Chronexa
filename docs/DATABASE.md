@@ -551,6 +551,74 @@ Runtime privileges: `SELECT, INSERT, UPDATE` on `tag` and `tag_commission_rule`;
 
 Actor (`lockActor`) → client `FOR SHARE` → project `FOR SHARE` (owner, team and archive changes take it `FOR UPDATE`) → tag `FOR UPDATE` → the developers' employee rows `FOR SHARE` (id order) → application or rate `FOR SHARE` → writes. The guards take the same locks again in the same order. No savepoints: the same-transaction check of shares uses `xmin`. **Not claimed deadlock-free**; a deadlock becomes a retryable conflict. Two taggings of the same customer wait on the unique index, and the second is refused. Lists, details and reports read one REPEATABLE READ snapshot.
 
+## Client portal foundation (migration 0016)
+
+Phase 13.1: tables, guards, permissions and grants only. Phase 13.2 uses `portal_identity`, `portal_access` and `portal_rate_limit` from staff services and adds no migration; Phase 13.3 (login) uses the other two tables and adds no migration either; Phase 13.4 (client pages) only reads. `db/migrations/0016_client_portal_foundation.sql` (journal idx 16). Schema: `server/modules/portal/schema.ts`. Above the `-- guards` marker the file is generated; one statement (`client_contact_client_id_uq`) was moved up by hand, because drizzle-kit placed it after the foreign key that needs it.
+
+| Table                | Holds                                                                 | Main rules                                                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `portal_identity`    | One row per portal email, unrelated to staff accounts                 | Email unique, lower case, trimmed, never changes. Never deleted                                                                                                                                                    |
+| `portal_access`      | One identity's access to one client, with status and activation email | Unique per identity and client; a linked contact must belong to the same client (composite foreign key); status and times agree; `version` ≥ 1. Never deleted or moved; a removed record can only be granted again |
+| `portal_login_token` | SHA-256 hash of a magic-link token                                    | At most 60 minutes; one open token per identity; consumed once, only while unexpired and not revoked                                                                                                               |
+| `portal_session`     | SHA-256 hash of a portal session token                                | At most 60 minutes, never extended                                                                                                                                                                                 |
+| `portal_rate_limit`  | Counters per key and window                                           | Keys never contain `@` (emails are stored as an HMAC). Separate from Better Auth's `rate_limit`, which prunes rows after its own shorter windows                                                                   |
+
+- **An expired unused token still counts as open**, because an index cannot compare with the current time. Issuing a link must first revoke the identity's open token.
+- **Expiry uses the database clock:** write `expires_at` as `now() + interval`, not from the application clock, or a small clock difference breaks the 60-minute check.
+- **Tokens and sessions** can only be closed (`consumed_at`, `revoked_at`), never re-keyed, re-targeted, extended or reopened. Expired rows, and expired counters, may be deleted: the services prune them when they write; there is no job.
+- **Foreign keys:** RESTRICT, except `portal_access.granted_by` (SET NULL when the staff account is deleted).
+
+Changes to existing tables:
+
+- `client.portal_enabled`, default false. Archiving a client switches it off in the database; restoring leaves it off and cannot switch it on. Access records are kept; while the client is archived they can only be deactivated or removed.
+- `project.visibility` (`record_visibility`), default `internal`. An archived project is still read-only, with one exception: `client_visible` → `internal`.
+- Tasks and milestones of a completed or cancelled (not archived) project are still read-only, with one exception: their `visibility`, in both directions.
+- Both exceptions (`chronexa_visibility_only_change`) need `version` + 1 and allow only `updated_by` and `updated_at` besides; any other difference is refused. An archived client refuses everything, and an archived project's tasks and milestones stay fully read-only. The database cannot see permissions: the services check them (Phase 13.2).
+
+The functions `chronexa_client_guard`, `chronexa_project_guard`, `chronexa_task_guard` and `chronexa_milestone_guard` are replaced with their earlier bodies plus these additions. The triggers and their order are unchanged.
+
+Runtime privileges: `SELECT, INSERT, UPDATE` on `portal_identity` and `portal_access`; also `DELETE` on `portal_login_token`, `portal_session` and `portal_rate_limit`. Re-run `runtime-privileges.sql` after the migration, not before it. Deploy the migration before the application: the new code selects the new columns.
+
+### Portal lock order
+
+Module settings → client → `portal_access` → `portal_identity` (id order, `FOR UPDATE`) → tokens and sessions. The access guard takes the client `FOR SHARE` again, so services must lock the client before an access record. A login locks module settings, its clients and its access records `FOR SHARE` and then the identity `FOR UPDATE`, and reads each value again after its lock. Switching the module off holds every `module_setting` row `FOR UPDATE`, which each login needs first, so it needs no identity locks. No lock is held while email is sent.
+
+### Portal cleanup
+
+After each login request the application deletes ended `portal_rate_limit` windows, and tokens and sessions that expired more than 30 days ago (at most 500 rows per table, skipping locked rows). The 30 days are an owner decision of 2026-12-20 (`RETENTION_DAYS` in `server/modules/portal/login-service.ts`). They count from the expiry, also for used or revoked rows, and nothing unexpired is deleted. Cleanup runs only with a login request, so rows may stay longer while nobody signs in. Identities, access records and the audit log are never deleted.
+
+## Client notes of tasks (migration 0017)
+
+Phase 13.4.2. Written by hand; **application to the development database not confirmed, not deployed** (`db/migrations/0017_task_client_notes.sql`, journal idx 17, `meta/0017_snapshot.json` equals 0016 plus this column and check). It adds `task.client_notes` (text, nullable, no default) and `task_client_notes_length_ck` (at most 10,000 characters). Subtasks are rows of the same table, so they have it too. Same design as `project.client_notes`.
+
+- No existing row, description, visibility, role or permission is changed, and no function is replaced. `chronexa_task_guard` already covers the column: `chronexa_visibility_only_change` compares every column, so notes cannot change in a completed or cancelled project, and archived ones refuse everything.
+- Table-level runtime privileges cover the new column.
+- **Apply it before starting the new code**, which selects the column on every task page. To undo it, write a new migration.
+
+### Deploying migrations 0016 and 0017
+
+The rules under "Deploying migrations 0014 and 0015" apply. `pnpm db:migrate` runs every pending migration in one transaction, so a server that has none of the four gets all of them at once. The current `runtime-privileges.sql` names the portal tables: run it once, after 0017.
+
+1. Back up the database and check that the backup can be restored. Stop the application.
+2. As `chronexa_owner`: `pnpm db:migrate`, then `psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -f db/provisioning/runtime-privileges.sql`.
+3. Connect with the production `DATABASE_URL` (`chronexa_app`) and check the portal privileges. Must return no rows:
+
+   ```sql
+   SELECT t FROM unnest(ARRAY['portal_identity', 'portal_access', 'portal_login_token',
+     'portal_session', 'portal_rate_limit']) AS t
+    WHERE NOT has_table_privilege(t, 'SELECT')
+       OR NOT has_table_privilege(t, 'INSERT')
+       OR NOT has_table_privilege(t, 'UPDATE')
+       OR has_table_privilege(t, 'DELETE') = (t IN ('portal_identity', 'portal_access'))
+       OR has_table_privilege(t, 'TRUNCATE');
+   ```
+
+   Then the role check (step 5a) and the Finance checks above.
+
+4. Start the new application. The portal is off until someone switches the module on.
+
+**Going back:** switch the Portal module off first; that signs every client out and stops new links, and needs no deployment. The earlier application also runs on the new schema, because 0016 and 0017 only add columns and tables and relax guards. Do not remove the migrations; restore the backup only when the data itself is damaged, because it loses everything since.
+
 ## Limits
 
 Triggers do not give complete protection against everyone:

@@ -31,7 +31,16 @@ function capture(): string | null {
   return captured;
 }
 
-const subscribe = () => () => {};
+// A second link opened in the same tab only changes the fragment, without
+// loading the page again: read the new token then.
+function subscribe(onChange: () => void) {
+  const onHashChange = () => {
+    captured = undefined;
+    onChange();
+  };
+  window.addEventListener("hashchange", onHashChange);
+  return () => window.removeEventListener("hashchange", onHashChange);
+}
 
 /**
  * undefined while rendering on the server or before hydration; then the

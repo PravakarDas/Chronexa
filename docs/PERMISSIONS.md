@@ -327,6 +327,26 @@ Pages (Batch 2, tests NOT RUN). Hiding a button is never the check: every servic
 | Dashboard "Pending tags"                              | `view`; counts only tags in scope                                          |
 | Status history; commission records; activity on a tag | `view`; Commissions Read (shares also Developers Read); `view_activity`    |
 
+### Portal and client visibility (Module 13)
+
+Module `portal` ("Portal"), optional, **disabled by default**, depends on `projects`. Tasks and Timesheets are optional. While it is off, the Portal tab, the client-creation option and every portal service are unavailable. It does not control the visibility and client notes permissions, which belong to Projects and Tasks.
+
+| Permission                          | Allows                                                                         | Requires                  |
+| ----------------------------------- | ------------------------------------------------------------------------------ | ------------------------- |
+| `portal.view`                       | See the portal access of clients in scope                                      | —                         |
+| `portal.manage_access`              | Enable or disable the portal for a client; grant, deactivate and remove access | `portal.view`             |
+| `portal.revoke_sessions`            | Sign out a client's portal users                                               | `portal.view`             |
+| `projects.manage_visibility`        | Show a project in the portal or hide it, including hiding an archived project  | `projects.view`           |
+| `tasks.manage_visibility`           | Show or hide tasks                                                             | `tasks.view`              |
+| `tasks.manage_client_notes`         | Write, change and clear the notes clients read on tasks (Phase 13.4.2)         | `tasks.view`              |
+| `tasks.manage_milestone_visibility` | Show or hide milestones                                                        | `tasks.manage_milestones` |
+
+No existing role receives them; Super Admin holds them implicitly. Since Phase 13.2 the three visibility permissions are enforced wherever a visibility is written: `projects.update`, `tasks.create`, `tasks.update` and `tasks.manage_milestones` no longer publish or hide anything. **Employees who published tasks or milestones before need the new permissions granted in Administration → Roles.**
+
+`tasks.manage_client_notes` is checked wherever the notes are written (`createTask`, `updateTask`, `setTaskClientNotes`), inside the actor's task scope. It works without `tasks.update`, and `tasks.update` or `tasks.manage_visibility` do not include it. Reading the notes in Chronexa needs only `tasks.view`. No role received it with the update: grant it in Administration → Roles.
+
+Every portal change also needs a client the employee may manage (its owner, or `clients.view` at All) and Read access to contact details. Enabling the portal while creating a client needs `clients.create`, `clients.manage_contacts`, Edit access to contact details and `portal.manage_access`. `portal.revoke_sessions` (action "Sign out" in the Portal tab) works without `portal.manage_access`, only for an address with active access to that client, and signs the person out of their other companies too. Portal clients are not employees and hold no role or permission.
+
 ## Seeded roles (migration 0001)
 
 | Role                    | Grants                                                                                                                                             |

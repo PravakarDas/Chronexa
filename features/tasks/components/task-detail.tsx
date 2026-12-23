@@ -7,11 +7,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MarkdownView } from "@/features/projects/components/markdown";
 import { formatDate } from "@/features/projects/lib/format";
 import { HiddenClient } from "@/features/projects/components/project-badges";
-import { VISIBILITY_LABELS } from "@/server/modules/projects/constants";
+import { NotesCard } from "@/features/projects/components/project-notes";
+import { VisibilityToggle } from "@/features/projects/components/visibility-toggle";
+import { CLIENT_NOTES_MAX, VISIBILITY_LABELS } from "@/server/modules/projects/constants";
 import type { ProjectPriority, RecordVisibility } from "@/server/modules/projects/schema";
+import { setTaskClientNotesAction, setTaskVisibilityAction } from "@/server/modules/tasks/actions";
 import type { TaskStatusCategory } from "@/server/modules/tasks/schema";
 import { DueSoonBadge, OverdueBadge, PriorityBadge, TaskStatusBadge } from "./task-badges";
-import { TaskFormDialog } from "./task-form";
+import { CLIENT_NOTES_HELP, TaskFormDialog } from "./task-form";
 import { type StatusChoice, TaskStatusControl } from "./task-status-control";
 
 /** The task detail as serialised for the client (dates as ISO strings). */
@@ -20,6 +23,7 @@ export interface TaskDetailData {
   code: string;
   name: string;
   description: string | null;
+  clientNotes: string | null;
   project: { id: string; code: string; name: string; archived: boolean; closed: boolean; ownerInactive: boolean };
   client: { id: string; code: string; name: string } | null;
   parent: { id: string; code: string; name: string } | null;
@@ -57,6 +61,8 @@ export interface TaskDetailData {
     manageDependencies: boolean;
     createSubtask: boolean;
     viewActivity: boolean;
+    manageVisibility: boolean;
+    manageClientNotes: boolean;
   };
 }
 
@@ -99,6 +105,7 @@ export function TaskActions({ t, statuses }: { t: TaskDetailData; statuses: Stat
               version: t.version,
               name: t.name,
               description: t.description,
+              clientNotes: t.clientNotes,
               parentTaskId: t.parent?.id ?? null,
               milestoneId: t.milestone?.id ?? null,
               ownerUserId: t.owner.userId,
@@ -126,18 +133,29 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export function TaskOverview({ t, canViewClients }: { t: TaskDetailData; canViewClients: boolean }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
-      <Card>
-        <CardHeader>
-          <CardTitle>Description</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {t.description ? (
-            <MarkdownView source={t.description} />
-          ) : (
-            <p className="text-sm text-muted-foreground">No description.</p>
-          )}
-        </CardContent>
-      </Card>
+      <div className="space-y-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Description</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {t.description ? (
+              <MarkdownView source={t.description} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No description.</p>
+            )}
+          </CardContent>
+        </Card>
+        <NotesCard
+          id="task-client-notes"
+          title="Client Notes"
+          help={CLIENT_NOTES_HELP}
+          save={(clientNotes) => setTaskClientNotesAction({ taskId: t.id, expectedVersion: t.version, clientNotes })}
+          value={t.clientNotes}
+          max={CLIENT_NOTES_MAX}
+          canEdit={t.allowed.manageClientNotes}
+        />
+      </div>
       <Card>
         <CardContent className="pt-6">
           <dl className="grid gap-3">
@@ -193,7 +211,20 @@ export function TaskOverview({ t, canViewClients }: { t: TaskDetailData; canView
                 </ul>
               </Field>
             )}
-            <Field label="Visibility">{VISIBILITY_LABELS[t.visibility]}</Field>
+            <Field label="Client visibility">
+              <span className="flex flex-wrap items-center gap-2">
+                {VISIBILITY_LABELS[t.visibility]}
+                {t.allowed.manageVisibility && (
+                  <VisibilityToggle
+                    name={t.name}
+                    visibility={t.visibility}
+                    onChange={(visibility) =>
+                      setTaskVisibilityAction({ taskId: t.id, expectedVersion: t.version, visibility })
+                    }
+                  />
+                )}
+              </span>
+            </Field>
           </dl>
         </CardContent>
       </Card>
