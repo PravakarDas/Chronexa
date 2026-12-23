@@ -633,13 +633,25 @@ describe("task pages", () => {
     const id = await addProject("Archived large");
     const first = await addTask(id, "Task 0");
     await bulk(first, PORTAL_TASK_LIMIT);
+    await addTask(id, "INTERNAL archived", {});
+    // A project is completed only after its tasks, then archived.
+    const { rows } = await pool.query<{ id: string }>(
+      "select id from task where project_id = $1",
+      [id],
+    );
+    for (const r of rows) await completeTask(pool, r.id);
     await completeProject(pool, id);
     await archiveProject(pool, id);
-    expect(await onPage(id, 2)).toMatchObject({
+    const pages = [await onPage(id, 1), await onPage(id, 2)];
+    expect(pages[1]).toMatchObject({
       archived: true,
       taskPage: 2,
-      tasks: [{ name: `Task ${PORTAL_TASK_LIMIT}` }],
+      taskPages: 2,
+      tasks: [{ name: `Task ${PORTAL_TASK_LIMIT}`, status: "completed" }],
     });
+    expect(pages[0].tasks).toHaveLength(PORTAL_TASK_LIMIT);
+    expect(pages[1].progress).toEqual(pages[0].progress);
+    expect(JSON.stringify(pages)).not.toContain("INTERNAL");
 
     const hidden = await addProject("INTERNAL large", {});
     await bulk(await addTask(hidden, "Hidden 0", {}), PORTAL_TASK_LIMIT);
