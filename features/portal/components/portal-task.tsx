@@ -5,7 +5,7 @@ import { formatDate } from "@/features/projects/lib/format";
 import type { PortalTaskPage } from "@/server/modules/portal/query-service";
 import { PortalLinkPending } from "./portal-link-pending";
 import { ArchivedNotice, Empty, MoreTasks, Section, TaskList } from "./portal-project";
-import { Facts, PortalProgress, PortalStatus, hoursText } from "./portal-project-parts";
+import { Facts, Pager, PortalProgress, PortalStatus, hoursText } from "./portal-project-parts";
 
 export function PortalTaskDetail({ d, companyPath }: { d: PortalTaskPage; companyPath: string }) {
   const { project, path, task: t } = d;
@@ -71,6 +71,12 @@ export function PortalTaskDetail({ d, companyPath }: { d: PortalTaskPage; compan
           <TaskList tasks={t.subtasks} projectPath={projectPath} />
         )}
         {d.moreTasks && <MoreTasks />}
+        <Pager
+          label="Subtask pages"
+          page={d.page}
+          pages={d.pages}
+          href={(n) => `${projectPath}/tasks/${t.id}?page=${n}#portal-subtasks`}
+        />
       </Section>
     </div>
   );

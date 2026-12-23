@@ -608,6 +608,9 @@ describe("projects", () => {
         `${project}/tasks/${nestedId}`,
         ["Shown Nested</h1>", "No subtasks to show."],
       ],
+      // A page number that is not one gives the nearest page.
+      [`${project}?page=abc`, ["Shown Subtask"]],
+      [`${project}/tasks/${taskId}?page=-1`, ["Shown Nested"]],
       [
         `/portal/${alpha}/projects/${old}/tasks/${oldTask}`,
         ["Shown Old Task</h1>", "Archived", "This project is archived."],

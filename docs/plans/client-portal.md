@@ -51,11 +51,11 @@ Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md). Security, limits, cookie: [SEC
 
 Rules: [BUSINESS_RULES.md](../BUSINESS_RULES.md) "Client portal". Data protection: [SECURITY.md](../SECURITY.md) "Client portal project data". No migration, dependency, environment variable or API endpoint was added: pages read on the server.
 
-| Route                                                    | What it is                                        |
-| -------------------------------------------------------- | ------------------------------------------------- |
-| `/portal/[clientId]?page=`                               | Visible projects, 24 per page                     |
-| `/portal/[clientId]/projects/[projectId]`                | One project: notes, milestones, tasks (max. 1000) |
-| `/portal/[clientId]/projects/[projectId]/tasks/[taskId]` | One task: details and visible subtasks (13.4.1)   |
+| Route                                                          | What it is                                               |
+| -------------------------------------------------------------- | -------------------------------------------------------- |
+| `/portal/[clientId]?page=`                                     | Visible projects, 24 per page                            |
+| `/portal/[clientId]/projects/[projectId]?page=`                | One project: notes, milestones, tasks in pages           |
+| `/portal/[clientId]/projects/[projectId]/tasks/[taskId]?page=` | One task: details and visible subtasks in pages (13.4.1) |
 
 - `server/modules/portal/query-service.ts`: `listPortalProjects`, `getPortalProject`, `getPortalTask` and the client-safe types.
 - `server/modules/timesheets/portal-hours.ts`: billable sums.
@@ -139,10 +139,20 @@ Use local data and Mailpit (`http://127.0.0.1:8025`). Enable the Portal module a
 2. Give a project and a company a 100-character name without spaces: nothing runs out of its card or button on a phone width.
 3. As staff, disable a portal, deactivate its primary contact's address and enable the portal again: the question says who gets access, and the deactivated address stays deactivated.
 
+## Task pages (13.6.1, 2026-12-23)
+
+A project page lists its top-level tasks, and a task page its subtasks, in pages of whole tasks: each task stays together with its visible subtasks, and a page holds at most 1,000 tasks counting those subtasks. A task with more than that below it gets a page of its own, where its first subtasks are listed with a note; its own page lists all of its subtasks, again in pages. So every visible task can be reached by links. "Previous" and "Next" with "Page n of m" appear only with more than one page. `?page=` that is not a number, too small or too large gives the nearest page. Pages count visible tasks only. Progress and hours always cover the whole project or task, the same on every page.
+
+Manual checks: in a test project add more than 1,000 visible tasks (for example by copying a task in SQL on the local database), then:
+
+1. Page 1 shows "Page 1 of 2" and "Next"; page 2 "Previous". Progress and billable hours are the same on both.
+2. A task with subtasks is never split between pages.
+3. `?page=0`, `?page=abc` and `?page=99` show the first or last page.
+4. On a phone width and with the keyboard, the page links work and are reachable.
+
 ## Known limits
 
-- **1,000 tasks per page.** A project page lists the first 1,000 visible tasks and says so when there are more; progress and hours always count all. Subtasks beyond the limit are listed on the page of their parent. Top-level tasks beyond it have a page but no link to it. Add pages of tasks if a real project gets near this size.
-- Every project and task page reads all visible tasks of the project, because progress and hours need them.
+- Every project and task page reads all visible tasks of the project once, without their notes, because progress, hours and the pages need them. Notes are read only for the tasks on the page.
 - No browser test framework: layout, keyboard use and dark mode are checked by hand with the lists above.
 - Security limits: [SECURITY.md](../SECURITY.md), "Known limits" under "Client portal sign-in".
 

@@ -31,3 +31,7 @@ export async function requirePortalCompany(clientId: string) {
   if (!company) notFound();
   return { session, company };
 }
+
+/** A `?page=` value as a number; the queries keep it within their pages. */
+export const pageParam = (v: string | string[] | undefined) =>
+  Number.parseInt(String(v), 10) || 1;

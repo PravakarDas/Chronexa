@@ -292,6 +292,8 @@ describe("project", () => {
           subtasks: [],
         },
       ],
+      taskPage: 1,
+      taskPages: 1,
       moreTasks: false,
       milestones: [],
     });
@@ -444,35 +446,6 @@ describe("tasks", () => {
       expect(text).not.toContain(secret);
   });
 
-  it("lists a limited number and still counts every task", async () => {
-    const id = await addProject("Very large");
-    const first = await addTask(id, "Task 0");
-    await pool.query(
-      `insert into task (project_id, name, status_id, status_category,
-         owner_user_id, visibility, sort_order)
-       select t.project_id, 'Task ' || n, t.status_id, t.status_category,
-         t.owner_user_id, 'client_visible', t.sort_order + n
-       from task t, generate_series(1, $2::int) n where t.id = $1`,
-      [first, PORTAL_TASK_LIMIT],
-    );
-    const p = await detail(id);
-    expect(p.moreTasks).toBe(true);
-    expect(p.tasks).toHaveLength(PORTAL_TASK_LIMIT);
-    expect(p.progress).toMatchObject({ total: PORTAL_TASK_LIMIT + 1 });
-    expect((await list()).rows[0].progress).toEqual(p.progress);
-
-    // The one that did not fit has its page all the same.
-    const { rows } = await pool.query<{ id: string }>(
-      "select id from task where project_id = $1 order by sort_order desc limit 1",
-      [id],
-    );
-    expect(p.tasks!.some((t) => t.id === rows[0].id)).toBe(false);
-    expect(await opened(id, rows[0].id)).toMatchObject({
-      task: { name: `Task ${PORTAL_TASK_LIMIT}` },
-      moreTasks: false,
-    });
-  });
-
   it("follows a change of visibility on the next request", async () => {
     const id = await addProject("Changes");
     const taskId = await addTask(id, "Sometimes", {});
@@ -488,6 +461,206 @@ describe("tasks", () => {
       });
       expect(await tree(id)).toHaveLength(shown);
     }
+  });
+});
+
+/** `n` tasks more like `template`, by SQL: the services add one at a time. */
+async function bulk(
+  template: string,
+  n: number,
+  o: { parent?: string; visibility?: string; name?: string } = {},
+) {
+  await pool.query(
+    `insert into task (project_id, parent_task_id, name, status_id,
+       status_category, owner_user_id, visibility, sort_order)
+     select t.project_id, $3::uuid, $4 || ' ' || n, t.status_id,
+       t.status_category, t.owner_user_id, $5::record_visibility, t.sort_order + n
+     from task t, generate_series(1, $2::int) n where t.id = $1`,
+    [
+      template,
+      n,
+      o.parent ?? null,
+      o.name ?? "Task",
+      o.visibility ?? "client_visible",
+    ],
+  );
+}
+const taskNamed = async (projectId: string, name: string) =>
+  (
+    await pool.query<{ id: string }>(
+      "select id from task where project_id = $1 and name = $2",
+      [projectId, name],
+    )
+  ).rows[0].id;
+const onPage = async (projectId: string, page: number) => {
+  const p = await getPortalProject(token, clientId, projectId, page);
+  if (!p) throw new Error("the project was refused");
+  return p;
+};
+const subtaskPage = async (projectId: string, taskId: string, page: number) => {
+  const d = await getPortalTask(token, clientId, projectId, taskId, page);
+  if (!d) throw new Error("the task was refused");
+  return d;
+};
+const ids = (tasks: PortalTask[]) => flat(tasks).map(([t]) => t.id);
+
+describe("task pages", () => {
+  it("puts exactly the limit on one page", async () => {
+    const id = await addProject("Exactly full");
+    await bulk(await addTask(id, "Task 0"), PORTAL_TASK_LIMIT - 1);
+    for (const n of [1, 2]) {
+      const p = await onPage(id, n);
+      expect([p.taskPage, p.taskPages, p.moreTasks]).toEqual([1, 1, false]);
+      expect(p.tasks).toHaveLength(PORTAL_TASK_LIMIT);
+    }
+  });
+
+  it("splits more tasks into pages, each task once, with the same figures", async () => {
+    const id = await addProject("Very large");
+    const first = await addTask(id, "Task 0");
+    await bulk(first, PORTAL_TASK_LIMIT + 4);
+    // Counted, they would make a third page.
+    await bulk(first, PORTAL_TASK_LIMIT, {
+      visibility: "internal",
+      name: "INTERNAL",
+    });
+    const last = await taskNamed(id, `Task ${PORTAL_TASK_LIMIT + 4}`);
+    await recordTime(boss, id, { taskId: first, minutes: 20, billable: 20 });
+    await recordTime(boss, id, { taskId: last, minutes: 30, billable: 30 });
+    await recordTime(boss, id, {
+      taskId: await taskNamed(id, "INTERNAL 1"),
+      minutes: 7,
+      billable: 7,
+    });
+
+    const one = await onPage(id, 1);
+    const two = await onPage(id, 2);
+    expect([one.taskPage, one.taskPages, two.taskPage, two.taskPages]).toEqual([
+      1, 2, 2, 2,
+    ]);
+    expect(one.tasks).toHaveLength(PORTAL_TASK_LIMIT);
+    expect(one.tasks![0].name).toBe("Task 0");
+    expect(two.tasks!.map((t) => t.name)).toEqual(
+      [0, 1, 2, 3, 4].map((k) => `Task ${PORTAL_TASK_LIMIT + k}`),
+    );
+    const all = [...ids(one.tasks!), ...ids(two.tasks!)];
+    expect(new Set(all).size).toBe(PORTAL_TASK_LIMIT + 5);
+    expect(JSON.stringify([one, two])).not.toContain("INTERNAL");
+
+    // Figures of the whole project, the same on every page and in the list.
+    expect(one.progress).toMatchObject({ total: PORTAL_TASK_LIMIT + 5 });
+    expect(two.progress).toEqual(one.progress);
+    expect((await list()).rows[0].progress).toEqual(one.progress);
+    expect([one.billableMinutes, two.billableMinutes]).toEqual([57, 57]);
+    expect(two.tasks!.at(-1)!.billableMinutes).toBe(30);
+    expect(one.tasks![0].billableMinutes).toBe(20);
+    // A task opens from any page.
+    expect((await opened(id, last)).task.name).toBe(
+      `Task ${PORTAL_TASK_LIMIT + 4}`,
+    );
+
+    // Any other page number gives the nearest page.
+    for (const [asked, given] of [
+      [0, 1],
+      [-3, 1],
+      [Number.NaN, 1],
+      [2.7, 2],
+      [99, 2],
+      [Number.MAX_SAFE_INTEGER, 2],
+    ])
+      expect((await onPage(id, asked)).taskPage, String(asked)).toBe(given);
+  });
+
+  it("keeps each task with its visible subtasks on one page", async () => {
+    const id = await addProject("Grouped");
+    const a = await addTask(id, "A");
+    await bulk(a, 600, { parent: a, name: "A" });
+    await bulk(a, 600, { parent: a, name: "INTERNAL", visibility: "internal" });
+    const b = await addTask(id, "B");
+    await bulk(b, 600, { parent: b, name: "B" });
+    await addTask(id, "C");
+
+    const one = await onPage(id, 1);
+    const two = await onPage(id, 2);
+    expect(one.taskPages).toBe(2);
+    expect(one.tasks!.map((t) => t.name)).toEqual(["A"]);
+    expect(one.tasks![0].subtasks).toHaveLength(600);
+    expect(one.tasks![0].progress).toMatchObject({ total: 600 });
+    expect(two.tasks!.map((t) => t.name)).toEqual(["B", "C"]);
+    expect(two.tasks![0].subtasks).toHaveLength(600);
+    expect(JSON.stringify(one)).not.toContain("INTERNAL");
+    expect(one.moreTasks || two.moreTasks).toBe(false);
+  });
+
+  it("gives a larger task a page alone, and its own page all its subtasks", async () => {
+    const id = await addProject("One big task");
+    const big = await addTask(id, "Big");
+    await bulk(big, PORTAL_TASK_LIMIT + 500, { parent: big, name: "Sub" });
+    await addTask(id, "Small");
+    const sub = await taskNamed(id, `Sub ${PORTAL_TASK_LIMIT + 500}`);
+    await recordTime(boss, id, { taskId: sub, minutes: 15, billable: 15 });
+
+    const one = await onPage(id, 1);
+    expect([one.taskPages, one.moreTasks]).toEqual([2, true]);
+    expect(one.tasks!.map((t) => t.name)).toEqual(["Big"]);
+    expect(flat(one.tasks!)).toHaveLength(PORTAL_TASK_LIMIT);
+    expect((await onPage(id, 2)).tasks!.map((t) => t.name)).toEqual(["Small"]);
+
+    const first = await subtaskPage(id, big, 1);
+    const second = await subtaskPage(id, big, 2);
+    expect([first.page, first.pages, first.moreTasks]).toEqual([1, 2, false]);
+    expect(first.task.subtasks).toHaveLength(PORTAL_TASK_LIMIT);
+    expect(second.task.subtasks).toHaveLength(500);
+    expect(second.task.subtasks.at(-1)).toMatchObject({
+      id: sub,
+      billableMinutes: 15,
+    });
+    for (const d of [first, second]) {
+      expect(d.task.progress).toMatchObject({ total: PORTAL_TASK_LIMIT + 500 });
+      expect(d.task.billableMinutes).toBe(15);
+    }
+    const both = [...ids(first.task.subtasks), ...ids(second.task.subtasks)];
+    expect(new Set(both).size).toBe(PORTAL_TASK_LIMIT + 500);
+    // A task without visible subtasks has one empty page.
+    expect(await subtaskPage(id, sub, 3)).toMatchObject({
+      page: 1,
+      pages: 1,
+      task: { subtasks: [] },
+    });
+  });
+
+  it("checks the company, the project and its visibility on every page", async () => {
+    const id = await addProject("Archived large");
+    const first = await addTask(id, "Task 0");
+    await bulk(first, PORTAL_TASK_LIMIT);
+    await completeProject(pool, id);
+    await archiveProject(pool, id);
+    expect(await onPage(id, 2)).toMatchObject({
+      archived: true,
+      taskPage: 2,
+      tasks: [{ name: `Task ${PORTAL_TASK_LIMIT}` }],
+    });
+
+    const hidden = await addProject("INTERNAL large", {});
+    await bulk(await addTask(hidden, "Hidden 0", {}), PORTAL_TASK_LIMIT);
+    const other = (await portalClient(boss, OTHER)).clientId;
+    const theirs = await addProject("Theirs", SHOW, other);
+    const theirTask = await addTask(theirs, "Their task");
+    for (const [c, p] of [
+      [clientId, hidden],
+      [clientId, theirs],
+      [other, theirs],
+      [other, id],
+    ])
+      for (const n of [1, 2])
+        expect(
+          await getPortalProject(token, c, p, n),
+          `${c} ${p} ${n}`,
+        ).toBeNull();
+    expect(
+      await getPortalTask(token, clientId, theirs, theirTask, 2),
+    ).toBeNull();
+    expect(await getPortalTask(token, other, theirs, theirTask, 1)).toBeNull();
   });
 });
 
@@ -576,6 +749,8 @@ describe("one task", () => {
           { ...leaf, id: open, name: "Open" },
         ],
       },
+      page: 1,
+      pages: 1,
       moreTasks: false,
     });
     const text = JSON.stringify(d);

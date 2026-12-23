@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { PortalProjects } from "@/features/portal/components/portal-projects";
 import { PortalShell } from "@/features/portal/components/portal-shell";
 import { listPortalProjects } from "@/server/modules/portal/query-service";
-import { portalToken, requirePortalCompany } from "@/server/modules/portal/viewer";
+import { pageParam, portalToken, requirePortalCompany } from "@/server/modules/portal/viewer";
 
 /** Dashboard of one company: its client-visible projects. */
 export default async function PortalCompanyPage({
@@ -13,7 +13,7 @@ export default async function PortalCompanyPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { session, company } = await requirePortalCompany((await params).clientId);
-  const page = Number.parseInt(String((await searchParams).page), 10) || 1;
+  const page = pageParam((await searchParams).page);
   // Checks the access again; null only if it ended this very moment.
   const list = await listPortalProjects(await portalToken(), company.id, page);
   if (!list) notFound();

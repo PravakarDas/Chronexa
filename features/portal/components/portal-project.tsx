@@ -8,7 +8,14 @@ import { cn } from "@/lib/utils";
 import type { PortalMilestone, PortalProject, PortalTask } from "@/server/modules/portal/query-service";
 import { MILESTONE_STATUS_LABELS } from "@/server/modules/tasks/constants";
 import { PortalLinkPending } from "./portal-link-pending";
-import { PortalProgress, PortalProjectBadges, PortalProjectFacts, PortalStatus, hoursText } from "./portal-project-parts";
+import {
+  Pager,
+  PortalProgress,
+  PortalProjectBadges,
+  PortalProjectFacts,
+  PortalStatus,
+  hoursText,
+} from "./portal-project-parts";
 
 export function Section({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
   return (
@@ -132,7 +139,7 @@ export const ArchivedNotice = () => (
 
 export const MoreTasks = () => (
   <p className="text-sm text-muted-foreground">
-    Not all tasks fit on this page. Progress and hours count all of them.
+    Not every subtask fits on this page: open a task to see all of its subtasks. Progress and hours count all of them.
   </p>
 );
 
@@ -175,6 +182,12 @@ export function PortalProjectDetail({ p, companyPath }: { p: PortalProject; comp
             <TaskList tasks={p.tasks} projectPath={`${companyPath}/projects/${p.id}`} />
           )}
           {p.moreTasks && <MoreTasks />}
+          <Pager
+            label="Task pages"
+            page={p.taskPage}
+            pages={p.taskPages}
+            href={(n) => `${companyPath}/projects/${p.id}?page=${n}#portal-tasks`}
+          />
         </Section>
       )}
     </div>

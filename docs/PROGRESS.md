@@ -1229,3 +1229,12 @@ Source review of the whole module: authentication, sessions, revocation, company
 Tests written: shortened notes, more than 1,000 tasks, `server/core/tests/action-result.test.ts`, framing and caching headers of protected and "not found" pages (HTTP). No migration, dependency, environment variable or permission.
 
 Open: the final verification, the check of the production runtime role, and the owner's approval to release. Limits: [plans/client-portal.md](plans/client-portal.md) "Known limits". Module 14 (meeting requests) is not started.
+
+### Phase 13.6.1 — task pages above 1,000 tasks (2026-12-23, approved by the owner)
+
+**Implemented, awaiting the owner's verification. All checks: NOT RUN — Awaiting manual execution by the user. Not committed.**
+
+- Top-level tasks past the first 1,000 had no link. Project and task pages now list their tasks in pages of whole tasks (`?page=`), at most 1,000 tasks a page with subtasks; rules in [BUSINESS_RULES.md](BUSINESS_RULES.md), design in [plans/client-portal.md](plans/client-portal.md) "Task pages".
+- `server/modules/portal/query-service.ts`: one read of the visible tasks per request (without notes), the subtree figures computed once, notes read only for the tasks on the page. `getPortalProject` and `getPortalTask` take a page and return it with the number of pages. No migration, dependency, permission or endpoint.
+- Screens: `Pager` in `portal-project-parts.tsx`, used by the dashboard, the project page and the task page.
+- Tests: "task pages" in `server/modules/portal/tests/query.test.ts` (exactly 1,000, more, first and last page, invalid numbers, internal tasks, subtasks kept together, a task larger than a page, archived, other companies, progress and hours on every page); invalid page numbers in `test/http/portal.test.ts`.

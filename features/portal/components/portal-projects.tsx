@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PortalProjectPage } from "@/server/modules/portal/query-service";
 import { PortalLinkPending } from "./portal-link-pending";
-import { PortalProgress, PortalProjectBadges, PortalProjectFacts } from "./portal-project-parts";
+import { Pager, PortalProgress, PortalProjectBadges, PortalProjectFacts } from "./portal-project-parts";
 
 export function PortalProjects({ basePath, list }: { basePath: string; list: PortalProjectPage }) {
   const { rows, total, page, pages } = list;
@@ -41,31 +40,9 @@ export function PortalProjects({ basePath, list }: { basePath: string; list: Por
           </li>
         ))}
       </ul>
-      {pages > 1 && (
-        <nav aria-label="Project pages" className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
-            {total} projects · page {page} of {pages}
-          </p>
-          <div className="flex gap-2">
-            {page > 1 && (
-              <Button asChild size="sm" variant="outline">
-                <Link href={`${basePath}?page=${page - 1}`}>
-                  Previous
-                  <PortalLinkPending />
-                </Link>
-              </Button>
-            )}
-            {page < pages && (
-              <Button asChild size="sm" variant="outline">
-                <Link href={`${basePath}?page=${page + 1}`}>
-                  Next
-                  <PortalLinkPending />
-                </Link>
-              </Button>
-            )}
-          </div>
-        </nav>
-      )}
+      <Pager label="Project pages" page={page} pages={pages} href={(n) => `${basePath}?page=${n}`}>
+        {total} projects · page {page} of {pages}
+      </Pager>
     </>
   );
 }

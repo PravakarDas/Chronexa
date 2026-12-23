@@ -4,17 +4,20 @@ import { PortalLinkPending } from "@/features/portal/components/portal-link-pend
 import { PortalProjectDetail } from "@/features/portal/components/portal-project";
 import { PortalShell } from "@/features/portal/components/portal-shell";
 import { getPortalProject } from "@/server/modules/portal/query-service";
-import { portalToken, requirePortalCompany } from "@/server/modules/portal/viewer";
+import { pageParam, portalToken, requirePortalCompany } from "@/server/modules/portal/viewer";
 
 export default async function PortalProjectPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ clientId: string; projectId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { clientId, projectId } = await params;
   const { session, company } = await requirePortalCompany(clientId);
   // Internal, another company's and unknown projects look the same: 404.
-  const p = await getPortalProject(await portalToken(), company.id, projectId);
+  const page = pageParam((await searchParams).page);
+  const p = await getPortalProject(await portalToken(), company.id, projectId, page);
   if (!p) notFound();
   return (
     <PortalShell
